@@ -3,7 +3,7 @@
 // action('name', ...). We only use the NAME and look up a Firebase implementation in handlers/.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { auth, call } from './config';
+import { auth } from './config';
 import { HANDLERS, type Ctx } from './handlers';
 
 export function action(name: string, _type?: string, _cfg?: unknown) {
@@ -11,7 +11,7 @@ export function action(name: string, _type?: string, _cfg?: unknown) {
 }
 
 // ---------------- user (Firebase Auth + custom-claim roles) ----------------
-type AppUser = { uid: string; email: string; name: string; roles: string[]; logout: () => Promise<void> } | null;
+type AppUser = { uid: string; email: string; name: string; emailVerified: boolean; roles: string[]; logout: () => Promise<void> } | null;
 let current: AppUser = null;
 let ready = false;
 const listeners = new Set<() => void>();
@@ -19,11 +19,10 @@ const emit = () => listeners.forEach(l => l());
 
 onAuthStateChanged(auth, async fb => {
   if (!fb) { current = null; ready = true; return emit(); }
-  try { await call('syncRoles'); } catch (e) { console.warn('syncRoles failed', e); }
   const tok = await fb.getIdTokenResult(true);
   current = {
     uid: fb.uid, email: (fb.email || '').toLowerCase(), name: fb.displayName || (fb.email || '').split('@')[0],
-    roles: (tok.claims.roles as string[]) || [], logout: () => signOut(auth),
+    emailVerified: fb.emailVerified, roles: (tok.claims.roles as string[]) || [], logout: () => signOut(auth),
   };
   ready = true; emit();
 });
@@ -32,7 +31,8 @@ export const useUser = () => useSyncExternalStore(subscribe, () => current);
 export const useAuthReady = () => useSyncExternalStore(subscribe, () => ready);
 
 const ctx = (): Ctx => ({ uid: current!.uid, email: current!.email, roles: current!.roles,
-  isAdmin: current!.roles.some(r => ['admin', 'moderator'].includes(r.toLowerCase())) });
+  isAdmin: current!.roles.some(r => ['admin', 'moderator'].includes(r.toLowerCase()))
+    || (current!.email === 'akashvardhan2006@gmail.com' && current!.emailVerified) });
 
 async function run(fn: () => { name: string }, params: any) {
   const { name } = fn();

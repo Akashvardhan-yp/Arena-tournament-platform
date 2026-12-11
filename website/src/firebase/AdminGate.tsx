@@ -2,13 +2,15 @@
 // gated twice: here in the UI, and by firestore.rules (only admins can write web_* collections).
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
-import { auth, call } from './config';
+import { GoogleAuthProvider, onAuthStateChanged, sendEmailVerification, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
+import { auth } from './config';
 import AppLogo from '@/app/components/AppLogo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Card, CardContent } from '@/components/ui/card';
 import { toast } from 'sonner';
+
+const OWNER_ADMIN_EMAIL = 'akashvardhan2006@gmail.com';
 
 export default function AdminGate({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null | undefined>(undefined);
@@ -17,12 +19,13 @@ export default function AdminGate({ children }: { children: ReactNode }) {
   const [password, setPassword] = useState('');
 
   useEffect(() => onAuthStateChanged(auth, async u => {
-    setUser(u); setIsAdmin(null);
-    if (!u) return;
-    try { await call('syncRoles'); } catch { /* functions not reachable: fall back to existing claims */ }
+    setUser(u);
+    if (!u) { setIsAdmin(false); return; }
+    setIsAdmin(null);
     const t = await u.getIdTokenResult(true);
     const roles = ((t.claims.roles as string[]) || []).map(r => r.toLowerCase());
-    setIsAdmin(roles.includes('admin') || roles.includes('moderator'));
+    const isVerifiedOwner = u.email?.toLowerCase() === OWNER_ADMIN_EMAIL && u.emailVerified;
+    setIsAdmin(isVerifiedOwner || roles.includes('admin') || roles.includes('moderator'));
   }), []);
 
   const fail = (e: any) => toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', ''));
@@ -36,7 +39,16 @@ export default function AdminGate({ children }: { children: ReactNode }) {
         <div className="flex justify-center"><AppLogo size="md" /></div>
         {user ? (
           <>
-            <p className="text-center text-sm text-muted-foreground">{user.email} doesn't have admin access.</p>
+            {user.email?.toLowerCase() === OWNER_ADMIN_EMAIL && !user.emailVerified ? (
+              <>
+                <p className="text-center text-sm text-muted-foreground">Verify the administrator email address before opening the management panel.</p>
+                <Button className="w-full" variant="outline" onClick={() => sendEmailVerification(user).then(() => toast.success('Verification email sent.')).catch(fail)}>
+                  Resend verification email
+                </Button>
+              </>
+            ) : (
+              <p className="text-center text-sm text-muted-foreground">{user.email} doesn't have admin access.</p>
+            )}
             <Button className="w-full" variant="outline" onClick={() => signOut(auth)}>Sign out</Button>
           </>
         ) : (

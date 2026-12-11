@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import AppLogo from '@/app/components/AppLogo';
+import { MoreVertical } from 'lucide-react';
 
 type SiteHeaderProps = {
   siteName?: string;
@@ -33,9 +34,19 @@ function SiteHeader({ siteName, downloadUrl = '#download' }: SiteHeaderProps) {
           </a>
         </nav>
 
-        <Button asChild size="sm" className="bg-brand-gradient text-white shadow-brand hover:opacity-90">
-          <a href={downloadUrl} {...(downloadUrl.startsWith('#') ? {} : { download: '' })}>Download App</a>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button asChild size="sm" className="bg-brand-gradient text-white shadow-brand hover:opacity-90">
+            <a href={downloadUrl} {...(downloadUrl.startsWith('#') ? {} : { download: '' })}>Download App</a>
+          </Button>
+          <details className="relative">
+            <summary aria-label="More options" className="flex h-9 w-9 list-none cursor-pointer items-center justify-center rounded-md border border-border text-neutral-700 hover:bg-neutral-100">
+              <MoreVertical className="h-5 w-5" />
+            </summary>
+            <div className="absolute right-0 top-full z-50 mt-2 w-44 rounded-xl border border-border bg-white p-2 shadow-lg">
+              <Link to="/admin" className="block rounded-lg px-3 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-100">Admin login</Link>
+            </div>
+          </details>
+        </div>
       </div>
     </header>
   );

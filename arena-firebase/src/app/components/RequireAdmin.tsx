@@ -1,24 +1,52 @@
-import { Navigate, Outlet } from 'react-router-dom';
-import { useUser } from '@arena/firebase-data';
+import { useState } from 'react';
+import { Link, Outlet } from 'react-router-dom';
+import { sendEmailVerification } from 'firebase/auth';
 import { ShieldAlert } from 'lucide-react';
+import { useUser } from '@arena/firebase-data';
+import { auth } from '@/firebase/config';
+import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
+
+const OWNER_ADMIN_EMAIL = 'akashvardhan2006@gmail.com';
 
 export default function RequireAdmin() {
   const user = useUser();
-  const isAdmin = user?.roles?.some(r => ['admin', 'moderator'].includes(r.toLowerCase()));
+  const [sending, setSending] = useState(false);
+  const isAdmin = !!user && (
+    user.roles?.some(r => ['admin', 'moderator'].includes(r.toLowerCase()))
+    || (user.email === OWNER_ADMIN_EMAIL && user.emailVerified)
+  );
 
-  if (!isAdmin) {
-    return (
-      <div className="flex h-[70vh] flex-col items-center justify-center gap-3 text-center">
-        <ShieldAlert className="h-10 w-10 text-muted-foreground" />
-        <p className="text-lg font-semibold">Access restricted</p>
-        <p className="max-w-sm text-sm text-muted-foreground">
-          Only Admins and Moderators can access the control panel. Contact your workspace admin if you believe this is
-          a mistake.
-        </p>
-        <Navigate to="/" replace />
-      </div>
-    );
-  }
+  if (isAdmin) return <Outlet />;
 
-  return <Outlet />;
+  const needsVerification = user?.email === OWNER_ADMIN_EMAIL && !user.emailVerified;
+  const resendVerification = async () => {
+    if (!auth.currentUser) return;
+    setSending(true);
+    try {
+      await sendEmailVerification(auth.currentUser);
+      toast.success('Verification email sent. Open it, then return to the app.');
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not send verification email.');
+    } finally {
+      setSending(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-[70vh] flex-col items-center justify-center gap-3 px-5 text-center">
+      <ShieldAlert className="h-10 w-10 text-muted-foreground" />
+      <p className="text-lg font-semibold">Access restricted</p>
+      {needsVerification ? (
+        <>
+          <p className="max-w-sm text-sm text-muted-foreground">Verify the administrator email address before opening the control panel.</p>
+          <Button disabled={sending} onClick={resendVerification}>{sending ? 'Sending…' : 'Resend verification email'}</Button>
+        </>
+      ) : (
+        <p className="max-w-sm text-sm text-muted-foreground">This account does not have administrator access. Sign in with the verified owner account.</p>
+      )}
+      <Link to="/" className="text-sm font-medium text-primary underline">Back to home</Link>
+      {user?.logout && <Button variant="ghost" size="sm" onClick={() => user.logout()}>Sign out</Button>}
+    </div>
+  );
 }

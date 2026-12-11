@@ -46,11 +46,6 @@ jobs:
           npx cap add android
           npm run apk:debug
           cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ArenaLeague.apk
-      - name: Add APK to website downloads
-        run: |
-          mkdir -p website/public/downloads
-          cp arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk website/public/downloads/ArenaLeague.apk
-          test -s website/public/downloads/ArenaLeague.apk
       - name: Build website
         working-directory: website
         env:
@@ -63,6 +58,19 @@ jobs:
         run: |
           npm install
           npm run build
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-league-android-debug-apk
+          path: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
+          if-no-files-found: error
+      - name: Publish Android APK on GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: Arena League Android build ${{ github.run_number }}
+          files: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
+          fail_on_unmatched_files: true
       - name: Deploy website to Firebase Hosting
         working-directory: arena-firebase
         env:
@@ -77,16 +85,3 @@ jobs:
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
           cp -R ../website/dist ./dist
           npx --yes firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive
-      - name: Upload Android APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: arena-league-android-debug-apk
-          path: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
-          if-no-files-found: error
-      - name: Publish Android APK on GitHub Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: android-${{ github.run_number }}
-          name: Arena League Android build ${{ github.run_number }}
-          files: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
-          fail_on_unmatched_files: true

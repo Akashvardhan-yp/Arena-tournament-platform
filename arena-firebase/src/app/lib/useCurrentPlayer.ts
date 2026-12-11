@@ -31,7 +31,7 @@ function consumeReferralCode(): string | null {
 
 export function useCurrentPlayer(userEmail: string, userName: string) {
   const [rows, loading, error, refresh] = useLoadAction(loadMyProfile, [], { userEmail });
-  const [createProfile] = useMutateAction(createMyProfile);
+  const [createProfile, creating, createError] = useMutateAction(createMyProfile);
   const attempted = useRef(false);
 
   const profile: PlayerProfile | null = rows?.[0] ?? null;
@@ -50,12 +50,15 @@ export function useCurrentPlayer(userEmail: string, userName: string) {
         })
         .catch(err => {
           console.error('Failed to create player profile:', err);
-          attempted.current = false;
+          // Stop automatic retries: a denied/network write would otherwise loop forever.
+          // The returned error is available to the screen so the user can retry after fixing it.
+          attempted.current = true;
         });
     }
   }, [loading, profile, userEmail, userName, createProfile, refresh]);
 
-  const stillResolving = !!userEmail && (loading || (!profile && !attempted.current));
+  const stillResolving = !!userEmail && (loading || creating || (!profile && !attempted.current));
+  const profileError = createError || error;
 
-  return [profile, stillResolving, error, refresh] as const;
+  return [profile, stillResolving, profileError, refresh] as const;
 }

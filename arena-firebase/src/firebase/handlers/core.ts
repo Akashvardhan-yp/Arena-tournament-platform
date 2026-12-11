@@ -1,6 +1,6 @@
 import { orderBy, where, limit } from 'firebase/firestore';
 import { call } from '../config';
-import { rows, one, put, patch } from '../db';
+import { rows, one, put, patch, newId } from '../db';
 import type { Ctx, Handler } from './index';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Admins only'); };
@@ -14,7 +14,272 @@ export const core: Record<string, Handler> = {
     const g = pr.favorite_game_id ? await one('games', pr.favorite_game_id) : null;
     return [{ ...pr, favorite_game_name: g?.name ?? null }];
   },
-  createMyProfile: async p => call('createProfile', { username: p.username, avatarUrl: p.avatarUrl, referredByCode: p.referredByCode }),
+  createMyProfile: async (p, c) => {
+    if (!c.email) throw new Error('A verified email account is required to create a player profile');
+    const existing = await me(c);
+    if (existing) return { id: existing.id };
+
+    const username = String(p.username || c.email.split('@')[0]).trim().slice(0, 24);
+    if (username.length < 3) throw new Error('Username must contain at least 3 characters');
+
+    let referredByPlayerId: number | null = null;
+    const referralCode = String(p.referredByCode || '').trim().toUpperCase();
+    if (referralCode) {
+      const referrers = await rows('player_profiles', where('referral_code', '==', referralCode), limit(1));
+      if (referrers[0] && referrers[0].uid !== c.uid) referredByPlayerId = referrers[0].id;
+    }
+
+    let code = '';
+    for (let attempt = 0; attempt < 5; attempt++) {
+      code = 'AP-' + Math.random().toString(36).slice(2, 9).toUpperCase();
+      if (!(await rows('player_profiles', where('referral_code', '==', code), limit(1))).length) break;
+      code = '';
+    }
+    if (!code) throw new Error('Could not generate a referral code. Please try again.');
+
+    const id = await put('player_profiles', {
+      id: newId(),
+      uid: c.uid,
+      user_email: c.email,
+      username,
+      avatar_url: p.avatarUrl ?? null,
+      favorite_game_id: null,
+      bio: null,
+      status: 'active',
+      total_wins: 0,
+      total_matches: 0,
+      points: 0,
+      referral_code: code,
+      referred_by_player_id: referredByPlayerId,
+    });
+    return { id };
+  },
+  updateMyProfile: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) throw new Error('Player profile not found');
+    const username = String(p.username ?? profile.username).trim().slice(0, 24);
+    if (username.length < 3) throw new Error('Username must contain at least 3 characters');
+    const birthday = p.birthday == null || p.birthday === '' ? null : String(p.birthday);
+    if (birthday && !/^\\d{4}-\\d{2}-\\d{2}$/.test(birthday)) throw new Error('Birthday must be a valid date');
+    const favoriteGameId = p.favoriteGameId == null || p.favoriteGameId === '' ? null : Number(p.favoriteGameId);
+    if (favoriteGameId !== null && !Number.isFinite(favoriteGameId)) throw new Error('Invalid favorite game');
+    await patch('player_profiles', profile.id, {
+      username,
+      avatar_url: p.avatarUrl ?? profile.avatar_url ?? null,
+      favorite_game_id: favoriteGameId,
+      bio: p.bio == null ? null : String(p.bio).slice(0, 280),
+      birthday,
+    });
+    return { ok: true };
+  },
+  loadGames: async () => (await rows('games')).filter(g => g.is_active === true)
+    .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || String(a.name).localeCompare(String(b.name))),
+  loadGameModes: async p => {
+    if (!p.gameId) return [];
+    return (await rows('game_modes', where('game_id', '==', Number(p.gameId))))
+      .filter(m => m.is_active === true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || String(a.name).localeCompare(String(b.name)))
+      .map(m => ({ ...m, game_name: null }));
+  },
+  loadTournaments: async (p, c) => {
+    const [tournaments, games, modes, registrations, profile] = await Promise.all([
+      rows('tournaments'), rows('games'), rows('game_modes'), rows('registrations'), me(c),
+    ]);
+    const gameById = new Map(games.map(g => [String(g.id), g]));
+    const modeById = new Map(modes.map(m => [String(m.id), m]));
+    return tournaments
+      .filter(t => !p.gameId || String(t.game_id) === String(p.gameId))
+      .filter(t => !p.status || String(t.status) === String(p.status))
+      .filter(t => !p.modeId || String(t.mode_id) === String(p.modeId))
+      .sort((a, b) => Number(!!b.is_featured) - Number(!!a.is_featured)
+        || (a.start_time ? new Date(a.start_time).getTime() : Infinity) - (b.start_time ? new Date(b.start_time).getTime() : Infinity))
+      .map(t => {
+        const game = gameById.get(String(t.game_id));
+        const mode = modeById.get(String(t.mode_id));
+        const reg = registrations.filter(r => String(r.tournament_id) === String(t.id));
+        const canSeeRoom = c.isAdmin || (!!profile && reg.some(r => String(r.player_id) === String(profile.id)));
+        return {
+          ...t,
+          room_id: canSeeRoom ? t.room_id ?? null : null,
+          room_password: canSeeRoom ? t.room_password ?? null : null,
+          game_name: game?.name ?? null,
+          game_slug: game?.slug ?? null,
+          game_icon_url: game?.icon_url ?? null,
+          mode_name: mode?.name ?? null,
+          mode_type: mode?.mode_type ?? null,
+          team_size: mode?.team_size ?? t.team_size_override ?? 1,
+          registered_count: reg.length,
+        };
+      });
+  },
+  loadTournamentById: async (p, c) => {
+    const t = await one('tournaments', p.id);
+    if (!t) return [];
+    const [game, mode, registrations, profile] = await Promise.all([
+      one('games', t.game_id), t.mode_id ? one('game_modes', t.mode_id) : Promise.resolve(null),
+      rows('registrations', where('tournament_id', '==', Number(p.id))), me(c),
+    ]);
+    const canSeeRoom = c.isAdmin || (!!profile && registrations.some(r => String(r.player_id) === String(profile.id)));
+    return [{
+      ...t,
+      room_id: canSeeRoom ? t.room_id ?? null : null,
+      room_password: canSeeRoom ? t.room_password ?? null : null,
+      game_name: game?.name ?? null,
+      game_slug: game?.slug ?? null,
+      game_icon_url: game?.icon_url ?? null,
+      mode_name: mode?.name ?? null,
+      mode_type: mode?.mode_type ?? null,
+      team_size: mode?.team_size ?? t.team_size_override ?? 1,
+      registered_count: registrations.length,
+    }];
+  },
+  loadRegistrationsByTournament: async p => {
+    const [registrations, players, subscriptions] = await Promise.all([
+      rows('registrations', where('tournament_id', '==', Number(p.tournamentId))),
+      rows('player_profiles'),
+      rows('arena_pass_subscriptions', where('status', '==', 'active')),
+    ]);
+    const playersById = new Map(players.map(x => [String(x.id), x]));
+    const activePass = new Set(subscriptions.filter(s => !s.current_period_end || new Date(s.current_period_end).getTime() > Date.now()).map(s => String(s.player_id)));
+    return registrations
+      .sort((a, b) => (a.slot_number ?? Infinity) - (b.slot_number ?? Infinity)
+        || String(a.registered_at || '').localeCompare(String(b.registered_at || '')))
+      .map(r => ({
+        ...r,
+        username: playersById.get(String(r.player_id))?.username ?? null,
+        avatar_url: playersById.get(String(r.player_id))?.avatar_url ?? null,
+        booked_by_username: playersById.get(String(r.booked_by_player_id))?.username ?? null,
+        is_arena_pass_member: activePass.has(String(r.player_id)),
+      }));
+  },
+  loadMyRegistration: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    return rows('registrations', where('tournament_id', '==', Number(p.tournamentId)), where('player_id', '==', profile.id));
+  },
+  loadTournamentSlots: async (p, c) => {
+    const tournamentId = Number(p.tournamentId);
+    const [registrations, locks, players] = await Promise.all([
+      rows('registrations', where('tournament_id', '==', tournamentId)),
+      rows('slot_locks', where('tournament_id', '==', tournamentId)),
+      rows('player_profiles'),
+    ]);
+    const playersById = new Map(players.map(x => [String(x.id), x]));
+    const occupied = registrations.filter(r => r.slot_number != null).map(r => ({
+      slot_number: r.slot_number,
+      team_index: r.team_index ?? null,
+      team_slot: r.team_slot ?? null,
+      in_game_name: r.in_game_name ?? null,
+      player_id: r.player_id ?? null,
+      booked_by_player_id: r.booked_by_player_id ?? null,
+      amount_paid: Number(r.amount_paid || 0),
+      username: playersById.get(String(r.player_id))?.username ?? null,
+      booked_by_username: playersById.get(String(r.booked_by_player_id))?.username ?? null,
+    }));
+    const activeLocks = locks.filter(l => new Date(l.expires_at).getTime() > Date.now()).map(l => ({
+      slot_number: l.slot_number,
+      team_index: null,
+      team_slot: null,
+      in_game_name: null,
+      player_id: null,
+      booked_by_player_id: l.locked_by_player_id ?? null,
+      amount_paid: 0,
+      username: null,
+      booked_by_username: 'locked',
+    }));
+    return [...occupied, ...activeLocks];
+  },
+  loadMatchesByTournament: async p => {
+    const [matches, players] = await Promise.all([
+      rows('matches', where('tournament_id', '==', Number(p.tournamentId))),
+      rows('player_profiles'),
+    ]);
+    const names = new Map(players.map(x => [String(x.id), x.username]));
+    return matches.sort((a, b) => Number(a.round_number || 0) - Number(b.round_number || 0)
+      || Number(a.match_number || 0) - Number(b.match_number || 0)).map(m => ({
+        ...m,
+        player_a_name: names.get(String(m.player_a_id)) ?? null,
+        player_b_name: names.get(String(m.player_b_id)) ?? null,
+        winner_name: names.get(String(m.winner_id)) ?? null,
+      }));
+  },
+  loadContentBlocks: async () => (await rows('content_blocks'))
+    .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0)),
+  loadActiveFreeRegistration: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const registrations = await rows('registrations', where('player_id', '==', profile.id));
+    const excludeId = p.excludeTournamentId == null ? null : String(p.excludeTournamentId);
+    for (const r of registrations) {
+      if (excludeId !== null && String(r.tournament_id) === excludeId) continue;
+      const t = await one('tournaments', r.tournament_id);
+      if (t && !t.is_sunday_special && Number(t.entry_fee || 0) === 0
+        && ['upcoming', 'live'].includes(t.status)) {
+        return [{ id: r.id, tournament_id: r.tournament_id, title: t.title }];
+      }
+    }
+    return [];
+  },
+  loadTournamentTierEligibility: async p => {
+    const [plans, eligibility] = await Promise.all([
+      rows('arena_pass_plans', where('is_active', '==', true)),
+      rows('tournament_tier_eligibility', where('tournament_id', '==', Number(p.tournamentId))),
+    ]);
+    const byPlan = new Map(eligibility.map(e => [String(e.plan_id), e]));
+    return plans.sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0)).map(plan => {
+      const e = byPlan.get(String(plan.id));
+      return {
+        plan_id: plan.id, tier_key: plan.tier_key, plan_name: plan.name,
+        eligibility_id: e?.id ?? null, early_access_minutes: e?.early_access_minutes ?? 0,
+        is_eligible: !!e,
+      };
+    });
+  },
+  loadCommunityPosts: async (p, c) => {
+    const [posts, polls, options, votes, profile] = await Promise.all([
+      rows('community_posts'), rows('polls'), rows('poll_options'), rows('poll_votes'), me(c),
+    ]);
+    const pollById = new Map(polls.map(x => [String(x.id), x]));
+    const optsByPoll = new Map<string, any[]>();
+    for (const option of options) {
+      const key = String(option.poll_id);
+      optsByPoll.set(key, [...(optsByPoll.get(key) || []), option]);
+    }
+    const countByOption = new Map<string, number>();
+    const myVotes = new Map<string, any>();
+    for (const vote of votes) {
+      countByOption.set(String(vote.option_id), (countByOption.get(String(vote.option_id)) || 0) + 1);
+      if (profile && String(vote.player_id) === String(profile.id)) myVotes.set(String(vote.poll_id), vote);
+    }
+    const result: any[] = [];
+    const orderedPosts = posts.sort((a, b) => Number(!!b.is_pinned) - Number(!!a.is_pinned)
+      || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    for (const post of orderedPosts) {
+      const poll = pollById.get(String(post.poll_id));
+      const pollOptions = post.poll_id ? (optsByPoll.get(String(post.poll_id)) || [])
+        .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0)) : [];
+      const base = {
+        ...post,
+        poll_question: poll?.question ?? null,
+        poll_status: poll?.status ?? null,
+      };
+      if (!pollOptions.length) {
+        result.push({ ...base, poll_option_id: null, poll_option_text: null, poll_option_sort_order: null, poll_option_vote_count: 0, my_poll_option_id: myVotes.get(String(post.poll_id))?.option_id ?? null });
+      } else {
+        for (const option of pollOptions) {
+          result.push({
+            ...base,
+            poll_option_id: option.id,
+            poll_option_text: option.option_text,
+            poll_option_sort_order: option.sort_order,
+            poll_option_vote_count: countByOption.get(String(option.id)) || 0,
+            my_poll_option_id: myVotes.get(String(post.poll_id))?.option_id ?? null,
+          });
+        }
+      }
+    }
+    return result;
+  },
   loadNotificationsByPlayer: async (p, c) => {
     const pr = await me(c); if (!pr) return [];
     return rows('notifications', where('player_id', '==', pr.id), orderBy('created_at', 'desc'), limit(50));

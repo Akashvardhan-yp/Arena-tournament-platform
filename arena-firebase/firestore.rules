@@ -33,9 +33,21 @@ service cloud.firestore {
     // ---- Profiles: a player may edit only cosmetic fields ----
     match /player_profiles/{id} {
       allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.user_email == request.auth.token.email
+        && request.resource.data.status == 'active'
+        && request.resource.data.total_wins == 0
+        && request.resource.data.total_matches == 0
+        && request.resource.data.points == 0
+        && request.resource.data.keys().hasOnly([
+          'id', 'uid', 'user_email', 'username', 'avatar_url', 'favorite_game_id', 'bio',
+          'status', 'total_wins', 'total_matches', 'points', 'referral_code',
+          'referred_by_player_id', 'created_at', 'updated_at'
+        ]);
       allow update: if owns(id) && request.resource.data.diff(resource.data).affectedKeys()
-        .hasOnly(['username', 'avatar_url', 'bio', 'favorite_game_id', 'updated_at']);
-      allow create, delete: if isAdmin();
+        .hasOnly(['username', 'avatar_url', 'bio', 'favorite_game_id', 'birthday', 'updated_at']);
+      allow delete: if isAdmin();
     }
 
     // ---- Public marketing website (arena-website) ----

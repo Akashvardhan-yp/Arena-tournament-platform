@@ -1,7 +1,7 @@
 // The original app relied on UI Bakery's hosted login. This is the one new screen the APK needs;
 // it reuses the app's own logo, Card/Input/Button components and brand gradient.
 import { useState, type ReactNode } from 'react';
-import { GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithCredential } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithCredential, sendEmailVerification } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { auth } from './config';
 import { useAuthReady, useUser } from './shim';
@@ -29,6 +29,11 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     try { await fn(); } catch (e: any) { toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', '')); }
     finally { setBusy(false); }
   };
+  const signUp = async () => {
+    const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    await sendEmailVerification(result.user);
+    toast.success('Account created. Check your email to verify your address.');
+  };
   const google = () => run(async () => {
     if (Capacitor.isNativePlatform()) {
       const { GoogleAuth } = await import('@codetrix-studio/capacitor-google-auth');
@@ -48,7 +53,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             <Input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
             <Input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
             <Button className="w-full" disabled={busy || !email || password.length < 6}
-              onClick={() => run(() => (mode === 'in' ? signInWithEmailAndPassword : createUserWithEmailAndPassword)(auth, email.trim(), password))}>
+              onClick={() => run(() => mode === 'in'
+                ? signInWithEmailAndPassword(auth, email.trim(), password)
+                : signUp())}>
               {mode === 'in' ? 'Sign in' : 'Create account'}
             </Button>
             <button type="button" className="w-full text-center text-xs text-muted-foreground underline" onClick={() => setMode(mode === 'in' ? 'up' : 'in')}>

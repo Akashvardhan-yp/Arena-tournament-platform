@@ -70,9 +70,7 @@ function HomePage() {
 
       {settings?.games_enabled !== false ? <GamesSection games={(games as Game[]) ?? []} /> : null}
 
-      {settings?.tournaments_enabled !== false ? (
-        <TournamentScheduleSection categories={(categories as TournamentCategory[]) ?? []} />
-      ) : null}
+      <TournamentScheduleSection categories={(categories as TournamentCategory[]) ?? []} />
 
       {settings?.featured_enabled !== false ? <FeaturedTournamentSpotlight featured={featured} /> : null}
 

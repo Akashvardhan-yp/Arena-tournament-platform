@@ -46,10 +46,6 @@ jobs:
           npx cap add android
           npm run apk:debug
           cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ArenaLeague.apk
-      - name: Copy APK into website downloads
-        run: |
-          mkdir -p website/public/downloads
-          cp arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk website/public/downloads/ArenaLeague.apk
       - name: Build website
         working-directory: website
         env:

@@ -199,17 +199,17 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['id', 'tournament_id', 'slot_number', 'locked_by_player_id', 'expires_at', 'created_at', 'updated_at'])
         && request.resource.data.expires_at > request.time
         && request.resource.data.expires_at <= request.time + duration.value(6, 'm')
-        && exists(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id)))
+        && exists(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id)))
         && request.resource.data.slot_number > 0
-        && request.resource.data.slot_number <= get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.max_participants
-        && get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.status in ['upcoming', 'live']
-        && (!('entry_fee' in get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data)
-          || get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.entry_fee == 0)
-        && (!('entry_coins' in get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data)
-          || get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.entry_coins == 0)
-        && get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.is_sunday_special != true
-        && (!('category' in get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data)
-          || get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.category in ['open', 'normal', 'standard', 'free']);
+        && request.resource.data.slot_number <= get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.max_participants
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.status in ['upcoming', 'live']
+        && (!('entry_fee' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_fee == 0)
+        && (!('entry_coins' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_coins == 0)
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.is_sunday_special != true
+        && (!('category' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.category in ['open', 'normal', 'standard', 'free']);
       allow update: if signedIn()
         && owns(request.resource.data.locked_by_player_id)
         && (owns(resource.data.locked_by_player_id) || resource.data.expires_at <= request.time)
@@ -217,15 +217,15 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['id', 'tournament_id', 'slot_number', 'locked_by_player_id', 'expires_at', 'created_at', 'updated_at'])
         && request.resource.data.expires_at > request.time
         && request.resource.data.expires_at <= request.time + duration.value(6, 'm')
-        && exists(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id)))
-        && get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.status in ['upcoming', 'live']
-        && (!('entry_fee' in get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data)
-          || get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.entry_fee == 0)
-        && (!('entry_coins' in get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data)
-          || get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.entry_coins == 0)
-        && get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.is_sunday_special != true
-        && (!('category' in get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data)
-          || get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.category in ['open', 'normal', 'standard', 'free']);
+        && exists(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id)))
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.status in ['upcoming', 'live']
+        && (!('entry_fee' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_fee == 0)
+        && (!('entry_coins' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_coins == 0)
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.is_sunday_special != true
+        && (!('category' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.category in ['open', 'normal', 'standard', 'free']);
       allow delete: if isAdmin() || owns(resource.data.locked_by_player_id);
     }
     match /registrations/{id} {
@@ -236,16 +236,16 @@ service cloud.firestore {
         && request.resource.data.amount_paid == 0
         && request.resource.data.slot_number > 0
         && id == string(request.resource.data.tournament_id) + '_' + string(request.resource.data.slot_number)
-        && exists(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id)))
-        && (!('entry_fee' in get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data)
-          || get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.entry_fee == 0)
-        && (!('entry_coins' in get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data)
-          || get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.entry_coins == 0)
-        && get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.is_sunday_special != true
-        && get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.status in ['upcoming', 'live']
-        && request.resource.data.slot_number <= get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.max_participants
-        && (!('category' in get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data)
-          || get(/databases/$(database)/documents/tournaments/$(string(request.resource.data.tournament_id))).data.category in ['open', 'normal', 'standard', 'free'])
+        && exists(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id)))
+        && (!('entry_fee' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_fee == 0)
+        && (!('entry_coins' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_coins == 0)
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.is_sunday_special != true
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.status in ['upcoming', 'live']
+        && request.resource.data.slot_number <= get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.max_participants
+        && (!('category' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.category in ['open', 'normal', 'standard', 'free'])
         && get(/databases/$(database)/documents/slot_locks/$(string(request.resource.data.tournament_id) + '_' + string(request.resource.data.slot_number))).data.locked_by_player_id == request.resource.data.player_id
         && get(/databases/$(database)/documents/slot_locks/$(string(request.resource.data.tournament_id) + '_' + string(request.resource.data.slot_number))).data.expires_at > request.time
         && request.resource.data.keys().hasOnly([

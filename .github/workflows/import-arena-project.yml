@@ -41,12 +41,15 @@ jobs:
           npm install
           npm run build
       - name: Deploy website to Firebase Hosting when credentials are configured
-        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON != '' && secrets.VITE_FB_PROJECT_ID != '' }}
         working-directory: arena-firebase
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
         run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FIREBASE_PROJECT_ID" ]; then
+            echo "Build completed. Firebase Hosting deploy skipped because deployment secrets are not configured."
+            exit 0
+          fi
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
           cp -R ../website/dist ./dist

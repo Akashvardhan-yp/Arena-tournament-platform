@@ -20,14 +20,29 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<'in' | 'up'>('in');
   const [busy, setBusy] = useState(false);
+  const [authError, setAuthError] = useState('');
 
   if (!ready) return <LoadingScreen />;
   if (user) return <>{children}</>;
 
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
-    try { await fn(); } catch (e: any) { toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', '')); }
-    finally { setBusy(false); }
+    setAuthError('');
+    try { await fn(); } catch (e: any) {
+      const messages: Record<string, string> = {
+        'auth/email-already-in-use': 'This email already has an account. Switch to Sign in.',
+        'auth/invalid-email': 'Please enter a valid email address.',
+        'auth/weak-password': 'Choose a password with at least 6 characters.',
+        'auth/user-not-found': 'No account found for this email. Switch to Create account.',
+        'auth/wrong-password': 'Incorrect password. Please try again.',
+        'auth/invalid-credential': 'Email or password is incorrect. Check them and try again.',
+        'auth/operation-not-allowed': 'Email/password sign-in is not enabled in Firebase Authentication.',
+        'auth/network-request-failed': 'Network error. Check your internet connection and try again.'
+      };
+      const message = messages[e?.code] || String(e?.message || 'Sign-in failed').replace('Firebase: ', '');
+      setAuthError(message);
+      toast.error(message);
+    } finally { setBusy(false); }
   };
   const google = () => run(async () => {
     if (Capacitor.isNativePlatform()) {
@@ -45,6 +60,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
           <div className="flex justify-center"><AppLogo size="lg" showWordmark /></div>
           <Button className="w-full" variant="outline" disabled={busy} onClick={google}>Continue with Google</Button>
           <div className="space-y-2">
+            {authError && <p role="alert" className="rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">{authError}</p>}
             <Input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
             <Input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
             <Button className="w-full" disabled={busy || !email || password.length < 6}

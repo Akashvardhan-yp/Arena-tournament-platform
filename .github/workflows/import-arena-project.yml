@@ -2,32 +2,17 @@ name: Import Arena League project and build
 on:
   push:
     paths:
-      - 'Arena-League-Launch-Ready-Corrected.zip'
       - '.github/workflows/import-arena-project.yml'
+      - 'website/**'
+      - 'arena-firebase/**'
   workflow_dispatch:
 permissions:
-  contents: write
+  contents: read
 jobs:
-  import-and-build:
+  build-and-deploy:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: true
-      - name: Extract project into repository
-        run: |
-          test -f Arena-League-Launch-Ready-Corrected.zip
-          mkdir -p /tmp/arena-import
-          unzip -q Arena-League-Launch-Ready-Corrected.zip -d /tmp/arena-import
-          cp -R /tmp/arena-import/. .
-          rm -f Arena-League-Launch-Ready-Corrected.zip
-          rm -f .github/workflows/arena-ci-deploy.yml
-          rm -f arena-firebase/.github/workflows/android-apk.yml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          git commit -m "Import Arena League project source" || echo "No source changes to commit"
-          git push
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -43,23 +28,17 @@ jobs:
         run: |
           npm install
           npm run build
-      - name: Deploy website to Firebase Hosting when credentials are configured
+      - name: Deploy website to Firebase Hosting
         working-directory: arena-firebase
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
         run: |
           if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FIREBASE_PROJECT_ID" ]; then
-            echo "Build completed. Firebase Hosting deploy skipped because deployment secrets are not configured."
-            exit 0
+            echo "Required Firebase deployment secrets are missing."
+            exit 1
           fi
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
           cp -R ../website/dist ./dist
           npx --yes firebase-tools deploy --only hosting --project "$FIREBASE_PROJECT_ID" --non-interactive
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: arena-league-website
-          path: website/dist/**
-          if-no-files-found: error

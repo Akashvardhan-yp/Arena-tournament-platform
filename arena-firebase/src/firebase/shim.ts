@@ -21,14 +21,9 @@ onAuthStateChanged(auth, async fb => {
   if (!fb) { current = null; ready = true; return emit(); }
   try { await call('syncRoles'); } catch (e) { console.warn('syncRoles failed', e); }
   const tok = await fb.getIdTokenResult(true);
-  const email = (fb.email || '').toLowerCase();
-  const roles = [...(((tok.claims.roles as string[]) || []))];
-  // Spark-compatible admin UI bootstrap. Firestore rules independently enforce this
-  // same verified-email allowlist; privileged money operations still require Functions.
-  if (fb.emailVerified && email === 'akashvardhan2006@gmail.com' && !roles.some(r => r.toLowerCase() === 'admin')) roles.push('admin');
   current = {
-    uid: fb.uid, email, name: fb.displayName || email.split('@')[0],
-    roles, logout: () => signOut(auth),
+    uid: fb.uid, email: (fb.email || '').toLowerCase(), name: fb.displayName || (fb.email || '').split('@')[0],
+    roles: (tok.claims.roles as string[]) || [], logout: () => signOut(auth),
   };
   ready = true; emit();
 });

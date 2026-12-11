@@ -2,7 +2,7 @@
 // gated twice: here in the UI, and by firestore.rules (only admins can write web_* collections).
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, sendEmailVerification, type User } from 'firebase/auth';
+import { GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
 import { auth, call } from './config';
 import AppLogo from '@/app/components/AppLogo';
 import { Button } from '@/components/ui/button';
@@ -22,8 +22,7 @@ export default function AdminGate({ children }: { children: ReactNode }) {
     try { await call('syncRoles'); } catch { /* functions not reachable: fall back to existing claims */ }
     const t = await u.getIdTokenResult(true);
     const roles = ((t.claims.roles as string[]) || []).map(r => r.toLowerCase());
-    setIsAdmin(roles.includes('admin') || roles.includes('moderator') ||
-      (u.emailVerified && (u.email || '').toLowerCase() === 'akashvardhan2006@gmail.com'));
+    setIsAdmin(roles.includes('admin') || roles.includes('moderator'));
   }), []);
 
   const fail = (e: any) => toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', ''));
@@ -37,16 +36,7 @@ export default function AdminGate({ children }: { children: ReactNode }) {
         <div className="flex justify-center"><AppLogo size="md" /></div>
         {user ? (
           <>
-            <p className="text-center text-sm text-muted-foreground">
-              {user.email?.toLowerCase() === 'akashvardhan2006@gmail.com' && !user.emailVerified
-                ? 'Verify this email address to enable administrator access.'
-                : `${user.email} doesn't have admin access.`}
-            </p>
-            {user.email?.toLowerCase() === 'akashvardhan2006@gmail.com' && !user.emailVerified && (
-              <Button className="w-full" onClick={() => sendEmailVerification(user)
-                .then(() => toast.success('Verification email sent. Open it, verify your email, then sign in again.'))
-                .catch(fail)}>Send verification email</Button>
-            )}
+            <p className="text-center text-sm text-muted-foreground">{user.email} doesn't have admin access.</p>
             <Button className="w-full" variant="outline" onClick={() => signOut(auth)}>Sign out</Button>
           </>
         ) : (

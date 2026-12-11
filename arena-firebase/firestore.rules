@@ -3,11 +3,8 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function signedIn() { return request.auth != null; }
     function isAdmin() {
-      return signedIn() && (
-        (request.auth.token.roles != null
-          && request.auth.token.roles.hasAny(['admin', 'Admin', 'moderator', 'Moderator']))
-        || (request.auth.token.email == 'akashvardhan2006@gmail.com' && request.auth.token.email_verified == true)
-      );
+      return signedIn() && request.auth.token.roles != null
+        && (request.auth.token.roles.hasAny(['admin', 'Admin', 'moderator', 'Moderator']));
     }
     function owns(playerId) {
       return signedIn() && get(/databases/$(database)/documents/player_profiles/$(string(playerId))).data.uid == request.auth.uid;
@@ -37,16 +34,12 @@ service cloud.firestore {
       allow create, delete: if isAdmin();
     }
 
-    // ---- Public website content uses web_<table> collections in this same Firebase project.
-    // Firestore path wildcards must occupy a complete segment, so the web_ prefix is
-    // checked against the collection name inside the rule instead of the match path.
+    // ---- Public marketing website (arena-website) ----
+    match /web_{col}/{id}    { allow read: if true; allow write: if isAdmin(); }
     match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
 
-    // ---- Everything else: public website reads, otherwise signed-in reads; admin writes.
+    // ---- Everything else (games, tournaments, content, shop...): signed-in read, admin write.
     // TODO before launch: tighten player-written collections (support_*, community_*, registrations).
-    match /{col}/{id} {
-      allow read: if col.matches('web_.*') || signedIn();
-      allow write: if isAdmin();
-    }
+    match /{col}/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
   }
 }

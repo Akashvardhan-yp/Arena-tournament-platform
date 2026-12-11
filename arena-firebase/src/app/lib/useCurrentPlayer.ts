@@ -1,0 +1,61 @@
+import { useEffect, useRef } from 'react';
+import { useLoadAction, useMutateAction } from '@uibakery/data';
+import loadMyProfile from '@/actions/loadMyProfile';
+import createMyProfile from '@/actions/createMyProfile';
+import type { PlayerProfile } from '@/app/lib/types';
+
+const REFERRAL_STORAGE_KEY = 'arena-pass-referral-code';
+
+// Captures a `?ref=CODE` query param (e.g. from a shared referral link) and
+// persists it locally so it survives the login redirect, then consumes it
+// once when the player's profile is first created.
+function captureReferralCode() {
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const ref = params.get('ref');
+    if (ref) {
+      localStorage.setItem(REFERRAL_STORAGE_KEY, ref);
+    }
+  } catch {
+    // ignore (e.g. no window/localStorage access)
+  }
+}
+
+function consumeReferralCode(): string | null {
+  try {
+    return localStorage.getItem(REFERRAL_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function useCurrentPlayer(userEmail: string, userName: string) {
+  const [rows, loading, error, refresh] = useLoadAction(loadMyProfile, [], { userEmail });
+  const [createProfile] = useMutateAction(createMyProfile);
+  const attempted = useRef(false);
+
+  const profile: PlayerProfile | null = rows?.[0] ?? null;
+
+  useEffect(() => {
+    captureReferralCode();
+  }, []);
+
+  useEffect(() => {
+    if (!loading && !profile && !attempted.current && userEmail) {
+      attempted.current = true;
+      const referredByCode = consumeReferralCode();
+      createProfile({ userEmail, username: userName || userEmail.split('@')[0], avatarUrl: null, referredByCode })
+        .then(() => {
+          refresh();
+        })
+        .catch(err => {
+          console.error('Failed to create player profile:', err);
+          attempted.current = false;
+        });
+    }
+  }, [loading, profile, userEmail, userName, createProfile, refresh]);
+
+  const stillResolving = !!userEmail && (loading || (!profile && !attempted.current));
+
+  return [profile, stillResolving, error, refresh] as const;
+}

@@ -1,0 +1,17 @@
+import { action } from '@uibakery/data';
+
+function updatePayoutGatewayRotationSetting() {
+  return action('updatePayoutGatewayRotationSetting', 'SQL', {
+    datasourceName: 'Arena League DB',
+    query: `
+      UPDATE payout_gateway_rotation_settings SET
+        rotate_usage = {{params.rotateUsage}}::boolean,
+        updated_by = {{ user.email }},
+        updated_at = NOW()
+      WHERE id = {{params.id}}::int
+        AND (CASE WHEN LOWER({{ user.role }}) IN ('admin', 'moderator') THEN 1 ELSE 1 / 0 END) = 1;
+    `,
+  });
+}
+
+export default updatePayoutGatewayRotationSetting;

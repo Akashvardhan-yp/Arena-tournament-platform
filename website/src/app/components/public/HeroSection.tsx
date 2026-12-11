@@ -1,0 +1,50 @@
+import { Button } from '@/components/ui/button';
+import { Download, ShieldCheck } from 'lucide-react';
+import type { SiteSettings } from '@/app/lib/types';
+
+type HeroSectionProps = {
+  settings: SiteSettings | null;
+};
+
+function HeroSection({ settings }: HeroSectionProps) {
+  const headline = settings?.hero_headline ?? 'The Most Trusted Tournament Platform';
+  const subtext =
+    settings?.hero_subtext ??
+    'Compete in fair, skill-based tournaments across Free Fire, BGMI, Call of Duty and more. Win real prizes and withdraw instantly.';
+  const primaryLabel = settings?.hero_primary_cta_label ?? 'Download Now';
+  const primaryUrl = settings?.hero_primary_cta_url || '/downloads/ArenaLeague.apk';
+  const secondaryLabel = settings?.hero_secondary_cta_label ?? 'View Tournaments';
+  const secondaryUrl = settings?.hero_secondary_cta_url ?? '#tournaments';
+
+  return (
+    <section id="download" className="relative overflow-hidden bg-gradient-to-b from-fuchsia-50 via-purple-50/60 to-white">
+      <div className="pointer-events-none absolute -top-24 left-1/2 h-72 w-72 -translate-x-1/2 rounded-full bg-brand-gradient opacity-20 blur-3xl" />
+      <div className="relative mx-auto flex max-w-6xl flex-col items-center px-4 py-20 text-center sm:px-6 sm:py-28">
+        <span className="mb-5 inline-flex items-center gap-1.5 rounded-full bg-fuchsia-100 px-3 py-1 text-xs font-semibold text-fuchsia-700">
+          <ShieldCheck className="h-3.5 w-3.5" />
+          100% FairPlay Guaranteed
+        </span>
+
+        <h1 className="max-w-3xl text-4xl font-extrabold leading-tight tracking-tight text-neutral-900 sm:text-5xl md:text-6xl">
+          {headline}
+        </h1>
+
+        <p className="mt-5 max-w-xl text-base text-neutral-500 sm:text-lg">{subtext}</p>
+
+        <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+          <Button asChild size="lg" className="gap-2 bg-brand-gradient px-6 text-white shadow-brand hover:opacity-90">
+            <a href={primaryUrl} download={primaryUrl.endsWith(".apk") ? "ArenaLeague.apk" : undefined}>
+              <Download className="h-4 w-4" />
+              {primaryLabel}
+            </a>
+          </Button>
+          <Button asChild size="lg" variant="outline" className="gap-2 border-fuchsia-200 px-6 text-fuchsia-700 hover:bg-fuchsia-50">
+            <a href={secondaryUrl}>{secondaryLabel}</a>
+          </Button>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export default HeroSection;

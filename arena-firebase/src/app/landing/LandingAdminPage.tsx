@@ -1,0 +1,89 @@
+import { Link } from 'react-router-dom';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import { Button } from '@/components/ui/button';
+import { ArrowLeft } from 'lucide-react';
+import AppLogo from '@/app/landing/LandingLogo';
+import SiteSettingsSection from '@/app/landing/admin/SiteSettingsSection';
+import GamesSection from '@/app/landing/admin/GamesSection';
+import TournamentCategoriesSection from '@/app/landing/admin/TournamentCategoriesSection';
+import FeaturedTournamentSection from '@/app/landing/admin/FeaturedTournamentSection';
+import PartnerProgramSection from '@/app/landing/admin/PartnerProgramSection';
+import TrustBadgesSection from '@/app/landing/admin/TrustBadgesSection';
+import StatTilesSection from '@/app/landing/admin/StatTilesSection';
+import ComparisonSection from '@/app/landing/admin/ComparisonSection';
+import FaqSection from '@/app/landing/admin/FaqSection';
+import SocialLinksSection from '@/app/landing/admin/SocialLinksSection';
+import ContactInfoSection from '@/app/landing/admin/ContactInfoSection';
+
+function AdminPage() {
+  return (
+    <div className="min-h-screen bg-neutral-50">
+      <header className="border-b border-border/60 bg-white">
+        <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
+          <div className="flex items-center gap-2">
+            <AppLogo size="sm" />
+            <span className="rounded-full bg-fuchsia-100 px-2 py-0.5 text-xs font-semibold text-fuchsia-700">Admin</span>
+          </div>
+          <Button asChild variant="ghost" size="sm" className="gap-2">
+            <Link to="/welcome">
+              <ArrowLeft className="h-4 w-4" />
+              View site
+            </Link>
+          </Button>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+        <Tabs defaultValue="content" className="w-full">
+          <TabsList className="mb-6 flex-wrap">
+            <TabsTrigger value="content">Content</TabsTrigger>
+            <TabsTrigger value="games">Games</TabsTrigger>
+            <TabsTrigger value="tournaments">Tournaments</TabsTrigger>
+            <TabsTrigger value="partner">Partner Program</TabsTrigger>
+            <TabsTrigger value="stats">Stats & Badges</TabsTrigger>
+            <TabsTrigger value="comparison">Comparison</TabsTrigger>
+            <TabsTrigger value="faq">FAQ</TabsTrigger>
+            <TabsTrigger value="contact">Social & Contact</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="content" className="space-y-6">
+            <SiteSettingsSection />
+          </TabsContent>
+
+          <TabsContent value="games" className="space-y-6">
+            <GamesSection />
+          </TabsContent>
+
+          <TabsContent value="tournaments" className="space-y-6">
+            <FeaturedTournamentSection />
+            <TournamentCategoriesSection />
+          </TabsContent>
+
+          <TabsContent value="partner" className="space-y-6">
+            <PartnerProgramSection />
+          </TabsContent>
+
+          <TabsContent value="stats" className="space-y-6">
+            <StatTilesSection />
+            <TrustBadgesSection />
+          </TabsContent>
+
+          <TabsContent value="comparison" className="space-y-6">
+            <ComparisonSection />
+          </TabsContent>
+
+          <TabsContent value="faq" className="space-y-6">
+            <FaqSection />
+          </TabsContent>
+
+          <TabsContent value="contact" className="space-y-6">
+            <ContactInfoSection />
+            <SocialLinksSection />
+          </TabsContent>
+        </Tabs>
+      </main>
+    </div>
+  );
+}
+
+export default AdminPage;

@@ -1,0 +1,56 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && request.auth.token.roles != null
+        && (request.auth.token.roles.hasAny(['admin', 'Admin', 'moderator', 'Moderator']));
+    }
+    function owns(playerId) {
+      return signedIn() && get(/databases/$(database)/documents/player_profiles/$(string(playerId))).data.uid == request.auth.uid;
+    }
+
+    // ---- Money: clients may only READ. Every write goes through Cloud Functions. ----
+    match /wallets/{id}              { allow read: if owns(id) || isAdmin(); allow write: if false; }
+    match /wallet_transactions/{id}  { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
+    match /referrals/{id}            { allow read: if owns(resource.data.referrer_player_id) || owns(resource.data.referred_player_id) || isAdmin(); allow write: if false; }
+    match /referral_payouts/{id}     { allow read: if signedIn(); allow write: if false; }
+    match /affiliate_videos/{id}     { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
+    match /notifications/{id}        { allow read: if owns(resource.data.player_id) || isAdmin(); allow update: if owns(resource.data.player_id); allow create, delete: if isAdmin(); }
+
+    // ---- Secrets: admin only (gateway keys, YouTube key, admin list) ----
+    match /payment_gateway_settings/{id} { allow read, write: if isAdmin(); }
+    match /settings_private/{id}         { allow read, write: if isAdmin(); }
+    match /upi_payment_settings/{id}     { allow read: if signedIn(); allow write: if isAdmin(); }
+
+    // ---- Economy config: everyone signed in can read (to show fees), only admin writes ----
+    match /settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+
+    // ---- Profiles: a player may edit only cosmetic fields ----
+    match /player_profiles/{id} {
+      allow read: if signedIn();
+      allow update: if owns(id) && request.resource.data.diff(resource.data).affectedKeys()
+        .hasOnly(['username', 'avatar_url', 'bio', 'favorite_game_id', 'updated_at']);
+      allow create, delete: if isAdmin();
+    }
+
+    // Public marketing/download website content. Anyone can read published content;
+    // only authenticated administrators can change it.
+    match /{siteCollection}/{id} {
+      allow read: if siteCollection in [
+        'site_settings','trust_badges','stat_tiles','games','tournament_categories',
+        'featured_tournament','partner_program','partner_benefits','recommended_features',
+        'other_platforms_drawbacks','faq_items','social_links','contact_info'
+      ];
+      allow write: if isAdmin() && siteCollection in [
+        'site_settings','trust_badges','stat_tiles','games','tournament_categories',
+        'featured_tournament','partner_program','partner_benefits','recommended_features',
+        'other_platforms_drawbacks','faq_items','social_links','contact_info'
+      ];
+    }
+
+    // ---- Everything else (games, tournaments, content, shop...): signed-in read, admin write.
+    // TODO before launch: tighten player-written collections (support_*, community_*, registrations).
+    match /{col}/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+  }
+}

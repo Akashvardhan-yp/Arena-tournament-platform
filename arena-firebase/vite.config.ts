@@ -1,0 +1,16 @@
+import { defineConfig } from 'vite';
+import react from '@vitejs/plugin-react';
+import path from 'path';
+
+// The original UI imports data hooks from '@uibakery/data'. We keep every UI
+// file untouched and swap that module for a Firebase-backed implementation.
+export default defineConfig({
+  plugins: [react()],
+  resolve: {
+    alias: {
+      '@uibakery/data': path.resolve(__dirname, 'src/firebase/shim.ts'),
+      '@': path.resolve(__dirname, 'src'),
+    },
+  },
+  build: { target: 'es2020', chunkSizeWarningLimit: 900 },
+});

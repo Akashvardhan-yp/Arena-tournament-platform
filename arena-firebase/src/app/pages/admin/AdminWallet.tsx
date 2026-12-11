@@ -1,0 +1,237 @@
+import { useState } from 'react';
+import { useLoadAction, useMutateAction } from '@uibakery/data';
+import loadAllWalletRequests from '@/actions/loadAllWalletRequests';
+import reviewWalletRequest from '@/actions/reviewWalletRequest';
+import loadPendingDeposits from '@/actions/loadPendingDeposits';
+import reviewDepositRequest from '@/actions/reviewDepositRequest';
+import MonthlyDepositReportTab from '@/app/pages/admin/wallet/MonthlyDepositReportTab';
+import PageHeader from '@/app/components/PageHeader';
+import StatusBadge from '@/app/components/StatusBadge';
+import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { formatCurrency, formatDate } from '@/app/lib/format';
+import { Check, X } from 'lucide-react';
+import { toast } from 'sonner';
+import type { WalletTransaction } from '@/app/lib/types';
+
+const STATUS_OPTIONS = ['pending', 'approved', 'rejected', 'all'];
+
+export default function AdminWallet() {
+  const [status, setStatus] = useState('pending');
+  const [requests, loading, , refresh]: [WalletTransaction[], boolean, Error | null, () => Promise<void>] =
+    useLoadAction(loadAllWalletRequests, [], { status: status === 'all' ? null : status });
+  const [review] = useMutateAction(reviewWalletRequest);
+
+  const [depositStatus, setDepositStatus] = useState('pending');
+  const [pendingDeposits, depositsLoading, , refreshDeposits]: [
+    WalletTransaction[],
+    boolean,
+    Error | null,
+    () => Promise<void>
+  ] = useLoadAction(loadPendingDeposits, [], { status: depositStatus === 'all' ? null : depositStatus });
+  const [reviewDeposit] = useMutateAction(reviewDepositRequest);
+
+  const [redeemTarget, setRedeemTarget] = useState<WalletTransaction | null>(null);
+  const [redeemCode, setRedeemCode] = useState('');
+
+  const handleReview = async (id: number, newStatus: 'approved' | 'rejected', redeemCodeValue?: string) => {
+    try {
+      await review({ id, status: newStatus, redeemCode: redeemCodeValue ?? null });
+      toast.success(`Request ${newStatus}.`);
+      refresh();
+    } catch {
+      toast.error('Failed to update request.');
+    }
+  };
+
+  const handleReviewDeposit = async (id: number, newStatus: 'approved' | 'rejected') => {
+    try {
+      await reviewDeposit({ id, status: newStatus });
+      toast.success(newStatus === 'approved' ? 'Deposit approved and credited.' : 'Deposit rejected.');
+      refreshDeposits();
+    } catch {
+      toast.error('Failed to update deposit.');
+    }
+  };
+
+  const openRedeemDialog = (r: WalletTransaction) => {
+    setRedeemTarget(r);
+    setRedeemCode('');
+  };
+
+  const confirmRedeemApprove = async () => {
+    if (!redeemTarget || !redeemCode.trim()) return;
+    await handleReview(redeemTarget.id, 'approved', redeemCode.trim());
+    setRedeemTarget(null);
+    setRedeemCode('');
+  };
+
+  const isRedeemWithdrawal = (r: WalletTransaction) => r.type === 'withdrawal' && r.payout_method === 'redeem_code';
+
+  return (
+    <div className="mx-auto max-w-4xl p-4 md:p-8">
+      <PageHeader title="Wallet Approvals" description="Review deposit and withdrawal requests." />
+
+      <Tabs defaultValue="requests">
+        <TabsList>
+          <TabsTrigger value="requests">Withdrawals & Deposits</TabsTrigger>
+          <TabsTrigger value="pending-deposits">Pending Deposits (Manual UPI)</TabsTrigger>
+          <TabsTrigger value="monthly-report">Monthly Deposit Report</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="requests" className="space-y-6">
+          <div className="mt-2">
+            <Select value={status} onValueChange={setStatus}>
+              <SelectTrigger className="w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {STATUS_OPTIONS.map(s => (
+                  <SelectItem key={s} value={s} className="capitalize">
+                    {s === 'all' ? 'All' : s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Card>
+            <CardContent className="divide-y divide-border p-0">
+              {loading && <p className="p-6 text-sm text-muted-foreground">Loading requests...</p>}
+              {(requests ?? []).map(r => (
+                <div key={r.id} className="flex flex-wrap items-center gap-3 p-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">
+                      {r.username} <span className="font-normal text-muted-foreground">({r.user_email})</span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {r.type.replace('_', ' ')} &middot; {formatDate(r.created_at)}
+                      {r.type === 'withdrawal' && r.payout_method === 'redeem_code'
+                        ? ` · Google Play Redeem Code · ${r.gmail ?? ''}`
+                        : ''}
+                      {r.type === 'withdrawal' && r.payout_method === 'upi' && r.upi_id ? ` · UPI: ${r.upi_id}` : ''}
+                      {r.type === 'deposit' && r.deposit_method === 'manual_upi'
+                        ? ` · Manual UPI (${r.status}) · UTR: ${r.utr_number ?? 'n/a'}`
+                        : ''}
+                      {r.type === 'deposit' && r.deposit_method === 'gateway' ? ' · Payment Gateway · Auto-credited' : ''}
+                      {r.type === 'deposit' && !r.deposit_method && r.upi_id ? ` · Received on UPI: ${r.upi_id}` : ''}
+                      {r.reference_note ? ` · ${r.reference_note}` : ''}
+                    </p>
+                    {r.type === 'withdrawal' && (
+                      <p className="text-xs text-muted-foreground">
+                        Matches since deposit: {r.matches_since_deposit ?? 0} / {r.required_matches ?? 0} · Eligible now:{' '}
+                        {formatCurrency(r.max_withdrawable_now ?? 0)}
+                      </p>
+                    )}
+                    {r.redeem_code && <p className="text-xs font-medium text-emerald-600">Code sent: {r.redeem_code}</p>}
+                  </div>
+                  <p className="text-sm font-bold">{formatCurrency(r.amount)}</p>
+                  <StatusBadge status={r.status} />
+                  {r.status === 'pending' && r.type === 'withdrawal' && (
+                    <div className="flex gap-2">
+                      <Button
+                        size="icon"
+                        variant="outline"
+                        onClick={() => (isRedeemWithdrawal(r) ? openRedeemDialog(r) : handleReview(r.id, 'approved'))}
+                      >
+                        <Check className="h-4 w-4 text-emerald-600" />
+                      </Button>
+                      <Button size="icon" variant="outline" onClick={() => handleReview(r.id, 'rejected')}>
+                        <X className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {requests?.length === 0 && !loading && <p className="p-6 text-sm text-muted-foreground">No requests found.</p>}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="pending-deposits" className="space-y-6">
+          <div className="mt-2">
+            <Select value={depositStatus} onValueChange={setDepositStatus}>
+              <SelectTrigger className="w-44">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {STATUS_OPTIONS.map(s => (
+                  <SelectItem key={s} value={s} className="capitalize">
+                    {s === 'all' ? 'All' : s}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+
+          <Card>
+            <CardContent className="divide-y divide-border p-0">
+              {depositsLoading && <p className="p-6 text-sm text-muted-foreground">Loading deposits...</p>}
+              {(pendingDeposits ?? []).map(r => (
+                <div key={r.id} className="flex flex-wrap items-center gap-3 p-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">
+                      {r.username} <span className="font-normal text-muted-foreground">({r.user_email})</span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatDate(r.created_at)} · UTR: {r.utr_number ?? 'n/a'} · Collection UPI:{' '}
+                      {r.upi_id ?? 'n/a'}
+                      {r.reference_note ? ` · ${r.reference_note}` : ''}
+                    </p>
+                  </div>
+                  <p className="text-sm font-bold">{formatCurrency(r.amount)}</p>
+                  <StatusBadge status={r.status} />
+                  {r.status === 'pending' && (
+                    <div className="flex gap-2">
+                      <Button size="icon" variant="outline" onClick={() => handleReviewDeposit(r.id, 'approved')}>
+                        <Check className="h-4 w-4 text-emerald-600" />
+                      </Button>
+                      <Button size="icon" variant="outline" onClick={() => handleReviewDeposit(r.id, 'rejected')}>
+                        <X className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {pendingDeposits?.length === 0 && !depositsLoading && (
+                <p className="p-6 text-sm text-muted-foreground">No manual UPI deposits found.</p>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="monthly-report" className="space-y-6">
+          <MonthlyDepositReportTab />
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={!!redeemTarget} onOpenChange={o => !o && setRedeemTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Enter Google Play Redeem Code</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4">
+            <p className="text-sm text-muted-foreground">
+              Send the redeem code to <span className="font-medium">{redeemTarget?.gmail}</span> and record it here for
+              reference.
+            </p>
+            <div className="space-y-1.5">
+              <Label>Redeem Code *</Label>
+              <Input value={redeemCode} onChange={e => setRedeemCode(e.target.value)} placeholder="e.g. XXXX-XXXX-XXXX" />
+            </div>
+          </div>
+          <DialogFooter>
+            <Button onClick={confirmRedeemApprove} disabled={!redeemCode.trim()}>
+              Confirm & Approve
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
+  );
+}

@@ -1,0 +1,266 @@
+import { onCall, onRequest } from 'firebase-functions/v2/https';
+import { createHmac, timingSafeEqual } from 'crypto';
+import {
+  db, HttpsError, now, newId, round2, getEconomy, requireAuth, requireAdmin, myPlayer,
+  walletRef, readBuckets, creditInTx, bumpInTx, notifyInTx,
+} from './common';
+import { createGatewayOrder } from './gateways';
+
+// ---------------------------------------------------------------- profile
+export const createProfile = onCall(async req => {
+  const { uid, email } = requireAuth(req);
+  const eco = await getEconomy();
+  const existing = await db.collection('player_profiles').where('user_email', '==', email).limit(1).get();
+  if (!existing.empty) return { id: existing.docs[0].data().id };
+
+  const username = String(req.data?.username || email.split('@')[0]).slice(0, 40);
+  const refCode = req.data?.referredByCode ? String(req.data.referredByCode) : null;
+  let referrer: any = null;
+  if (refCode) {
+    const r = await db.collection('player_profiles').where('referral_code', '==', refCode).limit(1).get();
+    if (!r.empty && r.docs[0].data().user_email !== email) referrer = r.docs[0].data();
+  }
+  const id = newId();
+  const code = 'AP-' + Math.random().toString(36).slice(2, 9).toUpperCase();
+  await db.runTransaction(async tx => {
+    tx.set(db.doc(`player_profiles/${id}`), {
+      id, uid, user_email: email, username, avatar_url: req.data?.avatarUrl || null, status: 'active',
+      total_wins: 0, total_matches: 0, points: 0, referral_code: code, referred_by_player_id: referrer?.id ?? null,
+      is_program_partner: false, created_at: now(), updated_at: now(),
+    });
+    tx.set(walletRef(id), { deposit: 0, winnings: 0, bonus: 0, updated_at: now() });
+    let b = { deposit: 0, winnings: 0, bonus: 0 };
+    if (eco.bonus.signup_bonus > 0) {
+      b = creditInTx(tx, { player_id: id, type: 'bonus', amount: eco.bonus.signup_bonus, bucket: 'bonus', reference_note: 'Welcome bonus' }, b);
+      notifyInTx(tx, id, 'Welcome bonus', `₹${eco.bonus.signup_bonus} bonus credited.`, 'success');
+    }
+    if (referrer) {
+      const rr = eco.referral;
+      tx.set(db.doc(`referrals/${id}`), {
+        id, referrer_player_id: referrer.id, referred_player_id: id, status: 'joined',
+        month: now().slice(0, 7), created_at: now(), first_deposit_paid: false,
+      });
+      if (rr.referred_signup_reward > 0)
+        creditInTx(tx, { player_id: id, type: 'bonus', amount: rr.referred_signup_reward, bucket: 'bonus', reference_note: 'Referral welcome bonus' }, b);
+    }
+  });
+  if (referrer && eco.referral.referrer_signup_reward > 0) {
+    await db.runTransaction(async tx => {
+      const w = await tx.get(walletRef(referrer.id));
+      creditInTx(tx, { player_id: referrer.id, type: 'bonus', amount: eco.referral.referrer_signup_reward, bucket: 'bonus', reference_note: 'Referral signup reward' }, readBuckets(w.data()));
+    });
+  }
+  return { id };
+});
+
+// ---------------------------------------------------------------- deposits
+// Two methods are kept: 'manual_upi' (player pays admin UPI, enters UTR, admin approves)
+// and 'gateway' (any gateway the admin configured; credited only by verified webhook).
+export const submitDeposit = onCall(async req => {
+  const { email } = requireAuth(req);
+  const eco = await getEconomy();
+  const p = await myPlayer(email);
+  const amount = round2(+req.data?.amount);
+  if (!(amount >= eco.min_deposit && amount <= eco.max_deposit)) throw new HttpsError('invalid-argument', `Deposit must be ₹${eco.min_deposit}–₹${eco.max_deposit}`);
+  const clientRef = String(req.data?.clientRef || '');
+  if (!clientRef) throw new HttpsError('invalid-argument', 'clientRef required');
+  const dup = await db.collection('wallet_transactions').where('client_ref', '==', clientRef).limit(1).get();
+  if (!dup.empty) return { id: dup.docs[0].data().id, duplicate: true };
+
+  const fee = round2(amount * eco.deposit_fee_percent / 100);
+  const base: any = {
+    player_id: p.id, type: 'deposit', amount, bucket: 'deposit', client_ref: clientRef, fee_amount: fee,
+    display_fee_amount: round2(amount * 0.5 / 100), net_amount: round2(amount - fee),
+    session_expires_at: req.data?.sessionExpiresAt || null, created_at: now(), updated_at: now(),
+  };
+  const id = newId();
+  if (req.data?.method === 'manual_upi') {
+    if (!req.data?.payerUpiId || !req.data?.utrNumber) throw new HttpsError('invalid-argument', 'UPI id and UTR required');
+    await db.doc(`wallet_transactions/${id}`).set({ ...base, id, status: 'pending', deposit_method: 'manual_upi',
+      upi_id: req.data.upiId || null, payer_upi_id: req.data.payerUpiId, utr_number: req.data.utrNumber });
+    return { id, status: 'pending' };
+  }
+  // gateway: create order with the admin-configured gateway; wallet is NOT credited here.
+  const order = await createGatewayOrder(String(req.data?.paymentGatewayId), amount, String(id), email);
+  await db.doc(`wallet_transactions/${id}`).set({ ...base, id, status: 'pending', deposit_method: 'gateway',
+    payment_gateway_id: order.gatewayId, gateway_order_id: order.orderId });
+  return { id, status: 'pending', checkoutUrl: order.checkoutUrl, orderId: order.orderId, gatewayPayload: order.payload };
+});
+
+/** Shared by manual approval and gateway webhook. Idempotent. Applies deposit bonus + referral reward. */
+export async function settleDeposit(txId: number, reviewer: string, approve: boolean, gatewayRef?: string) {
+  const eco = await getEconomy();
+  const ref = db.doc(`wallet_transactions/${txId}`);
+  await db.runTransaction(async tx => {
+    const s = await tx.get(ref);
+    if (!s.exists) throw new HttpsError('not-found', 'Deposit not found');
+    const d: any = s.data();
+    if (d.type !== 'deposit' || d.status !== 'pending') return; // idempotent
+    if (!approve) {
+      tx.update(ref, { status: 'rejected', reviewed_by: reviewer, updated_at: now() });
+      notifyInTx(tx, d.player_id, 'Deposit rejected', `Your deposit of ₹${d.amount} was rejected.`, 'warning');
+      return;
+    }
+    const ps = await tx.get(db.doc(`player_profiles/${d.player_id}`));
+    const firstDepositQ = await tx.get(db.collection('wallet_transactions').where('player_id', '==', d.player_id).where('type', '==', 'deposit').where('status', '==', 'approved').limit(1));
+    const refDoc = await tx.get(db.doc(`referrals/${d.player_id}`));
+    const w = await tx.get(walletRef(d.player_id));
+    let b = readBuckets(w.data());
+    // The platform fee is a real charge; players receive the net amount into the deposit bucket.
+    tx.update(ref, { status: 'approved', reviewed_by: reviewer, gateway_ref: gatewayRef || null, updated_at: now() });
+    b = bumpInTx(tx, d.player_id, 'deposit', d.net_amount ?? d.amount, b);
+    notifyInTx(tx, d.player_id, 'Deposit successful', `₹${d.net_amount ?? d.amount} added to your wallet.`, 'success');
+    const bn = eco.bonus;
+    if (bn.deposit_bonus_percent > 0 && d.amount >= bn.deposit_bonus_min_deposit) {
+      const bonus = Math.min(round2(d.amount * bn.deposit_bonus_percent / 100), bn.deposit_bonus_max);
+      if (bonus > 0) { b = creditInTx(tx, { player_id: d.player_id, type: 'bonus', amount: bonus, bucket: 'bonus', reference_note: 'Deposit bonus' }, b); }
+    }
+    const r: any = refDoc.exists ? refDoc.data() : null;
+    if (r && !r.first_deposit_paid && firstDepositQ.empty && d.amount >= eco.referral.first_deposit_min && eco.referral.first_deposit_reward > 0) {
+      const rw = await tx.get(walletRef(r.referrer_player_id));
+      creditInTx(tx, { player_id: r.referrer_player_id, type: 'bonus', amount: eco.referral.first_deposit_reward, bucket: 'bonus', reference_note: `Referral: ${ps.data()?.username} first deposit` }, readBuckets(rw.data()));
+      tx.update(refDoc.ref, { first_deposit_paid: true, status: 'qualified', qualified_month: now().slice(0, 7) });
+    } else if (r && !r.qualified_month && d.amount >= eco.referral.first_deposit_min) {
+      tx.update(refDoc.ref, { status: 'qualified', qualified_month: now().slice(0, 7) });
+    }
+  });
+}
+
+export const reviewDeposit = onCall(async req => {
+  const { email } = requireAdmin(req);
+  await settleDeposit(Number(req.data?.id), email, req.data?.status === 'approved');
+  return { ok: true };
+});
+
+// Generic webhook: each gateway row stores how to verify/parse its callback (see gateways.ts).
+export const gatewayWebhook = onRequest(async (req, res) => {
+  try {
+    const gid = String(req.query.gateway || '');
+    const gr = (await db.doc(`payment_gateway_settings/${gid}`).get()).data() as any;
+    const g = gr ? { ...gr, ...(gr.extra_config || {}) } : gr;
+    if (!g) { res.status(404).send('unknown gateway'); return; }
+    const raw: Buffer = (req as any).rawBody;
+    if (g.webhook_secret) {
+      const header = String(req.header(g.signature_header || 'x-signature') || '');
+      const calc = createHmac('sha256', g.webhook_secret).update(raw).digest('hex');
+      const a = Buffer.from(header), b = Buffer.from(calc);
+      if (a.length !== b.length || !timingSafeEqual(a, b)) { res.status(401).send('bad signature'); return; }
+    } else { res.status(401).send('webhook secret not configured'); return; }
+    const get = (path: string) => String(path || '').split('.').reduce((o: any, k) => o?.[k], req.body);
+    const orderId = get(g.order_id_path || 'payload.payment.entity.order_id');
+    const status = get(g.status_path || 'event');
+    const ok = status === (g.success_value || 'payment.captured');
+    const q = await db.collection('wallet_transactions').where('gateway_order_id', '==', orderId).limit(1).get();
+    if (q.empty) { res.status(200).send('no match'); return; }
+    await settleDeposit(q.docs[0].data().id, `gateway:${g.gateway_name}`, ok, orderId);
+    res.status(200).send('ok');
+  } catch (e: any) { console.error(e); res.status(500).send('error'); }
+});
+
+// ---------------------------------------------------------------- withdrawals (WINNINGS ONLY)
+export const requestWithdrawal = onCall(async req => {
+  const { email } = requireAuth(req);
+  const eco = await getEconomy();
+  const p = await myPlayer(email);
+  const amount = round2(+req.data?.amount);
+  if (!(amount >= eco.min_withdrawal)) throw new HttpsError('invalid-argument', `Minimum withdrawal is ₹${eco.min_withdrawal}`);
+  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+  const used = await db.collection('wallet_transactions').where('player_id', '==', p.id).where('type', '==', 'withdrawal')
+    .where('created_at', '>=', dayStart.toISOString()).get();
+  const live = used.docs.map(d => d.data()).filter((d: any) => ['pending', 'approved'].includes(d.status));
+  if (live.length >= eco.daily_withdrawal_request_cap) throw new HttpsError('resource-exhausted', 'Daily withdrawal request limit reached');
+  if (live.reduce((s, d: any) => s + d.amount, 0) + amount > eco.daily_withdrawal_amount_cap) throw new HttpsError('resource-exhausted', 'Daily withdrawal amount limit reached');
+
+  const id = newId();
+  await db.runTransaction(async tx => {
+    const w = await tx.get(walletRef(p.id));
+    const b = readBuckets(w.data());
+    // Only winnings can leave the platform. Deposits and bonus are never withdrawable.
+    if (amount > round2(b.winnings - eco.min_balance_after_withdrawal)) throw new HttpsError('failed-precondition', 'You can only withdraw from your winnings balance');
+    const fee = round2(amount * eco.withdrawal_fee_percent / 100);
+    tx.set(walletRef(p.id), { winnings: round2(b.winnings - amount), updated_at: now() }, { merge: true }); // held while pending
+    tx.set(db.doc(`wallet_transactions/${id}`), {
+      id, player_id: p.id, type: 'withdrawal', amount, status: 'pending', bucket: 'winnings', fee_amount: fee, net_amount: round2(amount - fee),
+      reference_note: req.data?.referenceNote || null, upi_id: req.data?.upiId || null, payout_method: req.data?.payoutMethod || 'upi',
+      gmail: req.data?.gmail || null, cancellable_until: new Date(Date.now() + eco.withdrawal_cancel_minutes * 60000).toISOString(),
+      created_at: now(), updated_at: now(),
+    });
+  });
+  return { id };
+});
+
+export const cancelWithdrawal = onCall(async req => {
+  const { email } = requireAuth(req);
+  const p = await myPlayer(email);
+  const ref = db.doc(`wallet_transactions/${Number(req.data?.id)}`);
+  await db.runTransaction(async tx => {
+    const s = await tx.get(ref); const d: any = s.data();
+    if (!d || d.player_id !== p.id || d.type !== 'withdrawal' || d.status !== 'pending') throw new HttpsError('failed-precondition', 'Cannot cancel');
+    if (d.cancellable_until && d.cancellable_until < now()) throw new HttpsError('failed-precondition', 'Cancel window has passed');
+    const w = await tx.get(walletRef(p.id));
+    tx.set(walletRef(p.id), { winnings: round2(readBuckets(w.data()).winnings + d.amount), updated_at: now() }, { merge: true });
+    tx.update(ref, { status: 'cancelled', updated_at: now() });
+  });
+  return { ok: true };
+});
+
+export const reviewWithdrawal = onCall(async req => {
+  const { email } = requireAdmin(req);
+  const ref = db.doc(`wallet_transactions/${Number(req.data?.id)}`);
+  const approve = req.data?.status === 'approved';
+  await db.runTransaction(async tx => {
+    const s = await tx.get(ref); const d: any = s.data();
+    if (!d || d.type !== 'withdrawal' || d.status !== 'pending') throw new HttpsError('failed-precondition', 'Not pending');
+    if (!approve) {
+      const w = await tx.get(walletRef(d.player_id));
+      tx.set(walletRef(d.player_id), { winnings: round2(readBuckets(w.data()).winnings + d.amount), updated_at: now() }, { merge: true });
+    }
+    tx.update(ref, { status: approve ? 'approved' : 'rejected', reviewed_by: email, redeem_code: req.data?.redeemCode || d.redeem_code || null, updated_at: now() });
+    notifyInTx(tx, d.player_id, approve ? 'Withdrawal approved' : 'Withdrawal rejected', `Your withdrawal of ₹${d.amount} was ${approve ? 'approved' : 'rejected and returned to winnings'}.`, approve ? 'success' : 'warning');
+  });
+  return { ok: true };
+});
+
+// ---------------------------------------------------------------- admin bonus
+export const grantBonus = onCall(async req => {
+  const { email } = requireAdmin(req);
+  const playerId = Number(req.data?.playerId); const amount = round2(+req.data?.amount);
+  if (!playerId || !amount) throw new HttpsError('invalid-argument', 'playerId and amount required');
+  await db.runTransaction(async tx => {
+    const w = await tx.get(walletRef(playerId));
+    const b = readBuckets(w.data());
+    if (amount < 0 && b.bonus + amount < 0) throw new HttpsError('failed-precondition', 'Bonus balance would go negative');
+    creditInTx(tx, { player_id: playerId, type: amount > 0 ? 'bonus' : 'bonus_revoked', amount, bucket: 'bonus', reference_note: req.data?.note || `Admin ${email}` }, b);
+    if (amount > 0) notifyInTx(tx, playerId, 'Bonus received', `₹${amount} bonus credited${req.data?.note ? ': ' + req.data.note : ''}.`, 'success');
+  });
+  return { ok: true };
+});
+
+/** Used by tournament flows: prizes always land in the withdrawable winnings bucket. */
+export async function creditPrize(playerId: number, amount: number, note: string, tournamentId: number | null) {
+  await db.runTransaction(async tx => {
+    const w = await tx.get(walletRef(playerId));
+    creditInTx(tx, { player_id: playerId, type: 'prize', amount, bucket: 'winnings', reference_note: note, tournament_id: tournamentId }, readBuckets(w.data()));
+    notifyInTx(tx, playerId, 'Prize credited', `₹${amount} added to your winnings.`, 'success');
+  });
+}
+
+// ---------------------------------------------------------------- pick a manual UPI / gateway (rotation-aware)
+async function pick(col: string, rotationDoc: string, defaultRotate: boolean, extraFilter: (d: any) => boolean = () => true) {
+  const rot = (await db.doc(rotationDoc).get()).data() as any;
+  const rotate = rot?.rotate_usage ?? defaultRotate;
+  const snap = await db.collection(col).where('is_active', '==', true).get();
+  const rows = snap.docs.filter(d => extraFilter(d.data()) && (rotate || d.data().is_primary)).sort((a, b) => {
+    const x: any = a.data(), y: any = b.data();
+    return (x.usage_count || 0) - (y.usage_count || 0) || String(x.last_used_at || '').localeCompare(String(y.last_used_at || ''));
+  });
+  if (!rows.length) throw new HttpsError('failed-precondition', 'No payment method is available right now');
+  await rows[0].ref.update({ usage_count: ((rows[0].data() as any).usage_count || 0) + 1, last_used_at: now() });
+  return rows[0].data() as any;
+}
+export const pickUpi = onCall(async req => { requireAuth(req); const u = await pick('upi_payment_settings', 'settings/upi_rotation', true); return { id: u.id, upi_id: u.upi_id }; });
+export const pickGateway = onCall(async req => {
+  requireAuth(req);
+  const g = await pick('payment_gateway_settings', 'settings/gateway_rotation', false, d => d.supports_deposits !== false);
+  return { id: g.id, gateway_name: g.gateway_name, mode: g.mode, provider: g.provider };
+});

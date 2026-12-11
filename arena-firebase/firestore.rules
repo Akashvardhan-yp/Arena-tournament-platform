@@ -255,6 +255,10 @@ service cloud.firestore {
     match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
     match /{col}/{id} {
       allow read: if col.matches('web_.*') || col == 'app_versions'
+        || [
+          'site_settings', 'faq_items', 'site_games', 'social_links', 'stat_tiles', 'trust_badges',
+          'content_blocks', 'featured_tournament', 'contact_info', 'support_faq_items'
+        ].hasAny([col])
         || (signedIn() && !isPrivateCollection(col));
       allow write: if isAdmin();
     }

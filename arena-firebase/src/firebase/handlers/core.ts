@@ -210,6 +210,185 @@ export const core: Record<string, Handler> = {
         winner_name: names.get(String(m.winner_id)) ?? null,
       }));
   },
+  // ---------------- public website content and admin editor ----------------
+  updateContentBlock: async (p, c) => {
+    adminOnly(c);
+    const blockKey = String(p.blockKey || '').trim().slice(0, 80);
+    if (!blockKey) throw new Error('Content block key is required');
+    const matches = await rows('content_blocks', where('block_key', '==', blockKey), limit(1));
+    if (!matches[0]) throw new Error('Content block not found');
+    await patch('content_blocks', matches[0].id, {
+      title: String(p.title || '').slice(0, 160), subtitle: String(p.subtitle || '').slice(0, 500),
+      image_url: p.imageUrl || null, link_url: p.linkUrl || null, is_active: !!p.isActive,
+    });
+    return { ok: true };
+  },
+  loadSiteSettings: async () => (await rows('site_settings'))
+    .sort((a, b) => Number(a.id || 0) - Number(b.id || 0)).slice(0, 1),
+  saveSiteSettings: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid site settings record');
+    await patch('site_settings', id, {
+      site_name: String(p.siteName || '').slice(0, 100),
+      hero_headline: String(p.heroHeadline || '').slice(0, 200),
+      hero_subtext: String(p.heroSubtext || '').slice(0, 600),
+      hero_primary_cta_label: String(p.heroPrimaryCtaLabel || '').slice(0, 60),
+      hero_primary_cta_url: p.heroPrimaryCtaUrl || null,
+      hero_secondary_cta_label: String(p.heroSecondaryCtaLabel || '').slice(0, 60),
+      hero_secondary_cta_url: p.heroSecondaryCtaUrl || null,
+      trust_enabled: !!p.trustEnabled, games_enabled: !!p.gamesEnabled,
+      tournaments_enabled: !!p.tournamentsEnabled, featured_enabled: !!p.featuredEnabled,
+      partner_enabled: !!p.partnerEnabled, comparison_enabled: !!p.comparisonEnabled,
+      faq_enabled: !!p.faqEnabled, footer_text: String(p.footerText || '').slice(0, 1000),
+      legal_notice: String(p.legalNotice || '').slice(0, 2000),
+    });
+    return { ok: true };
+  },
+  loadSiteFaqItems: async p => {
+    const items = await rows('faq_items');
+    return items.filter(x => p.onlyActive !== true || x.is_active === true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  insertSiteFaqItem: async (p, c) => {
+    adminOnly(c);
+    const question = String(p.question || '').trim().slice(0, 300);
+    const answer = String(p.answer || '').trim().slice(0, 3000);
+    if (!question || !answer) throw new Error('FAQ question and answer are required');
+    return { id: await put('faq_items', {
+      id: newId(), question, answer, sort_order: Number(p.sortOrder || 0), is_active: p.isActive !== false,
+    }) };
+  },
+  updateSiteFaqItem: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), question = String(p.question || '').trim().slice(0, 300);
+    const answer = String(p.answer || '').trim().slice(0, 3000);
+    if (!Number.isFinite(id) || id <= 0 || !question || !answer) throw new Error('Invalid FAQ details');
+    await patch('faq_items', id, { question, answer, sort_order: Number(p.sortOrder || 0), is_active: !!p.isActive });
+    return { ok: true };
+  },
+  deleteSiteFaqItem: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid FAQ id');
+    await patch('faq_items', id, { is_active: false });
+    return { archived: true };
+  },
+  loadSiteGames: async p => {
+    const items = await rows('site_games');
+    return items.filter(x => p.onlyActive !== true || x.is_active === true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  insertSiteGame: async (p, c) => {
+    adminOnly(c);
+    const name = String(p.name || '').trim().slice(0, 80);
+    if (!name) throw new Error('Game name is required');
+    return { id: await put('site_games', {
+      id: newId(), name, icon: String(p.icon || '').slice(0, 80), image_url: p.imageUrl || null,
+      description: String(p.description || '').slice(0, 500), sort_order: Number(p.sortOrder || 0),
+      is_active: p.isActive !== false,
+    }) };
+  },
+  updateSiteGame: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), name = String(p.name || '').trim().slice(0, 80);
+    if (!Number.isFinite(id) || id <= 0 || !name) throw new Error('Invalid site game');
+    await patch('site_games', id, {
+      name, icon: String(p.icon || '').slice(0, 80), image_url: p.imageUrl || null,
+      description: String(p.description || '').slice(0, 500), sort_order: Number(p.sortOrder || 0),
+      is_active: !!p.isActive,
+    });
+    return { ok: true };
+  },
+  deleteSiteGame: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid site game id');
+    await patch('site_games', id, { is_active: false });
+    return { archived: true };
+  },
+  loadSocialLinks: async p => {
+    const items = await rows('social_links');
+    return items.filter(x => p.onlyActive !== true || x.is_active === true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  insertSocialLink: async (p, c) => {
+    adminOnly(c);
+    const platform = String(p.platform || '').trim().slice(0, 40);
+    const url = String(p.url || '').trim();
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { throw new Error('Enter a valid social link'); }
+    if (!platform || parsed.protocol !== 'https:') throw new Error('Social links must use HTTPS');
+    return { id: await put('social_links', {
+      id: newId(), platform, url, sort_order: Number(p.sortOrder || 0), is_active: p.isActive !== false,
+    }) };
+  },
+  updateSocialLink: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), platform = String(p.platform || '').trim().slice(0, 40), url = String(p.url || '').trim();
+    let parsed: URL;
+    try { parsed = new URL(url); } catch { throw new Error('Enter a valid social link'); }
+    if (!Number.isFinite(id) || id <= 0 || !platform || parsed.protocol !== 'https:') throw new Error('Invalid social link');
+    await patch('social_links', id, { platform, url, sort_order: Number(p.sortOrder || 0), is_active: !!p.isActive });
+    return { ok: true };
+  },
+  deleteSocialLink: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid social link id');
+    await patch('social_links', id, { is_active: false });
+    return { archived: true };
+  },
+  loadStatTiles: async p => {
+    const items = await rows('stat_tiles');
+    return items.filter(x => p.onlyActive !== true || x.is_active === true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  insertStatTile: async (p, c) => {
+    adminOnly(c);
+    const value = String(p.value || '').trim().slice(0, 40), label = String(p.label || '').trim().slice(0, 80);
+    if (!value || !label) throw new Error('Stat value and label are required');
+    return { id: await put('stat_tiles', { id: newId(), value, label, sort_order: Number(p.sortOrder || 0), is_active: p.isActive !== false }) };
+  },
+  updateStatTile: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), value = String(p.value || '').trim().slice(0, 40), label = String(p.label || '').trim().slice(0, 80);
+    if (!Number.isFinite(id) || id <= 0 || !value || !label) throw new Error('Invalid stat tile');
+    await patch('stat_tiles', id, { value, label, sort_order: Number(p.sortOrder || 0), is_active: !!p.isActive });
+    return { ok: true };
+  },
+  deleteStatTile: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid stat tile id');
+    await patch('stat_tiles', id, { is_active: false });
+    return { archived: true };
+  },
+  loadTrustBadges: async p => {
+    const items = await rows('trust_badges');
+    return items.filter(x => p.onlyActive !== true || x.is_active === true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  insertTrustBadge: async (p, c) => {
+    adminOnly(c);
+    const icon = String(p.icon || '').trim().slice(0, 80), label = String(p.label || '').trim().slice(0, 100);
+    if (!icon || !label) throw new Error('Badge icon and label are required');
+    return { id: await put('trust_badges', { id: newId(), icon, label, sort_order: Number(p.sortOrder || 0), is_active: p.isActive !== false }) };
+  },
+  updateTrustBadge: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), icon = String(p.icon || '').trim().slice(0, 80), label = String(p.label || '').trim().slice(0, 100);
+    if (!Number.isFinite(id) || id <= 0 || !icon || !label) throw new Error('Invalid trust badge');
+    await patch('trust_badges', id, { icon, label, sort_order: Number(p.sortOrder || 0), is_active: !!p.isActive });
+    return { ok: true };
+  },
+  deleteTrustBadge: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid trust badge id');
+    await patch('trust_badges', id, { is_active: false });
+    return { archived: true };
+  },
   // ---------------- community polls and giveaways ----------------
   castPollVote: async (p, c) => {
     const profile = await me(c);

@@ -1,4 +1,4 @@
-import { useMutateAction } from '@uibakery/data';
+import { useMutateAction } from '@arena/firebase-data';
 import adminFreeSlot from '@/actions/adminFreeSlot';
 import reserveSlot from '@/actions/reserveSlot';
 import { Card, CardContent } from '@/components/ui/card';

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Updating a gateway key to Primary or Primary Payout demotes any other
 // key currently holding that flag in the same transaction, keeping

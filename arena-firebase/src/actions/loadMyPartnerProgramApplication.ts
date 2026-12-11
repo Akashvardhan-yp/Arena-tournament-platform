@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Latest application for the player, if any (they may have reapplied after
 // a rejection, so this returns the most recent row only).

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Records that a player has confirmed they updated to the given app
 // version. Safe to call more than once per player/version.

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin-only: reserves every slot (1..maxParticipants) for a tournament using
 // the dedicated system placeholder player. Used right after creating a new

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllPlayers from '@/actions/loadAllPlayers';
 import updatePlayerStatus from '@/actions/updatePlayerStatus';
 import PageHeader from '@/app/components/PageHeader';

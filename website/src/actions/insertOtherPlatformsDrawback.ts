@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 function insertOtherPlatformsDrawback() {
   return action('insertOtherPlatformsDrawback', 'SQL', {

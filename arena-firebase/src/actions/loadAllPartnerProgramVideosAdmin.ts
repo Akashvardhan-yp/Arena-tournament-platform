@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin moderation feed: every Partner Program video regardless of status,
 // newest first, with uploader info for the video moderation screen.

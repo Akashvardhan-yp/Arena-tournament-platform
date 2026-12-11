@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Submits a new Partner Program application after the player accepts the
 // currently active terms & conditions version. Blocked while the player

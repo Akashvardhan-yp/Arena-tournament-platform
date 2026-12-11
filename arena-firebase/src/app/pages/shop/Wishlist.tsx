@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadMyWishlist from '@/actions/loadMyWishlist';
 import removeFromWishlist from '@/actions/removeFromWishlist';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';

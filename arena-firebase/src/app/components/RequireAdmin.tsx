@@ -1,5 +1,5 @@
 import { Navigate, Outlet } from 'react-router-dom';
-import { useUser } from '@uibakery/data';
+import { useUser } from '@arena/firebase-data';
 import { ShieldAlert } from 'lucide-react';
 
 export default function RequireAdmin() {

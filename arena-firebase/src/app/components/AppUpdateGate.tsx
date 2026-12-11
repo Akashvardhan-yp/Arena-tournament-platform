@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutateAction } from '@uibakery/data';
+import { useMutateAction } from '@arena/firebase-data';
 import confirmAppVersion from '@/actions/confirmAppVersion';
 import AppLogo from '@/app/components/AppLogo';
 import EntryScreenArt from '@/app/components/EntryScreenArt';

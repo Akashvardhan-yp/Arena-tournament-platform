@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 function createTournament() {
   return action('createTournament', 'SQL', {

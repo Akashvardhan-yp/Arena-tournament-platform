@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Confirms one or more paid slots in a single atomic transaction: verifies the
 // booking player's lock on every requested slot is still valid and none of the

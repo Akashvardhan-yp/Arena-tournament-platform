@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // YouTube-style feed of published videos, newest first, with per-viewer
 // liked_by_me flag so the UI can toggle the like button state. Creator

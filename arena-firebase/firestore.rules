@@ -6,10 +6,6 @@ service cloud.firestore {
       return signedIn() && request.auth.token.roles != null
         && (request.auth.token.roles.hasAny(['admin', 'Admin', 'moderator', 'Moderator']));
     }
-    // Website-only administrator access; this does not grant app-wide admin permissions.
-    function isWebsiteAdmin() {
-      return signedIn() && request.auth.token.email == 'akashvardhan2006@gmail.com';
-    }
     function owns(playerId) {
       return signedIn() && get(/databases/$(database)/documents/player_profiles/$(string(playerId))).data.uid == request.auth.uid;
     }
@@ -35,35 +31,12 @@ service cloud.firestore {
       allow read: if signedIn();
       allow update: if owns(id) && request.resource.data.diff(resource.data).affectedKeys()
         .hasOnly(['username', 'avatar_url', 'bio', 'favorite_game_id', 'updated_at']);
-      allow create: if isAdmin() || (
-        signedIn()
-        && request.resource.data.uid == request.auth.uid
-        && request.resource.data.user_email == request.auth.token.email
-        && request.resource.data.keys().hasOnly([
-          'id', 'uid', 'user_email', 'username', 'avatar_url', 'bio',
-          'favorite_game_id', 'referral_code', 'referred_by_player_id',
-          'created_at', 'updated_at'
-        ])
-        && request.resource.data.username is string
-        && request.resource.data.referral_code is string
-      );
-      allow delete: if isAdmin();
+      allow create, delete: if isAdmin();
     }
 
-    // Public marketing/download website content. Anyone can read published content;
-    // only authenticated administrators can change it.
-    match /{siteCollection}/{id} {
-      allow read: if siteCollection in [
-        'site_settings','trust_badges','stat_tiles','games','tournament_categories',
-        'featured_tournament','partner_program','partner_benefits','recommended_features',
-        'other_platforms_drawbacks','faq_items','social_links','contact_info'
-      ];
-      allow write: if (isAdmin() || isWebsiteAdmin()) && siteCollection in [
-        'site_settings','trust_badges','stat_tiles','games','tournament_categories',
-        'featured_tournament','partner_program','partner_benefits','recommended_features',
-        'other_platforms_drawbacks','faq_items','social_links','contact_info'
-      ];
-    }
+    // ---- Public marketing website (arena-website) ----
+    match /web_{col}/{id}    { allow read: if true; allow write: if isAdmin(); }
+    match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
 
     // ---- Everything else (games, tournaments, content, shop...): signed-in read, admin write.
     // TODO before launch: tighten player-written collections (support_*, community_*, registrations).

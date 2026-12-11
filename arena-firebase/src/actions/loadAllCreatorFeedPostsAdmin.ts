@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin moderation feed: every Creators Feed post regardless of status,
 // newest first, with author info for the moderation screen.

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin-only: override the price for a specific tier + duration combination
 // (Monthly / 3 Months / 6 Months / Yearly), or toggle it inactive so players

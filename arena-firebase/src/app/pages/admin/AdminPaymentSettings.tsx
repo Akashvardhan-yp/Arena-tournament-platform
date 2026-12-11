@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllUpiSettings from '@/actions/loadAllUpiSettings';
 import createUpiSetting from '@/actions/createUpiSetting';
 import updateUpiSetting from '@/actions/updateUpiSetting';

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin progresses an order through processing -> shipped -> delivered, or
 // cancels it. Notifies the buyer on each change.

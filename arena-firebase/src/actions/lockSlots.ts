@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Attempts to place a temporary hold on one or more slot numbers for a tournament.
 // Only the specific slots that are actually free (not taken, not locked by someone

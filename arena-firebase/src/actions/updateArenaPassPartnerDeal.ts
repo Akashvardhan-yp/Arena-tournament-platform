@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin: updates a partner deal's details and replaces its eligible-tiers
 // assignment with the given list of plan IDs.

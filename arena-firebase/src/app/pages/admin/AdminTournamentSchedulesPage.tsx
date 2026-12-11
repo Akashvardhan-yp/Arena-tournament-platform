@@ -1,4 +1,4 @@
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadAllGames from '@/actions/loadAllGames';
 import loadAllGameModes from '@/actions/loadAllGameModes';
 import AdminTournamentSchedules from '@/app/components/admin/AdminTournamentSchedules';

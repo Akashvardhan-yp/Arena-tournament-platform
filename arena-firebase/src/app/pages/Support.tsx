@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import { ChevronLeft, LayoutList, Loader2 } from 'lucide-react';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';
 import loadActiveFaqItems from '@/actions/loadActiveFaqItems';

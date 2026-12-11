@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Looks up an active player by exact username (case-insensitive) for the
 // "Send to Player" transfer flow. Excludes the sender so self-transfers are

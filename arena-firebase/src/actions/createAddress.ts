@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // If this is the player's first address, or isDefault is requested, it clears
 // any prior default before inserting the new one as default.

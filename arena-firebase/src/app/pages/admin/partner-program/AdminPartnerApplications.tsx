@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadPartnerProgramApplications from '@/actions/loadPartnerProgramApplications';
 import reviewPartnerProgramApplication from '@/actions/reviewPartnerProgramApplication';
 import StatusBadge from '@/app/components/StatusBadge';

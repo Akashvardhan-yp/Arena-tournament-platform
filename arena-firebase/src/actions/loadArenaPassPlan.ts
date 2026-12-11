@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Loads all active membership tiers (Pass, Pro, Elite) with their active
 // per-duration pricing, for the player-facing Arena Pass hub page.

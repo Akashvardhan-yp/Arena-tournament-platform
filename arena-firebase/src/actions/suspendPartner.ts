@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Suspends an approved Partner Program member: removes upload access and
 // the partner badge, records an audit event, and notifies the player.

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin: loads every perk across all tiers, with the owning tier's key/name
 // for grouping in the perks management UI.

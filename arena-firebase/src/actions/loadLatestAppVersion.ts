@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Returns the most recently published app version, if any. Used by every
 // player-facing screen to decide whether the mandatory update gate should

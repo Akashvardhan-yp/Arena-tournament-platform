@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Lazily completes any wallet-to-wallet transfer pair whose 5-hour
 // cancellable window has passed: both the sender's transfer_out row and the

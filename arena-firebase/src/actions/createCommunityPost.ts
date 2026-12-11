@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 function createCommunityPost() {
   return action('createCommunityPost', 'SQL', {

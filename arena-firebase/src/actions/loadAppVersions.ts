@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin-only: lists all published app versions (most recent first) with the
 // number of players who have confirmed each one, so admins can track update

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Saves per-player rank + kills for a match, and auto-calculates each
 // player's payout as (kills * per_kill_amount) + rank_prize_amount.

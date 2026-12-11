@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Deactivating the Primary key also clears its Primary flag, since a
 // disabled key can never be the one used while rotation is off.

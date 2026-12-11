@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Creates an image + optional poll post for the Creators Feed. Usable by
 // admins/moderators (author_role='admin') and approved creators

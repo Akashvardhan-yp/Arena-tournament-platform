@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // A partner's own uploads (any status), for their "My Videos" management view.
 function loadMyPartnerProgramVideos() {

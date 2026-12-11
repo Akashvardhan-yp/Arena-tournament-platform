@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin moderation: removes a single video without touching the partner's
 // overall status, so problematic content can be taken down without

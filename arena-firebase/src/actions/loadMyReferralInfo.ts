@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Returns the player's referral code and a count of successful referral
 // rewards issued so far (paid subscriptions completed by referred players).

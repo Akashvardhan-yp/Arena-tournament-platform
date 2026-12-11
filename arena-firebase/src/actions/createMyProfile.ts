@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Creates a new player profile with a generated referral code. If a referral
 // code was supplied (e.g. from a shared invite link), links the new player to

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Uploads a video (or thumbnail) file to Bakery Storage under the
 // partner-program-videos/ prefix. Reuse for both video and thumbnail files.

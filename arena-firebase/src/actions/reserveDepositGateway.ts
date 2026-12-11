@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Selects which payment gateway key services the next deposit, honoring the
 // admin's rotation setting: when rotate_usage is ON, active keys rotate using

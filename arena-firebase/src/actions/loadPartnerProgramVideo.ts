@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Single video detail for the player/detail page.
 function loadPartnerProgramVideo() {

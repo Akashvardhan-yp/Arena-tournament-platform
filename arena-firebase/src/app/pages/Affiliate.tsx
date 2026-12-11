@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadMyAffiliateVideos from '@/actions/loadMyAffiliateVideos';
 import loadEconomySettings from '@/actions/loadEconomySettings';
 import submitAffiliateVideo from '@/actions/submitAffiliateVideo';

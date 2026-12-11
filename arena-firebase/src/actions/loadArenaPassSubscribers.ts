@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin visibility: subscribers across all tiers and durations, including
 // legacy (grandfathered) status, for the Subscribers management tab.

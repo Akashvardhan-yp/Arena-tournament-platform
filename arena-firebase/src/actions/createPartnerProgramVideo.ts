@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Creates a video hub entry. Approved partners/creators may publish
 // (enforced via the is_program_partner flag), and admins/moderators may

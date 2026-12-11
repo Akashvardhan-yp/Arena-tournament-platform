@@ -1,4 +1,4 @@
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import SiteHeader from '@/app/landing/public/SiteHeader';
 import HeroSection from '@/app/landing/public/HeroSection';
 import TrustBadgesGrid from '@/app/landing/public/TrustBadgesGrid';

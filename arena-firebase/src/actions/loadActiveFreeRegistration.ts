@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Returns the player's currently active free-match registration (if any),
 // excluding Sunday Special and paid tournaments, and excluding tournaments

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Selects which UPI ID is shown for the next deposit, honoring the admin's
 // rotation setting: when rotate_usage is ON, active UPI IDs rotate using

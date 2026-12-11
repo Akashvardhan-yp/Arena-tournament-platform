@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadTournaments from '@/actions/loadTournaments';
 import loadGames from '@/actions/loadGames';
 import loadGameModes from '@/actions/loadGameModes';

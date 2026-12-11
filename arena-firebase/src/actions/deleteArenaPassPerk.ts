@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin-only: remove a perk checklist item from a tier.
 function deleteArenaPassPerk() {

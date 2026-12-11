@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin visibility: issued and redeemed Arena Pass coupons across all tiers,
 // for support/reporting.

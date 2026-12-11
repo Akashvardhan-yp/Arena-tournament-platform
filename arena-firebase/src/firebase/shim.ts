@@ -1,4 +1,4 @@
-// Drop-in replacement for '@uibakery/data' (see vite.config.ts alias).
+// Drop-in replacement for '@arena/firebase-data' (see vite.config.ts alias).
 // The original UI + the 291 action files stay untouched: each action file still calls
 // action('name', ...). We only use the NAME and look up a Firebase implementation in handlers/.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';

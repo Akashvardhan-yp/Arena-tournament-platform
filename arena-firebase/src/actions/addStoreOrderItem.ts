@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Records the line item and decrements stock for the specific variant
 // (if one was selected) or the base product otherwise, keeping

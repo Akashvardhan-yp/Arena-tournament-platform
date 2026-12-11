@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin list of Partner Program applications, optionally filtered by status
 // and/or a username search term.

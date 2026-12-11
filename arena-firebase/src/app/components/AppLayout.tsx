@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { useUser } from '@uibakery/data';
+import { useUser } from '@arena/firebase-data';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadWalletBalance from '@/actions/loadWalletBalance';
 import loadLatestAppVersion from '@/actions/loadLatestAppVersion';
 import loadMyAppVersionConfirmation from '@/actions/loadMyAppVersionConfirmation';

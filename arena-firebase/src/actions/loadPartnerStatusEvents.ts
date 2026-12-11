@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin audit trail of suspend/reactivate events for a given partner.
 function loadPartnerStatusEvents() {

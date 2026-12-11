@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Records that a player used one of their tier's discounted tournament
 // entries this month (only inserts if they still have allowance remaining -

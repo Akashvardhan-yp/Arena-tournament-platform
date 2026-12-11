@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin-only: frees an individual booked slot (e.g. no-show, dispute resolution),
 // returning it to open status. Does not refund any amount paid automatically.

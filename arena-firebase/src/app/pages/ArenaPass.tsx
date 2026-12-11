@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import { toast } from 'sonner';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';
 import { useArenaPassMembership } from '@/app/lib/useArenaPassMembership';

@@ -1,7 +1,7 @@
 # Arena League – Firebase + Android (Capacitor)
 
 The original UI (all pages, components, theme, Tailwind config) is copied **unchanged**. Only the data layer was replaced:
-`@uibakery/data` is aliased (vite.config.ts) to `src/firebase/shim.ts`, which runs each of the 291 original actions
+`@arena/firebase-data` is aliased (vite.config.ts) to `src/firebase/shim.ts`, which runs each of the 291 original actions
 against Firebase. Original SQL lives on in `src/actions/*` (as the spec for porting) and `legacy/*.sql`.
 
 ## Status (be aware: this is a foundation, not a finished app)

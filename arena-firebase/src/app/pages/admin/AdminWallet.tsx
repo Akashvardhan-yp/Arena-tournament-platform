@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllWalletRequests from '@/actions/loadAllWalletRequests';
 import reviewWalletRequest from '@/actions/reviewWalletRequest';
 import loadPendingDeposits from '@/actions/loadPendingDeposits';

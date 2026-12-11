@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Currently published general Platform Terms / responsible-play disclosure,
 // shown from the Profile and Wallet pages.

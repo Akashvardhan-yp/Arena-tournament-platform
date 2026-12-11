@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 function deletePartner() {
   return action('deletePartner', 'SQL', {

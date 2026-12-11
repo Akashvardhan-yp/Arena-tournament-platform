@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Lists wallet requests for admin review. For withdrawal rows, also
 // surfaces the player's matches played since their last approved deposit,

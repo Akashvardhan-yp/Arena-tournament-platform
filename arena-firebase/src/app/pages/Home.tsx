@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
-import { useLoadAction } from '@uibakery/data';
-import { useUser } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
+import { useUser } from '@arena/firebase-data';
 import loadContentBlocks from '@/actions/loadContentBlocks';
 import loadTournaments from '@/actions/loadTournaments';
 import loadWalletBalance from '@/actions/loadWalletBalance';

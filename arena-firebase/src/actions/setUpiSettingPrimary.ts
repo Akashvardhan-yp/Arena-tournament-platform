@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Marks a single active UPI ID as Primary, demoting any previous primary ID
 // in the same transaction so exactly one primary UPI ID exists. Mirrors

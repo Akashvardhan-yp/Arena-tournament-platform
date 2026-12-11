@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadTournamentSchedules from '@/actions/loadTournamentSchedules';
 import loadDueTournamentSchedules from '@/actions/loadDueTournamentSchedules';
 import createTournamentSchedule from '@/actions/createTournamentSchedule';

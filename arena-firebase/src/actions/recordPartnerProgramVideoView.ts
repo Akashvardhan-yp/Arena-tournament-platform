@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Records a view (deduped per player+video) and bumps the denormalized
 // view_count only on first view from that player.

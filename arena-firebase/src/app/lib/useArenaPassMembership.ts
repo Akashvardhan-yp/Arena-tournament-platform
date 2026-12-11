@@ -1,4 +1,4 @@
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadArenaPassPlan from '@/actions/loadArenaPassPlan';
 import loadMyArenaPassSubscription from '@/actions/loadMyArenaPassSubscription';
 import loadMyPassCoupons from '@/actions/loadMyPassCoupons';

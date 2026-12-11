@@ -1,4 +1,4 @@
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadActivePartners from '@/actions/loadActivePartners';
 import PageHeader from '@/app/components/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';

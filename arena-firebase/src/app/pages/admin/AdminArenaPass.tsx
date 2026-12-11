@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadAllArenaPassPlans from '@/actions/loadAllArenaPassPlans';
 import loadArenaPassSubscribers from '@/actions/loadArenaPassSubscribers';
 import loadArenaPassCouponAudit from '@/actions/loadArenaPassCouponAudit';

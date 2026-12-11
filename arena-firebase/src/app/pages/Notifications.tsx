@@ -1,4 +1,4 @@
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadNotificationsByPlayer from '@/actions/loadNotificationsByPlayer';
 import markNotificationRead from '@/actions/markNotificationRead';
 import markAllNotificationsRead from '@/actions/markAllNotificationsRead';

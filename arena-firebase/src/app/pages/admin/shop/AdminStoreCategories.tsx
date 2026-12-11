@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadStoreCategories from '@/actions/loadStoreCategories';
 import createStoreCategory from '@/actions/createStoreCategory';
 import updateStoreCategory from '@/actions/updateStoreCategory';

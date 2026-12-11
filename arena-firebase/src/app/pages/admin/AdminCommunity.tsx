@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadCommunityPosts from '@/actions/loadCommunityPosts';
 import createCommunityPost from '@/actions/createCommunityPost';
 import updateCommunityPost from '@/actions/updateCommunityPost';

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Toggles a like: inserts if not liked, deletes if already liked, and keeps
 // the denormalized like_count column in sync either way.

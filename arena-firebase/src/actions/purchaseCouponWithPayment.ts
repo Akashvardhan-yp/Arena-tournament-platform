@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // UPI/Payment-Gateway coupon checkout, mirroring createDepositRequest:
 // - Manual UPI: inserts a PENDING wallet debit + a 'processing' coupon order.

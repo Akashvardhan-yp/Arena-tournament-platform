@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadMonthlyDepositReport from '@/actions/loadMonthlyDepositReport';
 import loadMonthlyDepositReportSummary from '@/actions/loadMonthlyDepositReportSummary';
 import loadMonthlyDepositReportExport from '@/actions/loadMonthlyDepositReportExport';

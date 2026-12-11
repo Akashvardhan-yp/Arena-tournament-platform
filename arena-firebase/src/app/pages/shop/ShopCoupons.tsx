@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadCouponBrands from '@/actions/loadCouponBrands';
 import PageHeader from '@/app/components/PageHeader';
 import ShopTabs from '@/app/components/shop/ShopTabs';

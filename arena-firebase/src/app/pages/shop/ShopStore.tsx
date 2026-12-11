@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadStoreCategories from '@/actions/loadStoreCategories';
 import loadStoreProducts from '@/actions/loadStoreProducts';
 import loadMyWishlistProductIds from '@/actions/loadMyWishlistProductIds';

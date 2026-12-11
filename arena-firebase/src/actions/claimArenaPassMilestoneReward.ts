@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Issues a one-time promotional coupon for the player's birthday (matching
 // month/day) or subscription anniversary (matching month/day of started_at),

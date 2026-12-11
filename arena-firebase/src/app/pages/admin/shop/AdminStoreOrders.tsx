@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllStoreOrders from '@/actions/loadAllStoreOrders';
 import updateStoreOrderStatus from '@/actions/updateStoreOrderStatus';
 import PageHeader from '@/app/components/PageHeader';

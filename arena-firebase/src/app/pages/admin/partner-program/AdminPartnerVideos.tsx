@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllPartnerProgramVideosAdmin from '@/actions/loadAllPartnerProgramVideosAdmin';
 import removePartnerProgramVideo from '@/actions/removePartnerProgramVideo';
 import AdminPagination from '@/app/components/AdminPagination';

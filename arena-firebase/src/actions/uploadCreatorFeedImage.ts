@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Uploads a Creators Feed post image to Bakery Storage under the
 // creator-feed-posts/ prefix.

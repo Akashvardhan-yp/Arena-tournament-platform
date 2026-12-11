@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Marks a single active, payout-capable gateway as the Primary Payout
 // gateway, demoting any previous primary payout gateway in the same

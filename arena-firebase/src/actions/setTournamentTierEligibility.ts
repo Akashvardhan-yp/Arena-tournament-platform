@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin: replaces a tournament's tier-eligibility list with the given set of
 // plan IDs (each with its own early-access-minutes window), and keeps the

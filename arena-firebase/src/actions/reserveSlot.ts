@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin-only: reserves a single open slot in a free/Sunday Special tournament
 // using the dedicated system placeholder player, so it disappears from the

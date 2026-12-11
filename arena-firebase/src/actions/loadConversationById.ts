@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 function loadConversationById() {
   return action('loadConversationById', 'SQL', {

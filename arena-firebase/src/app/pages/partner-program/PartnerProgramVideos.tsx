@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useUser, useLoadAction } from '@uibakery/data';
+import { useUser, useLoadAction } from '@arena/firebase-data';
 import loadCreatorUploadEligibility from '@/actions/loadCreatorUploadEligibility';
 import { Link } from 'react-router-dom';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';

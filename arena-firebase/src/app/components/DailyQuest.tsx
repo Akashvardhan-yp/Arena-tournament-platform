@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useMutateAction } from '@uibakery/data';
+import { useMutateAction } from '@arena/firebase-data';
 import claimDailyCheckIn from '@/actions/claimDailyCheckIn';
 import claimDailyQuestReward from '@/actions/claimDailyQuestReward';
 import { Card, CardContent } from '@/components/ui/card';

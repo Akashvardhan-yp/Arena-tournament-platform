@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin moderation: removes any Creators Feed post (admin- or
 // creator-authored) without deleting the row, so the poll/vote history

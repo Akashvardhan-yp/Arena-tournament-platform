@@ -4,15 +4,18 @@ import type { SiteSettings } from '@/app/lib/types';
 
 type HeroSectionProps = {
   settings: SiteSettings | null;
+  downloadUrl?: string;
+  downloadVersion?: string;
 };
 
-function HeroSection({ settings }: HeroSectionProps) {
+function HeroSection({ settings, downloadUrl, downloadVersion }: HeroSectionProps) {
   const headline = settings?.hero_headline ?? 'The Most Trusted Tournament Platform';
   const subtext =
     settings?.hero_subtext ??
     'Compete in fair, skill-based tournaments across Free Fire, BGMI, Call of Duty and more. Win real prizes and withdraw instantly.';
   const primaryLabel = settings?.hero_primary_cta_label ?? 'Download Now';
-  const primaryUrl = 'https://github.com/Akashvardhan-yp/Arena-tournament-platform/releases/latest/download/ArenaLeague.apk';
+  const primaryUrl = downloadUrl ?? settings?.hero_primary_cta_url ?? '#download';
+  const isFile = !primaryUrl.startsWith('#');
   const secondaryLabel = settings?.hero_secondary_cta_label ?? 'View Tournaments';
   const secondaryUrl = settings?.hero_secondary_cta_url ?? '#tournaments';
 
@@ -33,7 +36,7 @@ function HeroSection({ settings }: HeroSectionProps) {
 
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
           <Button asChild size="lg" className="gap-2 bg-brand-gradient px-6 text-white shadow-brand hover:opacity-90">
-            <a href={primaryUrl}>
+            <a href={primaryUrl} {...(isFile ? { download: '' } : {})}>
               <Download className="h-4 w-4" />
               {primaryLabel}
             </a>
@@ -42,6 +45,11 @@ function HeroSection({ settings }: HeroSectionProps) {
             <a href={secondaryUrl}>{secondaryLabel}</a>
           </Button>
         </div>
+        {isFile && (
+          <p className="mt-3 text-xs text-neutral-400">
+            Android APK{downloadVersion ? ` · ${downloadVersion}` : ''}. If prompted, allow installs from your browser.
+          </p>
+        )}
       </div>
     </section>
   );

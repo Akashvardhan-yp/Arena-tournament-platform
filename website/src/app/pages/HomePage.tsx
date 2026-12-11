@@ -1,4 +1,4 @@
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import SiteHeader from '@/app/components/public/SiteHeader';
 import HeroSection from '@/app/components/public/HeroSection';
 import TrustBadgesGrid from '@/app/components/public/TrustBadgesGrid';
@@ -10,6 +10,7 @@ import PartnerProgramSection from '@/app/components/public/PartnerProgramSection
 import ComparisonSection from '@/app/components/public/ComparisonSection';
 import FaqSection from '@/app/components/public/FaqSection';
 import SiteFooter from '@/app/components/public/SiteFooter';
+import { useDownloadUrl } from '@/app/lib/useDownloadUrl';
 import loadSiteSettings from '@/actions/loadSiteSettings';
 import loadTrustBadges from '@/actions/loadTrustBadges';
 import loadStatTiles from '@/actions/loadStatTiles';
@@ -58,11 +59,13 @@ function HomePage() {
   const program = ((programRows as PartnerProgram[]) ?? [])[0] ?? null;
   const contact = ((contactRows as ContactInfo[]) ?? [])[0] ?? null;
 
+  const download = useDownloadUrl(settings);
+
   return (
     <div className="min-h-screen bg-white">
-      <SiteHeader siteName={settings?.site_name} />
+      <SiteHeader siteName={settings?.site_name} downloadUrl={download.url} />
 
-      <HeroSection settings={settings} />
+      <HeroSection settings={settings} downloadUrl={download.url} downloadVersion={download.version} />
 
       {settings?.trust_enabled !== false ? <TrustBadgesGrid badges={(badges as TrustBadge[]) ?? []} /> : null}
 
@@ -70,7 +73,9 @@ function HomePage() {
 
       {settings?.games_enabled !== false ? <GamesSection games={(games as Game[]) ?? []} /> : null}
 
-      <TournamentScheduleSection categories={(categories as TournamentCategory[]) ?? []} />
+      {settings?.tournaments_enabled !== false ? (
+        <TournamentScheduleSection categories={(categories as TournamentCategory[]) ?? []} />
+      ) : null}
 
       {settings?.featured_enabled !== false ? <FeaturedTournamentSpotlight featured={featured} /> : null}
 

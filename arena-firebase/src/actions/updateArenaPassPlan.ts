@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin-only: update a membership tier's marketing pricing text, discount
 // rules, coupon wallet size/value, discounted-entry allowance, early-access

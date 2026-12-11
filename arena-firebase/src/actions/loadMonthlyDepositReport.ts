@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin report: per-player deposit totals for a given calendar month
 // (approved deposits only), including deposit count and manual UPI vs

@@ -1,0 +1,4 @@
+// Already merged into the app's firestore.rules (arena-firebase.zip). Only needed if you keep a separate project.
+function isAdmin() { return request.auth != null && request.auth.token.roles != null && request.auth.token.roles.hasAny(['admin','Admin','moderator','Moderator']); }
+match /web_{col}/{id}  { allow read: if true; allow write: if isAdmin(); }   // public website content
+match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); } // so the Download button can find the newest APK

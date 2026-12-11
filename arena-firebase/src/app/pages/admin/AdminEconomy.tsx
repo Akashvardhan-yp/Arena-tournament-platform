@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadEconomySettings from '@/actions/loadEconomySettings';
 import saveEconomySettings from '@/actions/saveEconomySettings';
 import searchPlayersForBonus from '@/actions/searchPlayersForBonus';

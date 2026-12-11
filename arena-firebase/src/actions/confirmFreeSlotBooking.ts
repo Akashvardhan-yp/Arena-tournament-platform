@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Confirms a single free slot instantly (no wallet charge). For Sunday
 // Special tournaments, this also collects a fixed ₹1 cash entry fee from the

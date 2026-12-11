@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Cancels a player's own pending transfer (sender-side only) while still
 // inside the 5-hour cancellable window, and cancels the linked recipient

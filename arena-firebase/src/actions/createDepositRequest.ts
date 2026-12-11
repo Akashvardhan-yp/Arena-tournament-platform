@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Handles both deposit modes in one action:
 // - isManualUpi = true  -> Manual UPI Approval: inserts a PENDING deposit

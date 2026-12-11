@@ -1,5 +1,5 @@
 import { useNavigate } from 'react-router-dom';
-import { useUser, useLoadAction } from '@uibakery/data';
+import { useUser, useLoadAction } from '@arena/firebase-data';
 import loadMyStoreOrders from '@/actions/loadMyStoreOrders';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';
 import PageHeader from '@/app/components/PageHeader';

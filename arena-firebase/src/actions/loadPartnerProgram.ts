@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 function loadPartnerProgram() {
   return action('loadPartnerProgram', 'SQL', {

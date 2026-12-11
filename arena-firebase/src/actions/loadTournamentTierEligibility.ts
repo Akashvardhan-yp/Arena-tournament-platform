@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Loads the per-tier eligibility + early-access configuration for a single
 // tournament (admin tournament editor tier-eligibility panel).

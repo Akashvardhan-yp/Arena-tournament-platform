@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 function loadStoreCategories() {
   return action('loadStoreCategories', 'SQL', {

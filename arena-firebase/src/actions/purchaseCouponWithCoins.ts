@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Atomically charges ₹1 from wallet balance plus the brand's required quest
 // coins for the chosen face amount, then creates a "processing" coupon order.

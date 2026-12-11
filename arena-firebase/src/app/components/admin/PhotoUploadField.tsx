@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useMutateAction } from '@uibakery/data';
+import { useMutateAction } from '@arena/firebase-data';
 import uploadMediaPhoto from '@/actions/uploadMediaPhoto';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';

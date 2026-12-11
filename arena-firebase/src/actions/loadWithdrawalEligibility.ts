@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Computes the player's current withdrawal eligibility under the
 // membership-tier rules:

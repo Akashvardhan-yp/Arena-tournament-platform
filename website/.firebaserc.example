@@ -1,0 +1,2 @@
+{ "projects": { "default": "YOUR_PROJECT_ID" },
+  "targets": { "YOUR_PROJECT_ID": { "hosting": { "website": ["YOUR_WEBSITE_SITE_ID"], "app": ["YOUR_APP_SITE_ID"] } } } }

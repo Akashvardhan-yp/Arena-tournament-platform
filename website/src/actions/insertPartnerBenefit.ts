@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 function insertPartnerBenefit() {
   return action('insertPartnerBenefit', 'SQL', {

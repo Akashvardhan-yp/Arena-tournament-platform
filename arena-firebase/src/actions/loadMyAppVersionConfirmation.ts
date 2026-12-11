@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Checks whether the given player has already confirmed a specific app
 // version, so the update gate stays dismissed until a newer version ships.

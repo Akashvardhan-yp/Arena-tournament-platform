@@ -1,4 +1,4 @@
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import { toast } from 'sonner';
 import EditableListCard, { type EditableListRow } from '@/app/landing/admin/EditableListCard';
 import loadFaqItems from '@/actions/loadSiteFaqItems';

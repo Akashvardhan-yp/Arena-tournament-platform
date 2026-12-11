@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Approves or rejects a pending application. Approving flips the player's
 // is_program_partner flag so they immediately gain video hub upload access;

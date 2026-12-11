@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Adds a comment and keeps the denormalized comment_count column in sync.
 function addPartnerProgramVideoComment() {

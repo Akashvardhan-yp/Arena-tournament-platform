@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Loads active perks for a specific membership tier (used on the player Arena
 // Pass hub page's per-tier perk checklist).

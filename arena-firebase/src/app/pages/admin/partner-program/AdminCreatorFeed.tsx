@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllCreatorFeedPostsAdmin from '@/actions/loadAllCreatorFeedPostsAdmin';
 import removeCreatorFeedPost from '@/actions/removeCreatorFeedPost';
 import AdminPagination from '@/app/components/AdminPagination';

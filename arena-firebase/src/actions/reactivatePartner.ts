@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Restores a suspended partner without requiring a new application.
 // Only players currently marked 'suspended' can be reactivated.

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin list of players who currently are or were an approved Partner
 // Program member (active or suspended), for the suspend/reactivate screen.

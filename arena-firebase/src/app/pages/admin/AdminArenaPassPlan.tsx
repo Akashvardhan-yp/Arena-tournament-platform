@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useMutateAction } from '@uibakery/data';
+import { useMutateAction } from '@arena/firebase-data';
 import { toast } from 'sonner';
 import updateArenaPassPlan from '@/actions/updateArenaPassPlan';
 import updateArenaPassPlanDuration from '@/actions/updateArenaPassPlanDuration';

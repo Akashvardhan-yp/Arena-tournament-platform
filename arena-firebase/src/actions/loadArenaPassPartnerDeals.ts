@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Player-facing: active partner deals eligible for the player's current
 // membership tier. If the player has no active subscription, no deals are

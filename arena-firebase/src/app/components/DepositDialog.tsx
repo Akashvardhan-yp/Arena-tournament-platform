@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import { QRCodeSVG } from 'qrcode.react';
 import loadDepositModeSetting from '@/actions/loadDepositModeSetting';
 import reserveDepositUpi from '@/actions/reserveDepositUpi';

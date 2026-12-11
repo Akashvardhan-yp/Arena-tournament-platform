@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';
 import loadPartnerProgramVideo from '@/actions/loadPartnerProgramVideo';
 import loadPartnerProgramVideoComments from '@/actions/loadPartnerProgramVideoComments';

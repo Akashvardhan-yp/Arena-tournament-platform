@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import { MessageCircle, CheckCircle2, Loader2, ListChecks } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import loadAllConversations from '@/actions/loadAllConversations';

@@ -1,5 +1,5 @@
 import { useParams, Link } from 'react-router-dom';
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadGames from '@/actions/loadGames';
 import loadGameModes from '@/actions/loadGameModes';
 import { Card, CardContent } from '@/components/ui/card';

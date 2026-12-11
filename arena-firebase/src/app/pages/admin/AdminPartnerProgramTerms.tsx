@@ -1,4 +1,4 @@
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllPartnerProgramTerms from '@/actions/loadAllPartnerProgramTerms';
 import publishPartnerProgramTerms from '@/actions/publishPartnerProgramTerms';
 import PageHeader from '@/app/components/PageHeader';

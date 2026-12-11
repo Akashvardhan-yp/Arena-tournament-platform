@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Approves or rejects a pending manual UPI deposit. Approving credits the
 // player's wallet (status becomes 'approved', which loadWalletBalance already

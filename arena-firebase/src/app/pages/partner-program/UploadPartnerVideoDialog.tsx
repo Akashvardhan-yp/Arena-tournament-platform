@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useMutateAction } from '@uibakery/data';
+import { useMutateAction } from '@arena/firebase-data';
 import uploadPartnerProgramVideo from '@/actions/uploadPartnerProgramVideo';
 import createPartnerProgramVideo from '@/actions/createPartnerProgramVideo';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';

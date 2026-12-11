@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadGiveaways from '@/actions/loadGiveaways';
 import loadGiveawayEntries from '@/actions/loadGiveawayEntries';
 import createGiveaway from '@/actions/createGiveaway';

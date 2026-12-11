@@ -1,2 +1,0 @@
-Applied migrations:
-1789200000_init_tournament_platform_site at 2026-09-11T13:31:00.923Z

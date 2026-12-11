@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Loads the master deposit mode switch. deposit_mode = 'manual_upi' shows
 // players the manual UPI approval flow; 'gateway' shows the automated

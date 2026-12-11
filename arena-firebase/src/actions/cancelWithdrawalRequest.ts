@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Cancels a player's own pending withdrawal request, but only while it is
 // still inside the 2h30m cancellable window (cancellable_until) and hasn't

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { useMutateAction } from '@uibakery/data';
+import { useMutateAction } from '@arena/firebase-data';
 import lockSlots from '@/actions/lockSlots';
 import releaseSlotLocks from '@/actions/releaseSlotLocks';
 import confirmPaidSlotBooking from '@/actions/confirmPaidSlotBooking';

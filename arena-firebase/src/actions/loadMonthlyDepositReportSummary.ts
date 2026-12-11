@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Overall totals for the monthly deposit report header, independent of
 // pagination, so admins see a full-month summary at a glance.

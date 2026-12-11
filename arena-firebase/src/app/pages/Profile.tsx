@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import updateMyProfile from '@/actions/updateMyProfile';
 import loadGames from '@/actions/loadGames';
 import loadMyReferralInfo from '@/actions/loadMyReferralInfo';

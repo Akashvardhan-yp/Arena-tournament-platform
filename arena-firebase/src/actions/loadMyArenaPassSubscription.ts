@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Loads the player's most recent Arena Pass subscription with the owning
 // tier's display info (badge, gradient, discounted-entry allowance) and

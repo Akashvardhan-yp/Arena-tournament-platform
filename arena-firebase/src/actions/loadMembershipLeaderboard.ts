@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Separate leaderboard scoped to active Arena Pass members, ranked by the
 // same legitimate prize-winnings metric as the main leaderboard.

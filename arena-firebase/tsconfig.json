@@ -4,7 +4,7 @@
     "moduleResolution": "bundler", "jsx": "react-jsx", "strict": false, "skipLibCheck": true,
     "noEmit": true, "resolveJsonModule": true, "isolatedModules": true,
     "baseUrl": ".",
-    "paths": { "@/*": ["src/*"], "@uibakery/data": ["src/firebase/shim.ts"] }
+    "paths": { "@/*": ["src/*"], "@arena/firebase-data": ["src/firebase/shim.ts"] }
   },
   "include": ["src"]
 }

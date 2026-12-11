@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Creates a withdrawal request. Enforced server-side so it can't be bypassed
 // from the UI:

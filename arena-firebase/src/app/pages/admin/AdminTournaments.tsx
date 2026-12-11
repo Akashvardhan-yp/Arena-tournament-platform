@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadTournaments from '@/actions/loadTournaments';
 import loadAllGames from '@/actions/loadAllGames';
 import loadAllGameModes from '@/actions/loadAllGameModes';

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Determines whether a player has unlocked the Leaderboard: requires at
 // least 5 matches played (player_profiles.total_matches) AND an account

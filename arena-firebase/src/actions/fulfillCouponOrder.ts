@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin enters the real redeemable code; flips the order to Delivered and
 // notifies the player. Only allowed while the order is still Processing.

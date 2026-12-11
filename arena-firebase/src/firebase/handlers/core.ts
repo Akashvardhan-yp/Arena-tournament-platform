@@ -14,24 +14,7 @@ export const core: Record<string, Handler> = {
     const g = pr.favorite_game_id ? await one('games', pr.favorite_game_id) : null;
     return [{ ...pr, favorite_game_name: g?.name ?? null }];
   },
-  createMyProfile: async (p, c) => {
-    const existing = await rows('player_profiles', where('user_email', '==', c.email), limit(1));
-    if (existing[0]) return existing[0];
-    const referredBy = p.referredByCode
-      ? (await rows('player_profiles', where('referral_code', '==', String(p.referredByCode)), limit(1)))[0]
-      : null;
-    const id = await put('player_profiles', {
-      uid: c.uid,
-      user_email: c.email,
-      username: String(p.username || c.email.split('@')[0]).slice(0, 32),
-      avatar_url: p.avatarUrl ?? null,
-      bio: null,
-      favorite_game_id: null,
-      referral_code: 'AP-' + Math.random().toString(36).slice(2, 9).toUpperCase(),
-      referred_by_player_id: referredBy?.id ?? null,
-    });
-    return one('player_profiles', id);
-  },
+  createMyProfile: async p => call('createProfile', { username: p.username, avatarUrl: p.avatarUrl, referredByCode: p.referredByCode }),
   loadNotificationsByPlayer: async (p, c) => {
     const pr = await me(c); if (!pr) return [];
     return rows('notifications', where('player_id', '==', pr.id), orderBy('created_at', 'desc'), limit(50));

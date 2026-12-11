@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Creates a wallet-to-wallet transfer as a linked pair of rows:
 // - sender gets a 'transfer_out' row for (amount + fee), pending, cancellable

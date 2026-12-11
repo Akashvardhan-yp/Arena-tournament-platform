@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Publishes a new Platform Terms version: deactivates the current active
 // version and inserts the new content as the active one, in one statement.

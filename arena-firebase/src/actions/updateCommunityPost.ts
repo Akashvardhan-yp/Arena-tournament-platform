@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 function updateCommunityPost() {
   return action('updateCommunityPost', 'SQL', {

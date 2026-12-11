@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Full breakdown for the admin order detail screen: customer info,
 // shipping address, payment method, itemized products with variants.

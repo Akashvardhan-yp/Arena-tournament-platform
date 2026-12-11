@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadMatchResults from '@/actions/loadMatchResults';
 import uploadMatchResults from '@/actions/uploadMatchResults';
 import { Button } from '@/components/ui/button';

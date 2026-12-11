@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllGameModes from '@/actions/loadAllGameModes';
 import loadAllGames from '@/actions/loadAllGames';
 import createGameMode from '@/actions/createGameMode';

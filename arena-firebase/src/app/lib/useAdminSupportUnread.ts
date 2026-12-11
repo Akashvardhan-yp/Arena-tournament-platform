@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadAllConversations from '@/actions/loadAllConversations';
 import type { SupportConversation } from '@/app/lib/types';
 

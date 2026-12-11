@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin-only: publishes a new app version. Publishing a new row is what
 // triggers the mandatory update gate for every player again.

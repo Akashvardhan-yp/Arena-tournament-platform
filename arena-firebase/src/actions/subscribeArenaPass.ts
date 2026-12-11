@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Creates (or renews) an Arena Pass subscription for a chosen tier + duration,
 // charging the duration's price from the player's wallet balance (same ledger

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadContentBlocks from '@/actions/loadContentBlocks';
 import updateContentBlock from '@/actions/updateContentBlock';
 import PageHeader from '@/app/components/PageHeader';

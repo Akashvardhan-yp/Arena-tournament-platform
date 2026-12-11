@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // UPI/Gateway checkout path for store orders, mirroring createDepositRequest:
 // manual UPI stays 'pending' until admin approval, gateway is instantly

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadCouponBrands from '@/actions/loadCouponBrands';
 import createCouponBrand from '@/actions/createCouponBrand';
 import updateCouponBrand from '@/actions/updateCouponBrand';

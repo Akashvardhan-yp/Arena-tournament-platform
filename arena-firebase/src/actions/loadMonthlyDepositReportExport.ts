@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Full (unpaginated) per-player deposit totals for a given calendar month,
 // used only for CSV export from the admin monthly deposit report.

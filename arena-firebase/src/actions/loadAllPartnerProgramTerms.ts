@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin history of Partner Program Terms versions, newest first.
 function loadAllPartnerProgramTerms() {

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadActivePartnerProgramMembers from '@/actions/loadActivePartnerProgramMembers';
 import suspendPartner from '@/actions/suspendPartner';
 import reactivatePartner from '@/actions/reactivatePartner';

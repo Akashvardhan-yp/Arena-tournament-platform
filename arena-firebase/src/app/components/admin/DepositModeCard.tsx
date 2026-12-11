@@ -1,4 +1,4 @@
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadDepositModeSetting from '@/actions/loadDepositModeSetting';
 import updateDepositModeSetting from '@/actions/updateDepositModeSetting';
 import { Card, CardContent } from '@/components/ui/card';

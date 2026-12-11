@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Creating a gateway key as Primary (deposit) or Primary Payout demotes
 // any other key currently holding that flag, so exactly one primary

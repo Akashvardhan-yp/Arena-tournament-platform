@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { useMutateAction } from '@uibakery/data';
+import { useMutateAction } from '@arena/firebase-data';
 import uploadCreatorFeedImage from '@/actions/uploadCreatorFeedImage';
 import createCreatorFeedPost from '@/actions/createCreatorFeedPost';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog';

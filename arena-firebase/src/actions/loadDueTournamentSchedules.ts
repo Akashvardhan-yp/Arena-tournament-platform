@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Returns active schedules that have not yet produced a tournament for
 // "today" (client-provided local date). The client loops over these ids and

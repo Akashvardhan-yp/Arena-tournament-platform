@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import { QRCodeSVG } from 'qrcode.react';
 import loadCouponBrands from '@/actions/loadCouponBrands';
 import loadDepositModeSetting from '@/actions/loadDepositModeSetting';

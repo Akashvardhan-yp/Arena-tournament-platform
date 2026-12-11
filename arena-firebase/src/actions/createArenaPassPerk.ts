@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin-only: add a new perk checklist item to a specific membership tier.
 function createArenaPassPerk() {

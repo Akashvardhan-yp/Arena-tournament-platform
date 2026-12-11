@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Marks a single active gateway key as Primary, demoting any previous
 // primary key in the same transaction so exactly one primary key exists.

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllPaymentGatewaySettings from '@/actions/loadAllPaymentGatewaySettings';
 import createPaymentGatewaySetting from '@/actions/createPaymentGatewaySetting';
 import updatePaymentGatewaySetting from '@/actions/updatePaymentGatewaySetting';

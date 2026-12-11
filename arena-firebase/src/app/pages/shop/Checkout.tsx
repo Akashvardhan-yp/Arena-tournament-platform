@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import { QRCodeSVG } from 'qrcode.react';
 import loadMyAddresses from '@/actions/loadMyAddresses';
 import createAddress from '@/actions/createAddress';

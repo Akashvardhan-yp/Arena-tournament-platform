@@ -1,4 +1,4 @@
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadGiveaways from '@/actions/loadGiveaways';
 import enterGiveaway from '@/actions/enterGiveaway';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';

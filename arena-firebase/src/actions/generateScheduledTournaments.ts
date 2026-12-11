@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Generates today's tournament for a single recurring schedule. Safe to call
 // repeatedly (e.g. from an hourly UI Bakery automation trigger) because

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useLoadAction, useMutateAction } from '@uibakery/data';
+import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllSocialMediaAccounts from '@/actions/loadAllSocialMediaAccounts';
 import createSocialMediaAccount from '@/actions/createSocialMediaAccount';
 import updateSocialMediaAccount from '@/actions/updateSocialMediaAccount';

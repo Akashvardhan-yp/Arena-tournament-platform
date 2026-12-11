@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Wallet-Balance coupon checkout: charges the discounted amount_charged
 // straight from the player's wallet balance (approved entry_fee debit) and

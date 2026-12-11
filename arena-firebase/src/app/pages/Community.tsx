@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useUser, useLoadAction, useMutateAction } from '@uibakery/data';
+import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadCommunityPosts from '@/actions/loadCommunityPosts';
 import castPollVote from '@/actions/castPollVote';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';

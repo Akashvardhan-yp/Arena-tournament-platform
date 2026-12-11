@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Feed of published creator/admin posts (image + optional poll), newest
 // first, with per-viewer poll vote already flattened in like

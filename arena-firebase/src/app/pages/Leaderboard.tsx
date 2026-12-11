@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useUser, useLoadAction } from '@uibakery/data';
+import { useUser, useLoadAction } from '@arena/firebase-data';
 import loadLeaderboardToday from '@/actions/loadLeaderboardToday';
 import loadLeaderboardAllTime from '@/actions/loadLeaderboardAllTime';
 import loadMembershipLeaderboard from '@/actions/loadMembershipLeaderboard';

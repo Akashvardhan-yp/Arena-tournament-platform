@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useLoadAction } from '@uibakery/data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadGames from '@/actions/loadGames';
 import GameCard from '@/app/components/GameCard';
 import PageHeader from '@/app/components/PageHeader';

@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Loads all four membership tiers (Normal, Normal/Basic Pass, Pro Pass,
 // Elite Pass) - including the always-free Normal tier - with their

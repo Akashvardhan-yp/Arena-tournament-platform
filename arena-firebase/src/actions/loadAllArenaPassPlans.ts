@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Loads every membership tier together with its per-duration pricing rows,
 // used by both the player-facing pricing grid and the admin plan manager.

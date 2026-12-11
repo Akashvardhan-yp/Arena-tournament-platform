@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Tells the upload dialog whether the current player can upload right now:
 // - admins/moderators are always eligible (unlimited uploads)

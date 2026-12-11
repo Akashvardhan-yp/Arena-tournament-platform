@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useMutateAction } from '@uibakery/data';
+import { useMutateAction } from '@arena/firebase-data';
 import findTransferRecipient from '@/actions/findTransferRecipient';
 import createTransferRequest from '@/actions/createTransferRequest';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from '@/components/ui/dialog';

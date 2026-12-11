@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Queue of manual UPI deposit submissions awaiting admin review, alongside
 // the existing withdrawal approval workflow (loadAllWalletRequests).

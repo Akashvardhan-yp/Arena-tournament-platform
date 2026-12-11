@@ -1,4 +1,4 @@
-import { action } from '@uibakery/data';
+import { action } from '@arena/firebase-data';
 
 // Admin: loads every partner deal with the list of tier IDs it is eligible
 // for, for the eligible-tiers selector in the deal editor.

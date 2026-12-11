@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadMyProfile from '@/actions/loadMyProfile';
 import createMyProfile from '@/actions/createMyProfile';
@@ -33,6 +33,11 @@ export function useCurrentPlayer(userEmail: string, userName: string) {
   const [rows, loading, error, refresh] = useLoadAction(loadMyProfile, [], { userEmail });
   const [createProfile, creating, createError] = useMutateAction(createMyProfile);
   const attempted = useRef(false);
+  const previousEmail = useRef(userEmail);
+  if (previousEmail.current !== userEmail) {
+    previousEmail.current = userEmail;
+    attempted.current = false;
+  }
 
   const profile: PlayerProfile | null = rows?.[0] ?? null;
 
@@ -59,6 +64,10 @@ export function useCurrentPlayer(userEmail: string, userName: string) {
 
   const stillResolving = !!userEmail && (loading || creating || (!profile && !attempted.current));
   const profileError = createError || error;
+  const retryProfileSetup = useCallback(() => {
+    attempted.current = false;
+    void refresh();
+  }, [refresh]);
 
-  return [profile, stillResolving, profileError, refresh] as const;
+  return [profile, stillResolving, profileError, refresh, retryProfileSetup] as const;
 }

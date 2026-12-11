@@ -30,9 +30,18 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     finally { setBusy(false); }
   };
   const signUp = async () => {
-    const result = await createUserWithEmailAndPassword(auth, email.trim(), password);
-    await sendEmailVerification(result.user);
-    toast.success('Account created. Check your email to verify your address.');
+    const normalizedEmail = email.trim().toLowerCase();
+    const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
+    toast.success('Account created. Setting up your player profile...');
+    try {
+      await sendEmailVerification(result.user);
+      toast.success('Verification email sent. You can verify your address from your inbox.');
+    } catch (verificationError) {
+      // The Firebase account already exists. Do not report sign-up as failed just because
+      // the verification email could not be sent (for example, due to a network issue).
+      console.error('Account created but verification email could not be sent:', verificationError);
+      toast.error('Account created, but the verification email could not be sent. You can resend it later.');
+    }
   };
   const google = () => run(async () => {
     if (Capacitor.isNativePlatform()) {
@@ -54,7 +63,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             <Input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
             <Button className="w-full" disabled={busy || !email || password.length < 6}
               onClick={() => run(() => mode === 'in'
-                ? signInWithEmailAndPassword(auth, email.trim(), password)
+                ? signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password)
                 : signUp())}>
               {mode === 'in' ? 'Sign in' : 'Create account'}
             </Button>

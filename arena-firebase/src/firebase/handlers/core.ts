@@ -5,6 +5,16 @@ import type { Ctx, Handler } from './index';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Admins only'); };
 const me = async (c: Ctx) => (await rows('player_profiles', where('user_email', '==', c.email), limit(1)))[0];
+// Stable, collision-resistant numeric ID derived from Firebase UID. Multiple screens can
+// initialise the same player concurrently, so the same account must always write one doc.
+const stablePlayerId = (uid: string) => {
+  let hash = 14695981039346656037n;
+  for (let i = 0; i < uid.length; i++) {
+    hash ^= BigInt(uid.charCodeAt(i));
+    hash = (hash * 1099511628211n) & 0x1fffffffffffffn;
+  }
+  return Number(hash || 1n);
+};
 const singleton = (id: string, dflt: any = {}) => async () => [{ ...dflt, ...((await one('settings', id)) ?? {}) }];
 
 export const core: Record<string, Handler> = {
@@ -45,7 +55,7 @@ export const core: Record<string, Handler> = {
     if (!code) throw new Error('Could not generate a referral code. Please try again.');
 
     const id = await put('player_profiles', {
-      id: newId(),
+      id: stablePlayerId(c.uid),
       uid: c.uid,
       user_email: c.email,
       username,

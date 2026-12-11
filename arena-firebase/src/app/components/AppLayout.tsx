@@ -84,7 +84,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const isAdmin = user?.roles?.some(r => ['admin', 'moderator'].includes(r.toLowerCase()));
   const [moreOpen, setMoreOpen] = useState(false);
-  const [profile, profileLoading] = useCurrentPlayer(user?.email ?? '', user?.name ?? '');
+  const [profile, profileLoading, profileError, , retryProfileSetup] = useCurrentPlayer(user?.email ?? '', user?.name ?? '');
   const [balanceRows] = useLoadAction(loadWalletBalance, [], { playerId: profile?.id ?? null }, { enabled: !!profile });
   const balance = balanceRows?.[0]?.balance ?? 0;
   const supportUnread = useSupportUnread(profile?.id);
@@ -110,6 +110,25 @@ export default function AppLayout() {
 
   if (profileLoading) {
     return <LoadingScreen />;
+  }
+
+  if (!profile && user?.email) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center gap-5 bg-background p-6 text-center">
+        <AppLogo size="lg" showWordmark />
+        <div className="flex max-w-sm flex-col items-center gap-2">
+          <p className="text-lg font-semibold">Finish setting up your Arena League account</p>
+          <p className="text-sm text-muted-foreground">
+            You are signed in, but your player profile could not be saved. Check your internet connection and retry.
+          </p>
+          {profileError?.message && (
+            <p className="break-words text-xs text-destructive">{profileError.message}</p>
+          )}
+        </div>
+        <Button onClick={retryProfileSetup}>Retry account setup</Button>
+        <Button variant="outline" onClick={() => user.logout?.()}>Sign out</Button>
+      </div>
+    );
   }
 
   if (!isAdmin && profile && latestVersion && !latestVersionLoading && !confirmationLoading && !confirmationRows?.[0]) {

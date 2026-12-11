@@ -17,14 +17,34 @@ let ready = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach(l => l());
 
+let authRevision = 0;
 onAuthStateChanged(auth, async fb => {
+  const revision = ++authRevision;
+  ready = false;
+  emit();
   if (!fb) { current = null; ready = true; return emit(); }
-  const tok = await fb.getIdTokenResult(true);
+
+  // Use the cached/current token first. A forced refresh during app startup can leave
+  // Android stuck on the loading screen when the device has a flaky connection.
+  let roles: string[] = [];
+  try {
+    const token = await fb.getIdTokenResult();
+    roles = (token.claims.roles as string[]) || [];
+  } catch (error) {
+    console.error('Could not read Firebase account roles; continuing as a normal player:', error);
+  }
+  if (revision !== authRevision) return;
+
   current = {
-    uid: fb.uid, email: (fb.email || '').toLowerCase(), name: fb.displayName || (fb.email || '').split('@')[0],
-    emailVerified: fb.emailVerified, roles: (tok.claims.roles as string[]) || [], logout: () => signOut(auth),
+    uid: fb.uid,
+    email: (fb.email || '').trim().toLowerCase(),
+    name: fb.displayName || (fb.email || '').split('@')[0],
+    emailVerified: fb.emailVerified,
+    roles,
+    logout: () => signOut(auth),
   };
-  ready = true; emit();
+  ready = true;
+  emit();
 });
 const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.delete(l); };
 export const useUser = () => useSyncExternalStore(subscribe, () => current);

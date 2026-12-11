@@ -1,0 +1,59 @@
+name: Import Arena League project and build
+on:
+  push:
+    paths:
+      - 'Arena-League-Launch-Ready-Corrected.zip'
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  import-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - name: Extract project into repository
+        run: |
+          test -f Arena-League-Launch-Ready-Corrected.zip
+          mkdir -p /tmp/arena-import
+          unzip -q Arena-League-Launch-Ready-Corrected.zip -d /tmp/arena-import
+          cp -R /tmp/arena-import/. .
+          rm -f Arena-League-Launch-Ready-Corrected.zip
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Import Arena League project source" || echo "No source changes to commit"
+          git push
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Build website
+        working-directory: website
+        env:
+          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
+          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
+          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
+          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
+          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
+        run: |
+          npm install
+          npm run build
+      - name: Deploy website to Firebase Hosting when credentials are configured
+        if: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON != '' && secrets.VITE_FB_PROJECT_ID != '' }}
+        working-directory: arena-firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
+          cp -R ../website/dist ./dist
+          npx --yes firebase-tools deploy --only hosting --project "$FIREBASE_PROJECT_ID" --non-interactive
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: arena-league-website
+          path: website/dist/**
+          if-no-files-found: error

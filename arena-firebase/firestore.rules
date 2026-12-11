@@ -31,7 +31,19 @@ service cloud.firestore {
       allow read: if signedIn();
       allow update: if owns(id) && request.resource.data.diff(resource.data).affectedKeys()
         .hasOnly(['username', 'avatar_url', 'bio', 'favorite_game_id', 'updated_at']);
-      allow create, delete: if isAdmin();
+      allow create: if isAdmin() || (
+        signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.user_email == request.auth.token.email
+        && request.resource.data.keys().hasOnly([
+          'id', 'uid', 'user_email', 'username', 'avatar_url', 'bio',
+          'favorite_game_id', 'referral_code', 'referred_by_player_id',
+          'created_at', 'updated_at'
+        ])
+        && request.resource.data.username is string
+        && request.resource.data.referral_code is string
+      );
+      allow delete: if isAdmin();
     }
 
     // Public marketing/download website content. Anyone can read published content;

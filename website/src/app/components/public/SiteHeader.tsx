@@ -32,9 +32,14 @@ function SiteHeader({ siteName }: SiteHeaderProps) {
           </a>
         </nav>
 
-        <Button asChild size="sm" className="bg-brand-gradient text-white shadow-brand hover:opacity-90">
-          <a href="#download">Download App</a>
-        </Button>
+        <div className="flex items-center gap-2">
+          <Button asChild size="sm" variant="outline">
+            <Link to="/admin">Admin Login</Link>
+          </Button>
+          <Button asChild size="sm" className="bg-brand-gradient text-white shadow-brand hover:opacity-90">
+            <a href="#download">Download App</a>
+          </Button>
+        </div>
       </div>
     </header>
   );

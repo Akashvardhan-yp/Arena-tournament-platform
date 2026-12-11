@@ -2,7 +2,6 @@
 import '@/index.css';
 import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
-import { Toaster } from '@/components/ui/sonner';
 import AppLayout from '@/app/components/AppLayout';
 import RequireAdmin from '@/app/components/RequireAdmin';
 import { CartProvider } from '@/app/lib/CartContext';
@@ -77,7 +76,6 @@ function App() {
   return (
     <BrowserRouter>
       <CartProvider>
-        <Toaster position="top-center" richColors />
         <Suspense fallback={<RouteFallback />}>
           <Routes>
             <Route path="welcome" element={<LandingPage />} />

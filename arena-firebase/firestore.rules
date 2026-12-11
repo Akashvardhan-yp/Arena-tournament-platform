@@ -11,16 +11,61 @@ service cloud.firestore {
     function owns(playerId) {
       return signedIn() && get(/databases/$(database)/documents/player_profiles/$(string(playerId))).data.uid == request.auth.uid;
     }
+    function isPrivateCollection(col) {
+      return [
+        'wallets', 'wallet_transactions', 'referrals', 'referral_payouts', 'affiliate_videos',
+        'notifications', 'payment_gateway_settings', 'settings_private',
+        'support_conversations', 'support_messages', 'store_addresses', 'player_wishlists',
+        'store_orders', 'coupon_orders', 'store_order_items', 'coupon_order_items'
+      ].hasAny([col]);
+    }
+
     match /wallets/{id} { allow read: if owns(id) || isAdmin(); allow write: if false; }
     match /wallet_transactions/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
     match /referrals/{id} { allow read: if owns(resource.data.referrer_player_id) || owns(resource.data.referred_player_id) || isAdmin(); allow write: if false; }
-    match /referral_payouts/{id} { allow read: if signedIn(); allow write: if false; }
+    match /referral_payouts/{id} { allow read: if isAdmin(); allow write: if false; }
     match /affiliate_videos/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
-    match /notifications/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow update: if owns(resource.data.player_id); allow create, delete: if isAdmin(); }
+    match /notifications/{id} {
+      allow read: if owns(resource.data.player_id) || isAdmin();
+      allow update: if owns(resource.data.player_id);
+      allow create, delete: if isAdmin();
+    }
     match /payment_gateway_settings/{id} { allow read, write: if isAdmin(); }
     match /settings_private/{id} { allow read, write: if isAdmin(); }
     match /upi_payment_settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
     match /settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+
+    match /support_conversations/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow write: if isAdmin();
+    }
+    match /support_messages/{id} {
+      allow read: if isAdmin() || owns(get(/databases/$(database)/documents/support_conversations/$(string(resource.data.conversation_id))).data.player_id);
+      allow write: if isAdmin();
+    }
+    match /store_addresses/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if isAdmin() || (signedIn() && owns(request.resource.data.player_id));
+      allow update: if isAdmin() || (owns(resource.data.player_id) && request.resource.data.player_id == resource.data.player_id);
+      allow delete: if isAdmin() || owns(resource.data.player_id);
+    }
+    match /player_wishlists/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if isAdmin() || (signedIn() && owns(request.resource.data.player_id));
+      allow update: if isAdmin() || (owns(resource.data.player_id) && request.resource.data.player_id == resource.data.player_id);
+      allow delete: if isAdmin() || owns(resource.data.player_id);
+    }
+    match /store_orders/{id} { allow read: if isAdmin() || owns(resource.data.player_id); allow write: if false; }
+    match /coupon_orders/{id} { allow read: if isAdmin() || owns(resource.data.player_id); allow write: if false; }
+    match /store_order_items/{id} {
+      allow read: if isAdmin() || owns(get(/databases/$(database)/documents/store_orders/$(string(resource.data.order_id))).data.player_id);
+      allow write: if false;
+    }
+    match /coupon_order_items/{id} {
+      allow read: if isAdmin() || owns(get(/databases/$(database)/documents/coupon_orders/$(string(resource.data.order_id))).data.player_id);
+      allow write: if false;
+    }
+
     match /player_profiles/{id} {
       allow read: if signedIn();
       allow create: if signedIn()
@@ -35,13 +80,23 @@ service cloud.firestore {
           'status', 'total_wins', 'total_matches', 'points', 'referral_code',
           'referred_by_player_id', 'created_at', 'updated_at'
         ]);
-      allow update: if owns(id) && request.resource.data.diff(resource.data).affectedKeys()
-        .hasOnly(['username', 'avatar_url', 'bio', 'favorite_game_id', 'birthday', 'updated_at']);
+      allow update: if (
+          owns(id) && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['username', 'avatar_url', 'bio', 'favorite_game_id', 'birthday', 'updated_at'])
+        ) || (
+          signedIn() && request.auth.token.email_verified == true
+          && resource.data.user_email == request.auth.token.email
+          && !('uid' in resource.data)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'updated_at'])
+        );
       allow delete: if isAdmin();
     }
+
     match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
     match /{col}/{id} {
-      allow read: if col.matches('web_.*') || col == 'app_versions' || signedIn();
+      allow read: if col.matches('web_.*') || col == 'app_versions'
+        || (signedIn() && !isPrivateCollection(col));
       allow write: if isAdmin();
     }
   }

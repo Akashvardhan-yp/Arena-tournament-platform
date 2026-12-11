@@ -30,7 +30,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.
 export const useUser = () => useSyncExternalStore(subscribe, () => current);
 export const useAuthReady = () => useSyncExternalStore(subscribe, () => ready);
 
-const ctx = (): Ctx => ({ uid: current!.uid, email: current!.email, roles: current!.roles,
+const ctx = (): Ctx => ({ uid: current!.uid, email: current!.email, emailVerified: current!.emailVerified, roles: current!.roles,
   isAdmin: current!.roles.some(r => ['admin', 'moderator'].includes(r.toLowerCase()))
     || (current!.email === 'akashvardhan2006@gmail.com' && current!.emailVerified) });
 

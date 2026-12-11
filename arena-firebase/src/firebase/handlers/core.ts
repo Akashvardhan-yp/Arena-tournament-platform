@@ -15,12 +15,19 @@ export const core: Record<string, Handler> = {
     return [{ ...pr, favorite_game_name: g?.name ?? null }];
   },
   createMyProfile: async (p, c) => {
-    if (!c.email) throw new Error('A verified email account is required to create a player profile');
+    if (!c.email) throw new Error('A signed-in email account is required to create a player profile');
     const existing = await me(c);
-    if (existing) return { id: existing.id };
+    if (existing) {
+      if (existing.uid === c.uid) return { id: existing.id };
+      if (!existing.uid && c.emailVerified) {
+        await patch('player_profiles', existing.id, { uid: c.uid });
+        return { id: existing.id };
+      }
+      throw new Error('A profile already exists for this email. Verify the email address and sign in again.');
+    }
 
-    const username = String(p.username || c.email.split('@')[0]).trim().slice(0, 24);
-    if (username.length < 3) throw new Error('Username must contain at least 3 characters');
+    const requestedName = String(p.username || c.email.split('@')[0]).trim().slice(0, 24);
+    const username = requestedName.length >= 3 ? requestedName : `Player${c.uid.slice(0, 4)}`;
 
     let referredByPlayerId: number | null = null;
     const referralCode = String(p.referredByCode || '').trim().toUpperCase();
@@ -60,7 +67,7 @@ export const core: Record<string, Handler> = {
     const username = String(p.username ?? profile.username).trim().slice(0, 24);
     if (username.length < 3) throw new Error('Username must contain at least 3 characters');
     const birthday = p.birthday == null || p.birthday === '' ? null : String(p.birthday);
-    if (birthday && !/^\\d{4}-\\d{2}-\\d{2}$/.test(birthday)) throw new Error('Birthday must be a valid date');
+    if (birthday && !/^\d{4}-\d{2}-\d{2}$/.test(birthday)) throw new Error('Birthday must be a valid date');
     const favoriteGameId = p.favoriteGameId == null || p.favoriteGameId === '' ? null : Number(p.favoriteGameId);
     if (favoriteGameId !== null && !Number.isFinite(favoriteGameId)) throw new Error('Invalid favorite game');
     await patch('player_profiles', profile.id, {

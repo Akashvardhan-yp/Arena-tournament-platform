@@ -132,14 +132,30 @@ service cloud.firestore {
     }
     match /store_addresses/{id} {
       allow read: if isAdmin() || owns(resource.data.player_id);
-      allow create: if isAdmin() || (signedIn() && owns(request.resource.data.player_id));
-      allow update: if isAdmin() || (owns(resource.data.player_id) && request.resource.data.player_id == resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && request.resource.data.keys().hasOnly([
+          'id', 'player_id', 'full_name', 'phone', 'line1', 'line2', 'city', 'state', 'pincode',
+          'is_default', 'created_at', 'updated_at'
+        ]);
+      allow update: if isAdmin() || (
+        owns(resource.data.player_id)
+        && request.resource.data.player_id == resource.data.player_id
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'full_name', 'phone', 'line1', 'line2', 'city', 'state', 'pincode', 'is_default', 'updated_at'
+        ])
+      );
       allow delete: if isAdmin() || owns(resource.data.player_id);
     }
     match /player_wishlists/{id} {
       allow read: if isAdmin() || owns(resource.data.player_id);
-      allow create: if isAdmin() || (signedIn() && owns(request.resource.data.player_id));
-      allow update: if isAdmin() || (owns(resource.data.player_id) && request.resource.data.player_id == resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && id == string(request.resource.data.player_id) + '_' + string(request.resource.data.product_id)
+        && exists(/databases/$(database)/documents/store_products/$(string(request.resource.data.product_id)))
+        && get(/databases/$(database)/documents/store_products/$(string(request.resource.data.product_id))).data.is_active == true
+        && request.resource.data.keys().hasOnly(['id', 'player_id', 'product_id', 'created_at', 'updated_at']);
+      allow update: if false;
       allow delete: if isAdmin() || owns(resource.data.player_id);
     }
     match /store_orders/{id} { allow read: if isAdmin() || owns(resource.data.player_id); allow write: if false; }
@@ -257,7 +273,8 @@ service cloud.firestore {
       allow read: if col.matches('web_.*') || col == 'app_versions'
         || [
           'site_settings', 'faq_items', 'site_games', 'social_links', 'stat_tiles', 'trust_badges',
-          'content_blocks', 'featured_tournament', 'contact_info', 'support_faq_items'
+          'content_blocks', 'featured_tournament', 'contact_info', 'support_faq_items',
+          'store_categories', 'store_products', 'store_product_variants'
         ].hasAny([col])
         || (signedIn() && !isPrivateCollection(col));
       allow write: if isAdmin();

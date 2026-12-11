@@ -1,6 +1,6 @@
 import { orderBy, where, limit, runTransaction, collection, query, Timestamp } from 'firebase/firestore';
 import { call } from '../config';
-import { rows, one, put, patch, newId, db, doc } from '../db';
+import { rows, one, put, patch, remove, newId, db, doc } from '../db';
 import type { Ctx, Handler } from './index';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Admins only'); };
@@ -209,6 +209,309 @@ export const core: Record<string, Handler> = {
         player_b_name: names.get(String(m.player_b_id)) ?? null,
         winner_name: names.get(String(m.winner_id)) ?? null,
       }));
+  },
+  // ---------------- safe store catalog, wishlist and addresses ----------------
+  loadStoreCategories: async () => (await rows('store_categories'))
+    .filter(category => category.is_active !== false)
+    .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || Number(a.id || 0) - Number(b.id || 0)),
+  loadStoreProducts: async p => {
+    const [products, categories, variants] = await Promise.all([
+      rows('store_products'), rows('store_categories'), rows('store_product_variants'),
+    ]);
+    const categoryById = new Map(categories.map(category => [String(category.id), category]));
+    const variantsByProduct = new Map<string, any[]>();
+    for (const variant of variants.filter(v => v.is_active !== false)) {
+      const key = String(variant.product_id);
+      variantsByProduct.set(key, [...(variantsByProduct.get(key) || []), variant]);
+    }
+    return products
+      .filter(product => p.onlyActive !== true || (product.is_active === true && product.out_of_stock !== true))
+      .filter(product => p.categoryId == null || p.categoryId === '' || String(product.category_id) === String(p.categoryId))
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || Number(a.id || 0) - Number(b.id || 0))
+      .map(product => ({
+        ...product,
+        category_name: categoryById.get(String(product.category_id))?.name ?? null,
+        category_slug: categoryById.get(String(product.category_id))?.slug ?? null,
+        variants: (variantsByProduct.get(String(product.id)) || [])
+          .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || Number(a.id || 0) - Number(b.id || 0)),
+      }));
+  },
+  loadStoreProductById: async p => {
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) return [];
+    const product = await one('store_products', id);
+    if (!product) return [];
+    const [category, variants] = await Promise.all([
+      one('store_categories', product.category_id),
+      rows('store_product_variants', where('product_id', '==', id)),
+    ]);
+    return [{
+      ...product, category_name: category?.name ?? null, category_slug: category?.slug ?? null,
+      variants: variants.filter(v => v.is_active !== false)
+        .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0)),
+    }];
+  },
+  loadStoreProductVariants: async p => {
+    const productId = Number(p.productId);
+    if (!Number.isFinite(productId) || productId <= 0) return [];
+    return (await rows('store_product_variants', where('product_id', '==', productId)))
+      .filter(variant => variant.is_active !== false)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  createStoreCategory: async (p, c) => {
+    adminOnly(c);
+    const name = String(p.name || '').trim().slice(0, 80);
+    const slug = String(p.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+    if (!name || !slug) throw new Error('Category name and URL slug are required');
+    if ((await rows('store_categories', where('slug', '==', slug))).length) throw new Error('Category slug already exists');
+    return { id: await put('store_categories', {
+      id: newId(), name, slug, image_url: p.imageUrl || null, sort_order: Number(p.sortOrder || 0), is_active: true,
+    }) };
+  },
+  updateStoreCategory: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), name = String(p.name || '').trim().slice(0, 80);
+    const slug = String(p.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+    if (!Number.isFinite(id) || id <= 0 || !name || !slug) throw new Error('Invalid category details');
+    const matches = await rows('store_categories', where('slug', '==', slug));
+    if (matches.some(item => String(item.id) !== String(id))) throw new Error('Category slug already exists');
+    await patch('store_categories', id, {
+      name, slug, image_url: p.imageUrl || null, is_active: !!p.isActive, sort_order: Number(p.sortOrder || 0),
+    });
+    return { ok: true };
+  },
+  deleteStoreCategory: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid category id');
+    await patch('store_categories', id, { is_active: false });
+    return { archived: true };
+  },
+  createStoreProduct: async (p, c) => {
+    adminOnly(c);
+    const name = String(p.name || '').trim().slice(0, 140);
+    const price = Number(p.price), stock = Number(p.stockQuantity);
+    const originalPrice = p.originalPrice == null || p.originalPrice === '' ? null : Number(p.originalPrice);
+    const discountPercent = Number(p.discountPercent || 0), rating = Number(p.rating || 0);
+    if (!name || !Number.isFinite(price) || price < 0 || !Number.isInteger(stock) || stock < 0
+      || (originalPrice !== null && (!Number.isFinite(originalPrice) || originalPrice < 0))
+      || !Number.isFinite(discountPercent) || !Number.isFinite(rating)) {
+      throw new Error('Enter a product name, valid price, and stock quantity');
+    }
+    const categoryId = p.categoryId == null || p.categoryId === '' ? null : Number(p.categoryId);
+    if (categoryId !== null && !(await one('store_categories', categoryId))) throw new Error('Product category not found');
+    return { id: await put('store_products', {
+      id: newId(), category_id: categoryId, name, description: String(p.description || '').slice(0, 5000),
+      image_url: p.imageUrl || null, gallery_urls: Array.isArray(p.galleryUrls) ? p.galleryUrls.slice(0, 10) : [],
+      price, original_price: originalPrice,
+      discount_percent: Math.max(0, Math.min(100, discountPercent)),
+      rating: Math.max(0, Math.min(5, rating)), stock_quantity: stock, out_of_stock: stock === 0,
+      is_best_seller: !!p.isBestSeller, is_new_arrival: !!p.isNewArrival,
+      is_active: true, sort_order: Number(p.sortOrder || 0),
+    }) };
+  },
+  updateStoreProduct: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), name = String(p.name || '').trim().slice(0, 140);
+    const price = Number(p.price), stock = Number(p.stockQuantity);
+    const originalPrice = p.originalPrice == null || p.originalPrice === '' ? null : Number(p.originalPrice);
+    const discountPercent = Number(p.discountPercent || 0), rating = Number(p.rating || 0);
+    if (!Number.isFinite(id) || id <= 0 || !name || !Number.isFinite(price) || price < 0
+      || !Number.isInteger(stock) || stock < 0
+      || (originalPrice !== null && (!Number.isFinite(originalPrice) || originalPrice < 0))
+      || !Number.isFinite(discountPercent) || !Number.isFinite(rating)) throw new Error('Invalid product details');
+    const categoryId = p.categoryId == null || p.categoryId === '' ? null : Number(p.categoryId);
+    if (categoryId !== null && !(await one('store_categories', categoryId))) throw new Error('Product category not found');
+    await patch('store_products', id, {
+      category_id: categoryId, name, description: String(p.description || '').slice(0, 5000),
+      image_url: p.imageUrl || null, gallery_urls: Array.isArray(p.galleryUrls) ? p.galleryUrls.slice(0, 10) : [],
+      price, original_price: originalPrice,
+      discount_percent: Math.max(0, Math.min(100, discountPercent)),
+      rating: Math.max(0, Math.min(5, rating)), stock_quantity: stock,
+      out_of_stock: stock === 0 || !!p.outOfStock,
+      is_best_seller: !!p.isBestSeller, is_new_arrival: !!p.isNewArrival,
+      is_active: !!p.isActive, sort_order: Number(p.sortOrder || 0),
+    });
+    return { ok: true };
+  },
+  deleteStoreProduct: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid product id');
+    await patch('store_products', id, { is_active: false });
+    return { archived: true };
+  },
+  createStoreProductVariant: async (p, c) => {
+    adminOnly(c);
+    const productId = Number(p.productId), name = String(p.name || '').trim().slice(0, 100);
+    const price = Number(p.price), stock = Number(p.stockQuantity);
+    if (!Number.isFinite(productId) || productId <= 0 || !name || !Number.isFinite(price) || price < 0
+      || !Number.isInteger(stock) || stock < 0) throw new Error('Invalid product variant');
+    if (!(await one('store_products', productId))) throw new Error('Product not found');
+    return { id: await put('store_product_variants', {
+      id: newId(), product_id: productId, name, options: p.options ?? null, price, stock_quantity: stock,
+      is_active: p.isActive !== false, sort_order: Number(p.sortOrder || 0),
+    }) };
+  },
+  updateStoreProductVariant: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), name = String(p.name || '').trim().slice(0, 100);
+    const price = Number(p.price), stock = Number(p.stockQuantity);
+    if (!Number.isFinite(id) || id <= 0 || !name || !Number.isFinite(price) || price < 0
+      || !Number.isInteger(stock) || stock < 0) throw new Error('Invalid product variant');
+    await patch('store_product_variants', id, {
+      name, options: p.options ?? null, price, stock_quantity: stock,
+      is_active: !!p.isActive, sort_order: Number(p.sortOrder || 0),
+    });
+    return { ok: true };
+  },
+  deleteStoreProductVariant: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid product variant id');
+    await patch('store_product_variants', id, { is_active: false });
+    return { archived: true };
+  },
+  setStoreProductStock: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid product id');
+    await patch('store_products', id, { out_of_stock: !!p.outOfStock });
+    return { ok: true };
+  },
+  loadMyWishlist: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const [wishlist, products, categories, variants] = await Promise.all([
+      rows('player_wishlists', where('player_id', '==', profile.id)),
+      rows('store_products'), rows('store_categories'), rows('store_product_variants'),
+    ]);
+    const categoryById = new Map(categories.map(category => [String(category.id), category]));
+    return wishlist.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .map(item => {
+        const product = products.find(x => String(x.id) === String(item.product_id));
+        if (!product) return null;
+        const category = categoryById.get(String(product.category_id));
+        return {
+          wishlist_id: item.id, player_id: item.player_id, saved_at: item.created_at,
+          ...product, category_name: category?.name ?? null, category_slug: category?.slug ?? null,
+          variants: variants.filter(v => String(v.product_id) === String(product.id) && v.is_active !== false)
+            .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0)),
+        };
+      }).filter(Boolean);
+  },
+  loadMyWishlistProductIds: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    return (await rows('player_wishlists', where('player_id', '==', profile.id)))
+      .map(item => ({ product_id: item.product_id }));
+  },
+  addToWishlist: async (p, c) => {
+    const profile = await me(c);
+    const productId = Number(p.productId);
+    if (!profile || !Number.isFinite(productId) || productId <= 0) throw new Error('Invalid product');
+    const product = await one('store_products', productId);
+    if (!product || product.is_active === false) throw new Error('Product is unavailable');
+    const id = `${profile.id}_${productId}`;
+    const existing = await one('player_wishlists', id);
+    if (existing) return { alreadySaved: true };
+    await put('player_wishlists', { id, player_id: profile.id, product_id: productId });
+    return { ok: true };
+  },
+  removeFromWishlist: async (p, c) => {
+    const profile = await me(c);
+    const productId = Number(p.productId);
+    if (!profile || !Number.isFinite(productId) || productId <= 0) throw new Error('Invalid product');
+    const id = `${profile.id}_${productId}`;
+    const existing = await one('player_wishlists', id);
+    if (existing && String(existing.player_id) === String(profile.id)) await remove('player_wishlists', id);
+    return { ok: true };
+  },
+  loadMyAddresses: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    return (await rows('store_addresses', where('player_id', '==', profile.id)))
+      .sort((a, b) => Number(!!b.is_default) - Number(!!a.is_default)
+        || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  },
+  createAddress: async (p, c) => {
+    const profile = await me(c);
+    const fullName = String(p.fullName || '').trim().slice(0, 100);
+    const phone = String(p.phone || '').replace(/[^0-9+]/g, '').slice(0, 16);
+    const line1 = String(p.line1 || '').trim().slice(0, 200);
+    const line2 = String(p.line2 || '').trim().slice(0, 200);
+    const city = String(p.city || '').trim().slice(0, 80);
+    const state = String(p.state || '').trim().slice(0, 80);
+    const pincode = String(p.pincode || '').replace(/\D/g, '').slice(0, 10);
+    if (!profile || fullName.length < 2 || phone.replace(/\D/g, '').length < 10
+      || !line1 || !city || !state || !/^\d{4,10}$/.test(pincode)) {
+      throw new Error('Enter complete, valid delivery address details');
+    }
+    const id = newId(), addressRef = doc(db, 'store_addresses', String(id));
+    await runTransaction(db, async tx => {
+      const existingSnap = await tx.get(query(collection(db, 'store_addresses'), where('player_id', '==', profile.id)));
+      const existing = existingSnap.docs.map(s => s.data());
+      const makeDefault = p.isDefault === true || !existing.some(item => item.is_default === true);
+      for (const item of existing) {
+        if (makeDefault && item.is_default === true) {
+          tx.update(doc(db, 'store_addresses', String(item.id)), {
+            is_default: false, updated_at: new Date().toISOString(),
+          });
+        }
+      }
+      const now = new Date().toISOString();
+      tx.set(addressRef, {
+        id, player_id: profile.id, full_name: fullName, phone, line1, line2, city, state, pincode,
+        is_default: makeDefault, created_at: now, updated_at: now,
+      });
+    });
+    return { id };
+  },
+  updateAddress: async (p, c) => {
+    const profile = await me(c);
+    const id = Number(p.id);
+    if (!profile || !Number.isFinite(id) || id <= 0) throw new Error('Invalid address');
+    const address = await one('store_addresses', id);
+    if (!address || String(address.player_id) !== String(profile.id)) throw new Error('Address not found');
+    const phone = String(p.phone || '').replace(/[^0-9+]/g, '').slice(0, 16);
+    const pincode = String(p.pincode || '').replace(/\D/g, '').slice(0, 10);
+    const updated = {
+      full_name: String(p.fullName || '').trim().slice(0, 100), phone,
+      line1: String(p.line1 || '').trim().slice(0, 200), line2: String(p.line2 || '').trim().slice(0, 200),
+      city: String(p.city || '').trim().slice(0, 80), state: String(p.state || '').trim().slice(0, 80), pincode,
+    };
+    if (updated.full_name.length < 2 || phone.replace(/\D/g, '').length < 10
+      || !updated.line1 || !updated.city || !updated.state || !/^\d{4,10}$/.test(pincode)) {
+      throw new Error('Enter complete, valid delivery address details');
+    }
+    await patch('store_addresses', id, updated);
+    return { ok: true };
+  },
+  deleteAddress: async (p, c) => {
+    const profile = await me(c), id = Number(p.id);
+    if (!profile || !Number.isFinite(id) || id <= 0) throw new Error('Invalid address');
+    const address = await one('store_addresses', id);
+    if (address && String(address.player_id) === String(profile.id)) await remove('store_addresses', id);
+    return { ok: true };
+  },
+  setDefaultAddress: async (p, c) => {
+    const profile = await me(c), id = Number(p.id);
+    if (!profile || !Number.isFinite(id) || id <= 0) throw new Error('Invalid address');
+    await runTransaction(db, async tx => {
+      const snapshot = await tx.get(query(collection(db, 'store_addresses'), where('player_id', '==', profile.id)));
+      const addresses = snapshot.docs.map(s => s.data());
+      if (!addresses.some(address => String(address.id) === String(id))) throw new Error('Address not found');
+      const now = new Date().toISOString();
+      for (const address of addresses) {
+        const shouldDefault = String(address.id) === String(id);
+        if (!!address.is_default !== shouldDefault) {
+          tx.update(doc(db, 'store_addresses', String(address.id)), {
+            is_default: shouldDefault, updated_at: now,
+          });
+        }
+      }
+    });
+    return { ok: true };
   },
   // ---------------- public website content and admin editor ----------------
   updateContentBlock: async (p, c) => {

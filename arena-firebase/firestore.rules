@@ -34,12 +34,16 @@ service cloud.firestore {
       allow create, delete: if isAdmin();
     }
 
-    // ---- Public marketing website (arena-website) ----
-    match /web_{col}/{id}    { allow read: if true; allow write: if isAdmin(); }
+    // ---- Public website content uses web_<table> collections in this same Firebase project.
+    // Firestore path wildcards must occupy a complete segment, so the web_ prefix is
+    // checked against the collection name inside the rule instead of the match path.
     match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
 
-    // ---- Everything else (games, tournaments, content, shop...): signed-in read, admin write.
+    // ---- Everything else: public website reads, otherwise signed-in reads; admin writes.
     // TODO before launch: tighten player-written collections (support_*, community_*, registrations).
-    match /{col}/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /{col}/{id} {
+      allow read: if col.matches('web_.*') || signedIn();
+      allow write: if isAdmin();
+    }
   }
 }

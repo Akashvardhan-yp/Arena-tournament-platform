@@ -46,10 +46,11 @@ jobs:
             value="${!key}"
             value="${value#"${value%%[![:space:]]*}"}"
             value="${value%"${value##*[![:space:]]}"}"
-            case "$value" in
-              \"*\") value="${value:1:${#value}-2}" ;;
-              \'*\') value="${value:1:${#value}-2}" ;;
-            esac
+            if [[ "${value:0:1}" == '"' && "${value: -1}" == '"' ]]; then
+              value="${value:1:${#value}-2}"
+            elif [[ "${value:0:1}" == "'" && "${value: -1}" == "'" ]]; then
+              value="${value:1:${#value}-2}"
+            fi
             printf -v "$key" '%s' "$value"
             export "$key"
             if [ -z "$value" ]; then
@@ -84,10 +85,11 @@ jobs:
             value="${!key}"
             value="${value#"${value%%[![:space:]]*}"}"
             value="${value%"${value##*[![:space:]]}"}"
-            case "$value" in
-              \"*\") value="${value:1:${#value}-2}" ;;
-              \'*\') value="${value:1:${#value}-2}" ;;
-            esac
+            if [[ "${value:0:1}" == '"' && "${value: -1}" == '"' ]]; then
+              value="${value:1:${#value}-2}"
+            elif [[ "${value:0:1}" == "'" && "${value: -1}" == "'" ]]; then
+              value="${value:1:${#value}-2}"
+            fi
             printf -v "$key" '%s' "$value"
             export "$key"
             if [ -z "$value" ]; then

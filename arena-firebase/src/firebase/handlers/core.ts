@@ -1419,8 +1419,13 @@ export const core: Record<string, Handler> = {
     if (!profile) return { released: 0 };
     const tournamentId = Number(p.tournamentId);
     if (!Number.isFinite(tournamentId) || tournamentId <= 0) throw new Error('Invalid tournament');
-    const wanted = Array.isArray(p.slotNumbers) && p.slotNumbers.length
-      ? [...new Set(p.slotNumbers.map(Number))].filter(n => Number.isInteger(n) && n > 0)
+    const requestedSlots: number[] = Array.isArray(p.slotNumbers)
+      ? (p.slotNumbers as unknown[])
+          .map((value: unknown) => Number(value))
+          .filter((value: number) => Number.isInteger(value) && value > 0)
+      : [];
+    const wanted: number[] | null = requestedSlots.length
+      ? [...new Set<number>(requestedSlots)]
       : null;
     const locks = await rows('slot_locks', where('tournament_id', '==', tournamentId), where('locked_by_player_id', '==', profile.id));
     const targets = locks.filter(l => !wanted || wanted.includes(Number(l.slot_number)));

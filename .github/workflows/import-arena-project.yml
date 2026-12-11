@@ -43,11 +43,24 @@ jobs:
           VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
         run: |
           for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID; do
-            if [ -z "${!key}" ]; then
+            value="${!key}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            case "$value" in
+              \"*\") value="${value:1:${#value}-2}" ;;
+              \'*\') value="${value:1:${#value}-2}" ;;
+            esac
+            printf -v "$key" '%s' "$value"
+            export "$key"
+            if [ -z "$value" ]; then
               echo "::error::Missing GitHub Actions secret: $key"
               exit 1
             fi
           done
+          if [[ ! "$VITE_FB_API_KEY" =~ ^AIza[A-Za-z0-9_-]{30,}$ ]]; then
+            echo "::error::VITE_FB_API_KEY is not a valid-looking Firebase API key. Check the Firebase Web App config in GitHub Actions secrets."
+            exit 1
+          fi
           if [ "$VITE_FB_PROJECT_ID" != "arena-tournament-ece06" ]; then
             echo "::error::Firebase project secret does not match arena-tournament-ece06."
             exit 1
@@ -68,11 +81,24 @@ jobs:
           VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
         run: |
           for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID; do
-            if [ -z "${!key}" ]; then
+            value="${!key}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            case "$value" in
+              \"*\") value="${value:1:${#value}-2}" ;;
+              \'*\') value="${value:1:${#value}-2}" ;;
+            esac
+            printf -v "$key" '%s' "$value"
+            export "$key"
+            if [ -z "$value" ]; then
               echo "::error::Missing GitHub Actions secret: $key"
               exit 1
             fi
           done
+          if [[ ! "$VITE_FB_API_KEY" =~ ^AIza[A-Za-z0-9_-]{30,}$ ]]; then
+            echo "::error::VITE_FB_API_KEY is not a valid-looking Firebase API key. Check the Firebase Web App config in GitHub Actions secrets."
+            exit 1
+          fi
           if [ "$VITE_FB_PROJECT_ID" != "arena-tournament-ece06" ]; then
             echo "::error::Firebase project secret does not match arena-tournament-ece06."
             exit 1

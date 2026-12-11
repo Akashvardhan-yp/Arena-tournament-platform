@@ -16,6 +16,28 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+      - name: Set up Java for Android
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Build Android debug APK
+        working-directory: arena-firebase
+        env:
+          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
+          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
+          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
+          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
+          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
+        run: |
+          npm install
+          npx cap add android
+          npm run apk:debug
+          mkdir -p ../website/public/downloads
+          cp android/app/build/outputs/apk/debug/app-debug.apk ../website/public/downloads/ArenaLeague.apk
       - name: Build website
         working-directory: website
         env:
@@ -28,6 +50,12 @@ jobs:
         run: |
           npm install
           npm run build
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-league-android-debug-apk
+          path: website/public/downloads/ArenaLeague.apk
+          if-no-files-found: error
       - name: Deploy website to Firebase Hosting
         working-directory: arena-firebase
         env:

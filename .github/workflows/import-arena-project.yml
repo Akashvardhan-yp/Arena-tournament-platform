@@ -7,7 +7,7 @@ on:
       - 'arena-firebase/**'
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
@@ -40,8 +40,6 @@ jobs:
           npm install
           npx cap add android
           npm run apk:debug
-          mkdir -p ../website/public/downloads
-          cp android/app/build/outputs/apk/debug/app-debug.apk ../website/public/downloads/ArenaLeague.apk
       - name: Build website
         working-directory: website
         env:
@@ -58,8 +56,15 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: arena-league-android-debug-apk
-          path: website/public/downloads/ArenaLeague.apk
+          path: arena-firebase/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+      - name: Publish Android APK on GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: Arena League Android build ${{ github.run_number }}
+          files: arena-firebase/android/app/build/outputs/apk/debug/app-debug.apk
+          fail_on_unmatched_files: true
       - name: Deploy website to Firebase Hosting
         working-directory: arena-firebase
         env:

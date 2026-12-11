@@ -1,41 +1,20 @@
 # Arena League – Firebase + Android (Capacitor)
 
-The original UI (all pages, components, theme, Tailwind config) is copied **unchanged**. Only the data layer was replaced:
-`@arena/firebase-data` is aliased (vite.config.ts) to `src/firebase/shim.ts`, which runs each of the 291 original actions
-against Firebase. Original SQL lives on in `src/actions/*` (as the spec for porting) and `legacy/*.sql`.
+The supplied UI, pages, components, theme and Tailwind styling are retained. The original action imports use the local `@arena/firebase-data` adapter, which dispatches implemented actions to Firebase. It does not connect to the UI Bakery service.
 
-## Status (be aware: this is a foundation, not a finished app)
-| Area | State |
-|---|---|
-| UI / theme / UX | Original files, byte-for-byte, except the small edits listed below |
-| Auth (Google + email) | Written, untested |
-| 3-bucket wallet (deposit / winnings / bonus), winnings-only withdrawal | Written (Cloud Functions), untested |
-| Manual UPI deposit + gateway deposit (admin adds any gateway) | Written, untested |
-| Admin-managed fees/limits/bonus/referral/affiliate | Written (Admin → Economy & Rewards) |
-| Monthly referral leaderboard + auto payout | Written |
-| YouTube affiliate (views inside a window) | Written |
-| Remaining original actions | **267 not ported** — see `PORTING_TODO.txt` (`npm run coverage`) |
-
-Biggest unported pieces: tournament join / slot booking (`confirmPaidSlotBooking`, `confirmFreeSlotBooking`), prize payout
-(`uploadMatchResults`, `updateMatchResult`), Arena Pass, shop/coupons, support chat, community, giveaways, transfers.
-Tournament entry must call `debitForEntryInTx` and prizes must call `creditPrize` (both in `functions/src`) so the
-new bucket rules apply.
-
-Edits to original UI files: `Wallet.tsx` (bucket chips, withdraw limit = winnings), `AppLayout.tsx` (3+1 nav links),
-`app.tsx` (4 routes), `AdminPaymentGateways.tsx` (custom-gateway fields), tailwind config renamed `.cjs` + `content`.
-New screens: login (`firebase/AuthGate.tsx`), Referral Leaderboard, Affiliate, Admin Economy, Admin Affiliate.
+## Implementation status
+- Original UI/theme: retained.
+- Firebase Authentication and Firestore client setup: present; needs end-to-end testing.
+- Firebase action files: 304 total; **37 currently have Firebase handlers and 267 are still unported**. Run `npm run coverage` to regenerate `PORTING_TODO.txt`.
+- Wallet, payment, referral and other privileged operations call Cloud Functions. Cloud Functions deployment requires Firebase Blaze; they are not deployed by the Spark-compatible Hosting/rules workflow.
+- Do not accept real deposits, withdrawals, paid entries or prize payouts until the missing actions and server-side security checks are implemented and tested.
 
 ## Setup
-1. Create a Firebase project; enable Auth (Google + Email), Firestore, Functions (Blaze plan needed for outbound calls).
-2. `cp .env.example .env` and fill the web-app config.
-3. `npm i -g firebase-tools && firebase login && firebase use <project>`
-4. `cd functions && npm i && cd .. && firebase deploy --only firestore,functions`
-5. In Firestore create `settings_private/admins` = `{ emails: ["you@gmail.com"] }`, then sign in once (you become admin).
-6. Gateway webhook URL to give your gateway: `https://<region>-<project>.cloudfunctions.net/gatewayWebhook?gateway=<gateway id>`
-7. Data migration: export the Postgres tables to JSON and import with the numeric `id` as doc id (collection = table name).
+1. Use the existing Firebase project and the six `VITE_FB_*` values.
+2. Enable the required Authentication providers and add the website/Hosting domains to Authorized domains.
+3. Deploy Firestore rules and Hosting using the GitHub Actions workflow.
+4. Seed/migrate the website content into Firestore collections prefixed `web_`.
+5. For Cloud Functions-dependent features, Blaze billing approval is required before deploying `functions/`.
 
 ## APK
-- No Android Studio: push to GitHub, add the six `VITE_FB_*` secrets, run **Actions → Build Android APK**; download the APK artifact.
-- Local: `npm i && npx cap add android && npm run apk:debug` (needs JDK 17 + Android SDK).
-- Google sign-in on Android needs your SHA-1 added in Firebase and `GoogleAuth` config in `capacitor.config.ts`.
-- Release APK/Play Store needs a signing keystore.
+The workflow creates a debug APK for testing. Google sign-in on Android also needs the app SHA-1 registered in Firebase and the native Google Auth configuration. A public production release needs a protected signing keystore.

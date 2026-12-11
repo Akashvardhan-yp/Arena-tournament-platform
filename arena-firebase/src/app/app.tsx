@@ -4,6 +4,7 @@ import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { Toaster } from '@/components/ui/sonner';
 import AppLayout from '@/app/components/AppLayout';
+import AuthGate from '@/firebase/AuthGate';
 import RequireAdmin from '@/app/components/RequireAdmin';
 import { CartProvider } from '@/app/lib/CartContext';
 import RouteFallback from '@/app/components/RouteFallback';
@@ -80,9 +81,10 @@ function App() {
         <Toaster position="top-center" richColors />
         <Suspense fallback={<RouteFallback />}>
           <Routes>
+            <Route index element={<LandingPage />} />
             <Route path="welcome" element={<LandingPage />} />
-            <Route element={<AppLayout />}>
-              <Route index element={<Home />} />
+            <Route element={<AuthGate><AppLayout /></AuthGate>}>
+              <Route path="dashboard" element={<Home />} />
               <Route path="games" element={<Games />} />
               <Route path="games/:gameId/modes" element={<GameModes />} />
               <Route path="tournaments" element={<Tournaments />} />

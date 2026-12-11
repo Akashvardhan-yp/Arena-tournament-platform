@@ -210,6 +210,199 @@ export const core: Record<string, Handler> = {
         winner_name: names.get(String(m.winner_id)) ?? null,
       }));
   },
+  // ---------------- support FAQ and comparison-page content ----------------
+  loadAllFaqItems: async (p, c) => {
+    adminOnly(c);
+    return (await rows('support_faq_items')).sort((a, b) =>
+      Number(a.sort_order || 0) - Number(b.sort_order || 0) || Number(a.id || 0) - Number(b.id || 0));
+  },
+  createFaqItem: async (p, c) => {
+    adminOnly(c);
+    const question = String(p.question || '').trim().slice(0, 300);
+    const answer = String(p.answer || '').trim().slice(0, 3000);
+    if (!question || !answer) throw new Error('FAQ question and answer are required');
+    const all = await rows('support_faq_items');
+    const sortOrder = p.sortOrder == null || p.sortOrder === ''
+      ? Math.max(0, ...all.map(x => Number(x.sort_order || 0))) + 1 : Number(p.sortOrder);
+    if (!Number.isFinite(sortOrder)) throw new Error('Invalid FAQ sort order');
+    return { id: await put('support_faq_items', { id: newId(), question, answer, sort_order: sortOrder, is_active: true }) };
+  },
+  updateFaqItem: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), question = String(p.question || '').trim().slice(0, 300);
+    const answer = String(p.answer || '').trim().slice(0, 3000), sortOrder = Number(p.sortOrder || 0);
+    if (!Number.isFinite(id) || id <= 0 || !question || !answer || !Number.isFinite(sortOrder)) throw new Error('Invalid FAQ details');
+    await patch('support_faq_items', id, { question, answer, sort_order: sortOrder, is_active: !!p.isActive });
+    return { ok: true };
+  },
+  deleteFaqItem: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid FAQ id');
+    await patch('support_faq_items', id, { is_active: false });
+    return { archived: true };
+  },
+  loadOtherPlatformsDrawbacks: async p => {
+    const records = await rows('other_platforms_drawbacks');
+    return records.filter(item => p.onlyActive !== true || item.is_active === true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  insertOtherPlatformsDrawback: async (p, c) => {
+    adminOnly(c);
+    const label = String(p.label || '').trim().slice(0, 180), sortOrder = Number(p.sortOrder || 0);
+    if (!label || !Number.isFinite(sortOrder)) throw new Error('Enter a valid comparison item');
+    return { id: await put('other_platforms_drawbacks', { id: newId(), label, sort_order: sortOrder, is_active: p.isActive !== false }) };
+  },
+  updateOtherPlatformsDrawback: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), label = String(p.label || '').trim().slice(0, 180), sortOrder = Number(p.sortOrder || 0);
+    if (!Number.isFinite(id) || id <= 0 || !label || !Number.isFinite(sortOrder)) throw new Error('Invalid comparison item');
+    await patch('other_platforms_drawbacks', id, { label, sort_order: sortOrder, is_active: !!p.isActive });
+    return { ok: true };
+  },
+  deleteOtherPlatformsDrawback: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid comparison item id');
+    await patch('other_platforms_drawbacks', id, { is_active: false });
+    return { archived: true };
+  },
+  loadRecommendedFeatures: async p => {
+    const records = await rows('recommended_features');
+    return records.filter(item => p.onlyActive !== true || item.is_active === true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  insertRecommendedFeature: async (p, c) => {
+    adminOnly(c);
+    const label = String(p.label || '').trim().slice(0, 180), sortOrder = Number(p.sortOrder || 0);
+    if (!label || !Number.isFinite(sortOrder)) throw new Error('Enter a valid feature label');
+    return { id: await put('recommended_features', { id: newId(), label, sort_order: sortOrder, is_active: p.isActive !== false }) };
+  },
+  updateRecommendedFeature: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), label = String(p.label || '').trim().slice(0, 180), sortOrder = Number(p.sortOrder || 0);
+    if (!Number.isFinite(id) || id <= 0 || !label || !Number.isFinite(sortOrder)) throw new Error('Invalid feature details');
+    await patch('recommended_features', id, { label, sort_order: sortOrder, is_active: !!p.isActive });
+    return { ok: true };
+  },
+  deleteRecommendedFeature: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid feature id');
+    await patch('recommended_features', id, { is_active: false });
+    return { archived: true };
+  },
+  // ---------------- notifications, referrals and Arena Pass reads ----------------
+  loadNotificationsByPlayer: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    return (await rows('notifications', where('player_id', '==', profile.id)))
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .slice(0, 50);
+  },
+  markNotificationRead: async (p, c) => {
+    const profile = await me(c), id = Number(p.id);
+    if (!profile || !Number.isFinite(id) || id <= 0) throw new Error('Invalid notification');
+    const notification = await one('notifications', id);
+    if (!notification || String(notification.player_id) !== String(profile.id)) throw new Error('Notification not found');
+    await patch('notifications', id, { is_read: true, read_at: new Date().toISOString() });
+    return { ok: true };
+  },
+  markAllNotificationsRead: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return { updated: 0 };
+    const notifications = await rows('notifications', where('player_id', '==', profile.id));
+    const unread = notifications.filter(n => n.is_read !== true);
+    await Promise.all(unread.map(n => patch('notifications', n.id, {
+      is_read: true, read_at: new Date().toISOString(),
+    })));
+    return { updated: unread.length };
+  },
+  loadMyReferralInfo: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const rewards = await rows('arena_pass_referral_rewards', where('referrer_player_id', '==', profile.id));
+    return [{ referral_code: profile.referral_code ?? null, successful_referrals: rewards.length }];
+  },
+  loadArenaPassPlan: async () => {
+    const [plans, durations] = await Promise.all([
+      rows('arena_pass_plans', where('is_active', '==', true)),
+      rows('arena_pass_plan_durations', where('is_active', '==', true)),
+    ]);
+    return plans.filter(plan => plan.is_free_tier !== true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0))
+      .map(plan => ({
+        ...plan,
+        durations: durations.filter(duration => String(duration.plan_id) === String(plan.id))
+          .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0)),
+      }));
+  },
+  loadMembershipTierPerks: async () => {
+    const plans = await rows('arena_pass_plans', where('is_active', '==', true));
+    const fields = [
+      'id', 'name', 'tier_key', 'badge_label', 'badge_style', 'is_free_tier',
+      'daily_withdrawal_cap', 'daily_withdrawal_request_cap', 'sunday_special_join_cap',
+      'discount_percent', 'discount_cap', 'monthly_coupon_count', 'monthly_coupon_value',
+      'early_access_minutes', 'has_exclusive_tournaments', 'has_leaderboard', 'has_partner_deals',
+      'has_priority_notifications', 'has_profile_customization', 'sort_order',
+    ];
+    return plans.sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0))
+      .map(plan => Object.fromEntries(fields.map(field => [field, plan[field] ?? null])));
+  },
+  loadArenaPassPerks: async p => {
+    const perks = await rows('arena_pass_perks', where('is_active', '==', true));
+    return perks.filter(perk => !p.planId || String(perk.plan_id) === String(p.planId))
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || Number(a.id || 0) - Number(b.id || 0));
+  },
+  loadArenaPassPartnerDeals: async (p, c) => {
+    if (!c.uid) return [];
+    const planId = Number(p.planId);
+    if (!Number.isFinite(planId) || planId <= 0) return [];
+    const [deals, tiers] = await Promise.all([
+      rows('arena_pass_partner_deals', where('is_active', '==', true)),
+      rows('arena_pass_partner_deal_tiers', where('plan_id', '==', planId)),
+    ]);
+    const dealIds = new Set(tiers.map(tier => String(tier.deal_id)));
+    return deals.filter(deal => dealIds.has(String(deal.id)))
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  loadMyArenaPassSubscription: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const subscriptions = await rows('arena_pass_subscriptions', where('player_id', '==', profile.id));
+    const subscription = subscriptions.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))[0];
+    if (!subscription) return [];
+    const [plan, entries] = await Promise.all([
+      one('arena_pass_plans', subscription.plan_id),
+      rows('arena_pass_discounted_entries', where('subscription_id', '==', subscription.id)),
+    ]);
+    const now = new Date(), monthStart = new Date(now.getFullYear(), now.getMonth(), 1);
+    const usedThisMonth = entries.filter(entry => {
+      const value = entry.used_at?.toDate ? entry.used_at.toDate() : new Date(entry.used_at);
+      return !Number.isNaN(value.getTime()) && value >= monthStart;
+    }).length;
+    return [{
+      ...subscription,
+      plan_name: plan?.name ?? null, tier_key: plan?.tier_key ?? null, plan_price: plan?.price ?? null,
+      discount_percent: plan?.discount_percent ?? null, discount_cap: plan?.discount_cap ?? null,
+      monthly_coupon_count: plan?.monthly_coupon_count ?? null, monthly_coupon_value: plan?.monthly_coupon_value ?? null,
+      early_access_minutes: plan?.early_access_minutes ?? null, badge_label: plan?.badge_label ?? null,
+      badge_style: plan?.badge_style ?? null, discounted_entries_per_month: plan?.discounted_entries_per_month ?? null,
+      has_exclusive_tournaments: plan?.has_exclusive_tournaments ?? false,
+      has_leaderboard: plan?.has_leaderboard ?? false, has_partner_deals: plan?.has_partner_deals ?? false,
+      has_priority_notifications: plan?.has_priority_notifications ?? false,
+      has_profile_customization: plan?.has_profile_customization ?? false,
+      discounted_entries_used_this_month: usedThisMonth,
+    }];
+  },
+  loadMyPassCoupons: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const coupons = await rows('pass_coupons', where('player_id', '==', profile.id));
+    const order = (status: string) => status === 'available' ? 0 : status === 'used' ? 1 : 2;
+    return coupons.sort((a, b) => order(String(a.status)) - order(String(b.status))
+      || String(b.issued_at || '').localeCompare(String(a.issued_at || '')));
+  },
   // ---------------- safe store catalog, wishlist and addresses ----------------
   loadStoreCategories: async () => (await rows('store_categories'))
     .filter(category => category.is_active !== false)

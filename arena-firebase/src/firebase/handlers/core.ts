@@ -1,6 +1,6 @@
-import { orderBy, where, limit } from 'firebase/firestore';
+import { orderBy, where, limit, runTransaction } from 'firebase/firestore';
 import { call } from '../config';
-import { rows, one, put, patch, newId } from '../db';
+import { rows, one, put, patch, newId, db, doc } from '../db';
 import type { Ctx, Handler } from './index';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Admins only'); };
@@ -210,8 +210,290 @@ export const core: Record<string, Handler> = {
         winner_name: names.get(String(m.winner_id)) ?? null,
       }));
   },
-  loadContentBlocks: async () => (await rows('content_blocks'))
-    .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0)),
+  // ---------------- admin catalog management ----------------
+  loadAllGames: async (p, c) => {
+    adminOnly(c);
+    return (await rows('games')).sort((a, b) =>
+      Number(a.sort_order || 0) - Number(b.sort_order || 0) || String(a.name).localeCompare(String(b.name)));
+  },
+  createGame: async (p, c) => {
+    adminOnly(c);
+    const name = String(p.name || '').trim().slice(0, 80);
+    const slug = String(p.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+    if (name.length < 2 || slug.length < 2) throw new Error('Enter a valid game name and URL slug');
+    const duplicate = await rows('games', where('slug', '==', slug), limit(1));
+    if (duplicate.length) throw new Error('A game with this slug already exists');
+    return { id: await put('games', {
+      id: newId(), name, slug, icon_url: p.iconUrl || null, banner_url: p.bannerUrl || null,
+      description: p.description || null, is_active: true, sort_order: Number(p.sortOrder || 0),
+    }) };
+  },
+  updateGame: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), name = String(p.name || '').trim().slice(0, 80);
+    const slug = String(p.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
+    if (!Number.isFinite(id) || id <= 0 || name.length < 2 || slug.length < 2) throw new Error('Invalid game details');
+    const duplicate = await rows('games', where('slug', '==', slug), limit(2));
+    if (duplicate.some(g => String(g.id) !== String(id))) throw new Error('A game with this slug already exists');
+    await patch('games', id, {
+      name, slug, icon_url: p.iconUrl || null, banner_url: p.bannerUrl || null,
+      description: p.description || null, is_active: !!p.isActive, sort_order: Number(p.sortOrder || 0),
+    });
+    return { ok: true };
+  },
+  deleteGame: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid game id');
+    await patch('games', id, { is_active: false });
+    return { archived: true };
+  },
+  loadAllGameModes: async (p, c) => {
+    adminOnly(c);
+    const [modes, games] = await Promise.all([rows('game_modes'), rows('games')]);
+    const names = new Map(games.map(g => [String(g.id), g.name]));
+    return modes.sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || String(a.name).localeCompare(String(b.name)))
+      .filter(m => !p.gameId || String(m.game_id) === String(p.gameId))
+      .map(m => ({ ...m, game_name: names.get(String(m.game_id)) ?? null }));
+  },
+  createGameMode: async (p, c) => {
+    adminOnly(c);
+    const gameId = Number(p.gameId), teamSize = Number(p.teamSize), name = String(p.name || '').trim().slice(0, 80);
+    if (!Number.isFinite(gameId) || gameId <= 0 || !Number.isInteger(teamSize) || teamSize < 1 || teamSize > 100 || name.length < 2) {
+      throw new Error('Enter a valid game, mode name, and team size');
+    }
+    if (!(await one('games', gameId))) throw new Error('Selected game does not exist');
+    return { id: await put('game_modes', {
+      id: newId(), game_id: gameId, name, icon_url: p.iconUrl || null, team_size: teamSize,
+      sort_order: Number(p.sortOrder || 0), is_active: true,
+    }) };
+  },
+  updateGameMode: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), gameId = Number(p.gameId), teamSize = Number(p.teamSize);
+    const name = String(p.name || '').trim().slice(0, 80);
+    if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(gameId) || gameId <= 0
+      || !Number.isInteger(teamSize) || teamSize < 1 || teamSize > 100 || name.length < 2) {
+      throw new Error('Invalid game mode details');
+    }
+    if (!(await one('games', gameId))) throw new Error('Selected game does not exist');
+    await patch('game_modes', id, {
+      game_id: gameId, name, icon_url: p.iconUrl || null, team_size: teamSize,
+      sort_order: Number(p.sortOrder || 0), is_active: !!p.isActive,
+    });
+    return { ok: true };
+  },
+  deleteGameMode: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid game mode id');
+    await patch('game_modes', id, { is_active: false });
+    return { archived: true };
+  },
+  loadTournamentCategories: async p => {
+    const categories = await rows('tournament_categories');
+    return categories.filter(x => p.onlyActive !== true || x.is_active === true)
+      .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0));
+  },
+  insertTournamentCategory: async (p, c) => {
+    adminOnly(c);
+    const name = String(p.name || '').trim().slice(0, 80);
+    if (name.length < 2) throw new Error('Category name is required');
+    return { id: await put('tournament_categories', {
+      id: newId(), name, description: p.description || null, schedule_text: p.scheduleText || null,
+      prize_pool: Number(p.prizePool || 0), entry_fee: Number(p.entryFee || 0),
+      fair_play_badge: p.fairPlayBadge || null, icon: p.icon || null,
+      sort_order: Number(p.sortOrder || 0), is_active: p.isActive !== false,
+    }) };
+  },
+  updateTournamentCategory: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), name = String(p.name || '').trim().slice(0, 80);
+    if (!Number.isFinite(id) || id <= 0 || name.length < 2) throw new Error('Invalid category details');
+    await patch('tournament_categories', id, {
+      name, description: p.description || null, schedule_text: p.scheduleText || null,
+      prize_pool: Number(p.prizePool || 0), entry_fee: Number(p.entryFee || 0),
+      fair_play_badge: p.fairPlayBadge || null, icon: p.icon || null,
+      sort_order: Number(p.sortOrder || 0), is_active: !!p.isActive,
+    });
+    return { ok: true };
+  },
+  deleteTournamentCategory: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid category id');
+    await patch('tournament_categories', id, { is_active: false });
+    return { archived: true };
+  },
+  loadTournamentSchedules: async (p, c) => {
+    adminOnly(c);
+    const [schedules, games, modes] = await Promise.all([rows('tournament_schedules'), rows('games'), rows('game_modes')]);
+    const gameById = new Map(games.map(g => [String(g.id), g]));
+    const modeById = new Map(modes.map(m => [String(m.id), m]));
+    return schedules.sort((a, b) => Number(!!b.is_active) - Number(!!a.is_active)
+      || String(a.daily_time || '').localeCompare(String(b.daily_time || '')))
+      .map(s => ({
+        ...s,
+        game_name: gameById.get(String(s.game_id))?.name ?? null,
+        mode_name: modeById.get(String(s.mode_id))?.name ?? null,
+        team_size: modeById.get(String(s.mode_id))?.team_size ?? 1,
+      }));
+  },
+  createTournamentSchedule: async (p, c) => {
+    adminOnly(c);
+    const gameId = Number(p.gameId), modeId = p.modeId == null || p.modeId === '' ? null : Number(p.modeId);
+    const maxParticipants = Number(p.maxParticipants);
+    const time = String(p.dailyTime || '');
+    if (!Number.isFinite(gameId) || gameId <= 0 || !Number.isInteger(maxParticipants) || maxParticipants < 1
+      || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)) throw new Error('Invalid tournament schedule details');
+    if (!(await one('games', gameId))) throw new Error('Selected game does not exist');
+    if (modeId !== null && !(await one('game_modes', modeId))) throw new Error('Selected game mode does not exist');
+    return { id: await put('tournament_schedules', {
+      id: newId(), game_id: gameId, mode_id: modeId, title_template: String(p.titleTemplate || '').trim().slice(0, 100),
+      daily_time: time, max_participants: maxParticipants, prize_pool: Number(p.prizePool || 0),
+      rules: p.rules || null, banner_url: p.bannerUrl || null, is_featured: !!p.isFeatured,
+      sunday_special_on_sunday: !!p.sundaySpecialOnSunday, entry_coins: Number(p.entryCoins || 0),
+      sunday_entry_coins: Number(p.sundayEntryCoins || 0), reserve_all_slots: !!p.reserveAllSlots, is_active: p.isActive !== false,
+    }) };
+  },
+  updateTournamentSchedule: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), gameId = Number(p.gameId), modeId = p.modeId == null || p.modeId === '' ? null : Number(p.modeId);
+    const maxParticipants = Number(p.maxParticipants), time = String(p.dailyTime || '');
+    if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(gameId) || gameId <= 0
+      || !Number.isInteger(maxParticipants) || maxParticipants < 1
+      || !/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)) throw new Error('Invalid schedule details');
+    if (!(await one('games', gameId))) throw new Error('Selected game does not exist');
+    if (modeId !== null && !(await one('game_modes', modeId))) throw new Error('Selected game mode does not exist');
+    await patch('tournament_schedules', id, {
+      game_id: gameId, mode_id: modeId, title_template: String(p.titleTemplate || '').trim().slice(0, 100),
+      daily_time: time, max_participants: maxParticipants, prize_pool: Number(p.prizePool || 0),
+      rules: p.rules || null, banner_url: p.bannerUrl || null, is_featured: !!p.isFeatured,
+      sunday_special_on_sunday: !!p.sundaySpecialOnSunday, entry_coins: Number(p.entryCoins || 0),
+      sunday_entry_coins: Number(p.sundayEntryCoins || 0), reserve_all_slots: !!p.reserveAllSlots, is_active: !!p.isActive,
+    });
+    return { ok: true };
+  },
+  deleteTournamentSchedule: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid schedule id');
+    await patch('tournament_schedules', id, { is_active: false });
+    return { archived: true };
+  },
+  loadLatestAppVersion: async () => (await rows('app_versions'))
+    .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 1),
+  loadAppVersions: async (p, c) => {
+    adminOnly(c);
+    const [versions, confirmations, players] = await Promise.all([
+      rows('app_versions'), rows('app_version_confirmations'), rows('player_profiles'),
+    ]);
+    const counts = new Map<string, number>();
+    for (const confirmation of confirmations) {
+      const key = String(confirmation.version_id);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    return versions.sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .map(v => ({ ...v, confirmed_count: counts.get(String(v.id)) || 0, total_players: players.length }));
+  },
+  createAppVersion: async (p, c) => {
+    adminOnly(c);
+    const versionLabel = String(p.versionLabel || '').trim().slice(0, 40);
+    const downloadUrl = String(p.downloadUrl || '').trim();
+    if (!versionLabel) throw new Error('Version label is required');
+    let url: URL;
+    try { url = new URL(downloadUrl); } catch { throw new Error('Enter a valid HTTPS download link'); }
+    if (url.protocol !== 'https:') throw new Error('App download links must use HTTPS');
+    const id = await put('app_versions', {
+      id: newId(), version_label: versionLabel,
+      release_notes: String(p.releaseNotes || '').slice(0, 2000),
+      download_url: downloadUrl, created_by: c.email,
+    });
+    return { id };
+  },
+  confirmAppVersion: async (p, c) => {
+    const profile = await me(c);
+    const versionId = Number(p.versionId);
+    if (!profile || !Number.isFinite(versionId) || versionId <= 0) throw new Error('Invalid app version');
+    if (!(await one('app_versions', versionId))) throw new Error('App version not found');
+    const confirmationId = `${versionId}_${profile.id}`;
+    if (!(await one('app_version_confirmations', confirmationId))) {
+      await put('app_version_confirmations', {
+        id: confirmationId, version_id: versionId, player_id: profile.id,
+      });
+    }
+    return { ok: true };
+  },
+  loadFeaturedTournament: async () => (await rows('featured_tournament'))
+    .sort((a, b) => Number(a.id || 0) - Number(b.id || 0)).slice(0, 1),
+  saveFeaturedTournament: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), capacity = Number(p.playersCapacity), joined = Number(p.playersJoined);
+    if (!Number.isFinite(id) || id <= 0 || !Number.isInteger(capacity) || capacity < 0
+      || !Number.isInteger(joined) || joined < 0) throw new Error('Invalid featured tournament details');
+    await patch('featured_tournament', id, {
+      title: String(p.title || '').slice(0, 100), game_name: String(p.gameName || '').slice(0, 80),
+      prize_pool: Number(p.prizePool || 0), entry_fee: Number(p.entryFee || 0),
+      players_joined: joined, players_capacity: capacity, starts_at: p.startsAt || null, is_live: !!p.isLive,
+    });
+    return { ok: true };
+  },
+  loadDueTournamentSchedules: async (p, c) => {
+    adminOnly(c);
+    const todayDate = String(p.todayDate || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(todayDate)) throw new Error('Invalid date');
+    const [schedules, modes, runs] = await Promise.all([
+      rows('tournament_schedules', where('is_active', '==', true)), rows('game_modes'), rows('tournament_schedule_runs'),
+    ]);
+    const modeById = new Map(modes.map(m => [String(m.id), m]));
+    const completed = new Set(runs.filter(r => String(r.run_date).slice(0, 10) === todayDate).map(r => String(r.schedule_id)));
+    return schedules.filter(s => !completed.has(String(s.id))).map(s => ({
+      id: s.id, reserve_all_slots: !!s.reserve_all_slots, max_participants: s.max_participants,
+      team_size: modeById.get(String(s.mode_id))?.team_size ?? 1,
+    }));
+  },
+  generateScheduledTournaments: async (p, c) => {
+    adminOnly(c);
+    const scheduleId = Number(p.scheduleId);
+    const todayDate = String(p.todayDate || '');
+    if (!Number.isFinite(scheduleId) || scheduleId <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(todayDate)) {
+      throw new Error('Invalid schedule or date');
+    }
+    const runKey = `${scheduleId}_${todayDate}`;
+    return runTransaction(db, async tx => {
+      const runRef = doc(db, 'tournament_schedule_runs', runKey);
+      const scheduleRef = doc(db, 'tournament_schedules', String(scheduleId));
+      const existingRun = await tx.get(runRef);
+      if (existingRun.exists()) return [];
+      const scheduleSnapshot = await tx.get(scheduleRef);
+      if (!scheduleSnapshot.exists() || scheduleSnapshot.data().is_active !== true) return [];
+      const schedule = scheduleSnapshot.data();
+      const time = String(schedule.daily_time || '00:00');
+      if (!/^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(time)) throw new Error('Schedule has an invalid daily time');
+      const sunday = typeof p.isSunday === 'boolean'
+        ? p.isSunday
+        : new Date(`${todayDate}T12:00:00+05:30`).getUTCDay() === 0;
+      const isSundaySpecial = sunday && !!schedule.sunday_special_on_sunday;
+      const normalizedTime = time.length === 5 ? `${time}:00` : time;
+      const id = newId();
+      const tournamentRef = doc(db, 'tournaments', String(id));
+      const startTime = new Date(`${todayDate}T${normalizedTime}+05:30`);
+      if (Number.isNaN(startTime.getTime())) throw new Error('Invalid tournament start time');
+      const now = new Date().toISOString();
+      tx.set(tournamentRef, {
+        id, game_id: schedule.game_id, mode_id: schedule.mode_id ?? null,
+        title: String(schedule.title_template || 'Arena Tournament') + (isSundaySpecial ? ' (Sunday Special)' : ''),
+        status: 'upcoming', entry_fee: 0, prize_pool: Number(schedule.prize_pool || 0),
+        max_participants: Number(schedule.max_participants || 0), rules: schedule.rules || null,
+        banner_url: schedule.banner_url || null, start_time: startTime.toISOString(), end_time: null,
+        is_featured: !!schedule.is_featured, is_sunday_special: isSundaySpecial,
+        entry_coins: isSundaySpecial ? Number(schedule.sunday_entry_coins || 0) : Number(schedule.entry_coins || 0),
+        created_at: now, updated_at: now,
+      });
+      tx.set(runRef, { id: runKey, schedule_id: scheduleId, run_date: todayDate, tournament_id: id, created_at: now });
+      return [{ tournament_id: id }];
+    });
+  },
   loadDailyQuest: async (p, c) => {
     const profile = await me(c);
     if (!profile) return [];

@@ -14,7 +14,7 @@ service cloud.firestore {
     function isPrivateCollection(col) {
       return [
         'wallets', 'wallet_transactions', 'referrals', 'referral_payouts', 'affiliate_videos',
-        'notifications', 'daily_quests', 'coin_transactions', 'payment_gateway_settings', 'settings_private',
+        'notifications', 'daily_quests', 'coin_transactions', 'app_version_confirmations', 'payment_gateway_settings', 'settings_private',
         'support_conversations', 'support_messages', 'store_addresses', 'player_wishlists',
         'store_orders', 'coupon_orders', 'store_order_items', 'coupon_order_items'
       ].hasAny([col]);
@@ -95,6 +95,15 @@ service cloud.firestore {
       allow delete: if isAdmin();
     }
 
+    match /app_version_confirmations/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && exists(/databases/$(database)/documents/app_versions/$(string(request.resource.data.version_id)))
+        && id == string(request.resource.data.version_id) + '_' + string(request.resource.data.player_id);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
     match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
     match /{col}/{id} {
       allow read: if col.matches('web_.*') || col == 'app_versions'

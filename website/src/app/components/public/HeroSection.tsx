@@ -33,7 +33,7 @@ function HeroSection({ settings }: HeroSectionProps) {
 
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
           <Button asChild size="lg" className="gap-2 bg-brand-gradient px-6 text-white shadow-brand hover:opacity-90">
-            <a href={primaryUrl} target="_blank" rel="noopener noreferrer">
+            <a href={primaryUrl}>
               <Download className="h-4 w-4" />
               {primaryLabel}
             </a>

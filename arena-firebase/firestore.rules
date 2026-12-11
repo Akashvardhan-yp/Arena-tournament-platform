@@ -15,7 +15,7 @@ service cloud.firestore {
       return [
         'wallets', 'wallet_transactions', 'referrals', 'referral_payouts', 'affiliate_videos',
         'notifications', 'daily_quests', 'coin_transactions', 'app_version_confirmations', 'slot_locks', 'payment_gateway_settings', 'settings_private',
-        'support_conversations', 'support_messages', 'store_addresses', 'player_wishlists',
+        'support_conversations', 'support_messages', 'poll_votes', 'giveaway_entries', 'store_addresses', 'player_wishlists',
         'store_orders', 'coupon_orders', 'store_order_items', 'coupon_order_items'
       ].hasAny([col]);
     }
@@ -37,13 +37,98 @@ service cloud.firestore {
     match /upi_payment_settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
     match /settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
 
+    match /poll_options/{id} {
+      allow read: if signedIn();
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vote_count'])
+        && request.resource.data.vote_count == (('vote_count' in resource.data) ? resource.data.vote_count : 0) + 1
+        && existsAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid))
+        && getAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid)).data.option_id == resource.data.id
+        && getAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid)).data.player_uid == request.auth.uid;
+      allow create, delete: if isAdmin();
+    }
+    match /poll_votes/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && id == string(request.resource.data.poll_id) + '_' + request.auth.uid
+        && exists(/databases/$(database)/documents/polls/$(string(request.resource.data.poll_id)))
+        && (!('status' in get(/databases/$(database)/documents/polls/$(string(request.resource.data.poll_id))).data)
+          || get(/databases/$(database)/documents/polls/$(string(request.resource.data.poll_id))).data.status in ['open', 'active'])
+        && exists(/databases/$(database)/documents/poll_options/$(string(request.resource.data.option_id)))
+        && get(/databases/$(database)/documents/poll_options/$(string(request.resource.data.option_id))).data.poll_id == request.resource.data.poll_id
+        && request.resource.data.keys().hasOnly(['id', 'poll_id', 'option_id', 'player_id', 'player_uid', 'created_at']);
+      allow update, delete: if false;
+    }
+    match /giveaway_entries/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && id == string(request.resource.data.giveaway_id) + '_' + request.auth.uid
+        && exists(/databases/$(database)/documents/giveaways/$(string(request.resource.data.giveaway_id)))
+        && get(/databases/$(database)/documents/giveaways/$(string(request.resource.data.giveaway_id))).data.status == 'active'
+        && request.resource.data.keys().hasOnly(['id', 'giveaway_id', 'player_id', 'player_uid', 'created_at']);
+      allow update, delete: if isAdmin();
+    }
+    match /giveaways/{id} {
+      allow read: if signedIn();
+      allow update: if isAdmin() || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['entry_count', 'updated_at'])
+        && request.resource.data.entry_count == (('entry_count' in resource.data) ? resource.data.entry_count : 0) + 1
+        && existsAfter(/databases/$(database)/documents/giveaway_entries/$(string(resource.data.id) + '_' + request.auth.uid))
+        && getAfter(/databases/$(database)/documents/giveaway_entries/$(string(resource.data.id) + '_' + request.auth.uid)).data.giveaway_id == resource.data.id
+        && getAfter(/databases/$(database)/documents/giveaway_entries/$(string(resource.data.id) + '_' + request.auth.uid)).data.player_uid == request.auth.uid
+      );
+    }
     match /support_conversations/{id} {
       allow read: if isAdmin() || owns(resource.data.player_id);
-      allow write: if isAdmin();
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && id == string(request.resource.data.id)
+        && request.resource.data.status == 'bot'
+        && request.resource.data.admin_unread_count == 0
+        && request.resource.data.player_unread_count == 0
+        && request.resource.data.keys().hasOnly([
+          'id', 'player_id', 'status', 'last_message_preview', 'last_message_at',
+          'admin_unread_count', 'player_unread_count', 'created_at', 'updated_at'
+        ]);
+      allow update: if isAdmin() || (
+        owns(resource.data.player_id) && request.resource.data.player_id == resource.data.player_id
+        && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'last_message_preview', 'last_message_at', 'admin_unread_count', 'updated_at'
+          ]) && request.resource.data.admin_unread_count == resource.data.admin_unread_count + 1)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['player_unread_count', 'updated_at'])
+            && request.resource.data.player_unread_count == 0)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolved_at', 'updated_at'])
+            && request.resource.data.status == 'bot' && request.resource.data.resolved_at == null)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolved_at', 'updated_at'])
+            && request.resource.data.status == 'awaiting_agent' && request.resource.data.resolved_at == null)
+        )
+      );
+      allow delete: if isAdmin();
     }
     match /support_messages/{id} {
       allow read: if isAdmin() || owns(get(/databases/$(database)/documents/support_conversations/$(string(resource.data.conversation_id))).data.player_id);
-      allow write: if isAdmin();
+      allow create: if (
+        isAdmin() && request.resource.data.sender_type == 'admin'
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.body.size() <= 4000
+        && request.resource.data.keys().hasOnly(['id', 'conversation_id', 'sender_type', 'sender_label', 'body', 'created_at'])
+      ) || (
+        signedIn() && request.resource.data.sender_type == 'player'
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.body.size() <= 4000
+        && get(/databases/$(database)/documents/support_conversations/$(string(request.resource.data.conversation_id))).data.player_id != null
+        && owns(get(/databases/$(database)/documents/support_conversations/$(string(request.resource.data.conversation_id))).data.player_id)
+        && request.resource.data.keys().hasOnly(['id', 'conversation_id', 'sender_type', 'sender_label', 'body', 'created_at'])
+      );
+      allow update, delete: if isAdmin();
     }
     match /store_addresses/{id} {
       allow read: if isAdmin() || owns(resource.data.player_id);

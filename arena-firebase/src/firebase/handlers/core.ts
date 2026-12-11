@@ -210,6 +210,351 @@ export const core: Record<string, Handler> = {
         winner_name: names.get(String(m.winner_id)) ?? null,
       }));
   },
+  // ---------------- community polls and giveaways ----------------
+  castPollVote: async (p, c) => {
+    const profile = await me(c);
+    const pollId = Number(p.pollId), optionId = Number(p.optionId);
+    if (!profile || !Number.isFinite(pollId) || pollId <= 0 || !Number.isFinite(optionId) || optionId <= 0) {
+      throw new Error('Select a valid poll option');
+    }
+    const pollRef = doc(db, 'polls', String(pollId));
+    const optionRef = doc(db, 'poll_options', String(optionId));
+    const voteId = `${pollId}_${c.uid}`;
+    const voteRef = doc(db, 'poll_votes', voteId);
+    return runTransaction(db, async tx => {
+      const [pollSnap, optionSnap, voteSnap] = await Promise.all([
+        tx.get(pollRef), tx.get(optionRef), tx.get(voteRef),
+      ]);
+      if (!pollSnap.exists() || !optionSnap.exists() || Number(optionSnap.data().poll_id) !== pollId) {
+        throw new Error('Poll option not found');
+      }
+      const status = String(pollSnap.data().status || 'open').toLowerCase();
+      if (!['open', 'active'].includes(status)) throw new Error('This poll is closed');
+      if (voteSnap.exists()) return { alreadyVoted: true };
+      const id = newId();
+      tx.set(voteRef, {
+        id, poll_id: pollId, option_id: optionId, player_id: profile.id,
+        player_uid: c.uid, created_at: new Date().toISOString(),
+      });
+      tx.update(optionRef, { vote_count: Number(optionSnap.data().vote_count || 0) + 1 });
+      return { ok: true };
+    });
+  },
+  createCommunityPost: async (p, c) => {
+    adminOnly(c);
+    const title = String(p.title || '').trim().slice(0, 120);
+    const body = String(p.body || '').trim().slice(0, 5000);
+    if (!title || !body) throw new Error('Post title and message are required');
+    const question = String(p.question || '').trim().slice(0, 300);
+    const options = Array.isArray(p.optionTexts)
+      ? p.optionTexts.map((x: any) => String(x || '').trim().slice(0, 100)).filter(Boolean).slice(0, 10)
+      : [];
+    if (question && options.length < 2) throw new Error('A poll needs at least two answer options');
+    const postId = newId(), pollId = question ? newId() : null;
+    const now = new Date().toISOString();
+    await runTransaction(db, async tx => {
+      if (pollId !== null) {
+        tx.set(doc(db, 'polls', String(pollId)), { id: pollId, question, created_by: c.email, status: 'open', created_at: now });
+        options.forEach((option_text: string, index: number) => {
+          const optionId = newId();
+          tx.set(doc(db, 'poll_options', String(optionId)), {
+            id: optionId, poll_id: pollId, option_text, sort_order: index + 1, vote_count: 0, created_at: now,
+          });
+        });
+      }
+      tx.set(doc(db, 'community_posts', String(postId)), {
+        id: postId, author_email: c.email, author_name: String(p.authorName || c.email.split('@')[0]).slice(0, 80),
+        title, body, image_url: p.imageUrl || null, is_pinned: !!p.isPinned,
+        is_active: true, poll_id: pollId, created_at: now, updated_at: now,
+      });
+    });
+    return { id: postId, pollId };
+  },
+  updateCommunityPost: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), title = String(p.title || '').trim().slice(0, 120);
+    const body = String(p.body || '').trim().slice(0, 5000);
+    if (!Number.isFinite(id) || id <= 0 || !title || !body) throw new Error('Invalid post details');
+    await patch('community_posts', id, {
+      title, body, image_url: p.imageUrl || null, is_pinned: !!p.isPinned,
+    });
+    return { ok: true };
+  },
+  deleteCommunityPost: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid post id');
+    await patch('community_posts', id, { is_active: false });
+    return { archived: true };
+  },
+  loadGiveaways: async (p, c) => {
+    const profile = await me(c);
+    const [giveaways, entries, players] = await Promise.all([
+      rows('giveaways'),
+      profile ? rows('giveaway_entries', where('player_id', '==', profile.id)) : Promise.resolve([]),
+      rows('player_profiles'),
+    ]);
+    const myEntries = new Set(entries.map(e => String(e.giveaway_id)));
+    const playerById = new Map(players.map(player => [String(player.id), player]));
+    return giveaways.sort((a, b) => String(a.status || '').localeCompare(String(b.status || ''))
+      || String(b.ends_at || '').localeCompare(String(a.ends_at || '')))
+      .map(g => ({
+        ...g, entry_count: Number(g.entry_count || 0),
+        has_entered: myEntries.has(String(g.id)),
+        winner_username: playerById.get(String(g.winner_player_id))?.username ?? null,
+      }));
+  },
+  enterGiveaway: async (p, c) => {
+    const profile = await me(c);
+    const giveawayId = Number(p.giveawayId);
+    if (!profile || !Number.isFinite(giveawayId) || giveawayId <= 0) throw new Error('Invalid giveaway');
+    const giveawayRef = doc(db, 'giveaways', String(giveawayId));
+    const entryId = `${giveawayId}_${c.uid}`;
+    const entryRef = doc(db, 'giveaway_entries', entryId);
+    return runTransaction(db, async tx => {
+      const [giveawaySnap, entrySnap] = await Promise.all([tx.get(giveawayRef), tx.get(entryRef)]);
+      if (!giveawaySnap.exists() || String(giveawaySnap.data().status).toLowerCase() !== 'active') {
+        throw new Error('This giveaway is not open');
+      }
+      const rawEnd = giveawaySnap.data().ends_at;
+      const endMs = rawEnd?.toDate ? rawEnd.toDate().getTime() : new Date(rawEnd).getTime();
+      if (!Number.isFinite(endMs) || endMs <= Date.now()) throw new Error('This giveaway has ended');
+      if (entrySnap.exists()) return { alreadyEntered: true };
+      const id = newId();
+      tx.set(entryRef, {
+        id, giveaway_id: giveawayId, player_id: profile.id, player_uid: c.uid,
+        created_at: new Date().toISOString(),
+      });
+      tx.update(giveawayRef, { entry_count: Number(giveawaySnap.data().entry_count || 0) + 1 });
+      return { ok: true };
+    });
+  },
+  loadGiveawayEntries: async (p, c) => {
+    adminOnly(c);
+    const giveawayId = Number(p.giveawayId);
+    if (!Number.isFinite(giveawayId) || giveawayId <= 0) throw new Error('Invalid giveaway');
+    const [entries, players] = await Promise.all([
+      rows('giveaway_entries', where('giveaway_id', '==', giveawayId)), rows('player_profiles'),
+    ]);
+    const playerById = new Map(players.map(player => [String(player.id), player]));
+    return entries.sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')))
+      .map(entry => ({
+        ...entry, username: playerById.get(String(entry.player_id))?.username ?? null,
+        avatar_url: playerById.get(String(entry.player_id))?.avatar_url ?? null,
+      }));
+  },
+  createGiveaway: async (p, c) => {
+    adminOnly(c);
+    const title = String(p.title || '').trim().slice(0, 120);
+    const endsAt = new Date(p.endsAt);
+    if (!title || Number.isNaN(endsAt.getTime()) || endsAt.getTime() <= Date.now()) {
+      throw new Error('Enter a title and a future end date');
+    }
+    return { id: await put('giveaways', {
+      id: newId(), title, description: String(p.description || '').slice(0, 2000),
+      prize: String(p.prize || '').slice(0, 500), image_url: p.imageUrl || null,
+      ends_at: endsAt.toISOString(), status: 'active', entry_count: 0, created_by: c.email,
+    }) };
+  },
+  updateGiveaway: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), title = String(p.title || '').trim().slice(0, 120);
+    const endsAt = new Date(p.endsAt);
+    if (!Number.isFinite(id) || id <= 0 || !title || Number.isNaN(endsAt.getTime())) throw new Error('Invalid giveaway details');
+    await patch('giveaways', id, {
+      title, description: String(p.description || '').slice(0, 2000),
+      prize: String(p.prize || '').slice(0, 500), image_url: p.imageUrl || null,
+      ends_at: endsAt.toISOString(),
+    });
+    return { ok: true };
+  },
+  deleteGiveaway: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid giveaway id');
+    await patch('giveaways', id, { status: 'cancelled' });
+    return { cancelled: true };
+  },
+  selectGiveawayWinner: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), winnerId = Number(p.winnerPlayerId);
+    if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(winnerId) || winnerId <= 0) throw new Error('Invalid winner selection');
+    const [giveaway, entries] = await Promise.all([
+      one('giveaways', id), rows('giveaway_entries', where('giveaway_id', '==', id)),
+    ]);
+    if (!giveaway || giveaway.status === 'cancelled' || giveaway.status === 'ended') throw new Error('Giveaway cannot be closed');
+    if (!entries.some(e => String(e.player_id) === String(winnerId))) throw new Error('Selected player did not enter this giveaway');
+    const now = new Date().toISOString();
+    await patch('giveaways', id, { status: 'ended', winner_player_id: winnerId, announced_at: now });
+    await put('notifications', {
+      id: newId(), player_id: winnerId, title: 'You won a giveaway!',
+      message: `Congratulations! You have been selected as the winner of "${giveaway.title}".`, type: 'success',
+    });
+    for (const entry of entries.filter(e => String(e.player_id) !== String(winnerId))) {
+      await put('notifications', {
+        id: newId(), player_id: entry.player_id, title: 'Giveaway winner announced',
+        message: `The giveaway "${giveaway.title}" has ended. Check out the winner!`, type: 'info',
+      });
+    }
+    return { id, title: giveaway.title, winner_player_id: winnerId };
+  },
+  // ---------------- player support and public help ----------------
+  loadActiveFaqItems: async () => (await rows('support_faq_items', where('is_active', '==', true)))
+    .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || Number(a.id || 0) - Number(b.id || 0)),
+  loadContactInfo: async () => (await rows('contact_info'))
+    .sort((a, b) => Number(a.id || 0) - Number(b.id || 0)).slice(0, 1),
+  createMyConversation: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) throw new Error('Create your player profile before contacting support');
+    const existing = await rows('support_conversations', where('player_id', '==', profile.id), limit(1));
+    if (existing[0]) return [existing[0]];
+    const now = new Date().toISOString();
+    const conversation = {
+      id: profile.id, player_id: profile.id, status: 'bot',
+      last_message_preview: null, last_message_at: now,
+      admin_unread_count: 0, player_unread_count: 0,
+      created_at: now, updated_at: now,
+    };
+    await put('support_conversations', conversation);
+    return [conversation];
+  },
+  loadAllConversations: async (p, c) => {
+    adminOnly(c);
+    const [conversations, players] = await Promise.all([rows('support_conversations'), rows('player_profiles')]);
+    const playerById = new Map(players.map(player => [String(player.id), player]));
+    return conversations
+      .filter(conversation => !p.status || String(conversation.status) === String(p.status))
+      .sort((a, b) => String(b.last_message_at || '').localeCompare(String(a.last_message_at || '')))
+      .map(conversation => {
+        const player = playerById.get(String(conversation.player_id));
+        return {
+          ...conversation, username: player?.username ?? null,
+          user_email: player?.user_email ?? null, avatar_url: player?.avatar_url ?? null,
+        };
+      });
+  },
+  loadConversationById: async (p, c) => {
+    const id = Number(p.id);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid conversation');
+    const conversation = await one('support_conversations', id);
+    if (!conversation) return [];
+    const profile = await me(c);
+    if (!c.isAdmin && (!profile || String(conversation.player_id) !== String(profile.id))) {
+      throw new Error('You do not have access to this conversation');
+    }
+    const player = await one('player_profiles', conversation.player_id);
+    return [{
+      ...conversation, username: player?.username ?? null,
+      user_email: player?.user_email ?? null, avatar_url: player?.avatar_url ?? null,
+    }];
+  },
+  markConversationReadByAdmin: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.conversationId);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid conversation');
+    await patch('support_conversations', id, { admin_unread_count: 0 });
+    return { ok: true };
+  },
+  assignConversationAdmin: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.conversationId);
+    const adminEmail = String(p.adminEmail || c.email).trim().toLowerCase();
+    if (!Number.isFinite(id) || id <= 0 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(adminEmail)) {
+      throw new Error('Invalid conversation or administrator email');
+    }
+    const conversation = await one('support_conversations', id);
+    if (!conversation) throw new Error('Conversation not found');
+    if (conversation.assigned_admin_email) return { ok: true, alreadyAssigned: true };
+    await patch('support_conversations', id, { assigned_admin_email: adminEmail });
+    return { ok: true };
+  },
+  escalateConversation: async (p, c) => {
+    const profile = await me(c);
+    const id = Number(p.conversationId);
+    if (!profile || !Number.isFinite(id) || id <= 0) throw new Error('Invalid conversation');
+    const conversation = await one('support_conversations', id);
+    if (!conversation || String(conversation.player_id) !== String(profile.id)) throw new Error('Conversation not found');
+    await patch('support_conversations', id, { status: 'awaiting_agent', resolved_at: null });
+    return { ok: true };
+  },
+  loadMyConversation: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    return rows('support_conversations', where('player_id', '==', profile.id), limit(1));
+  },
+  loadMessagesByConversation: async (p, c) => {
+    const conversationId = Number(p.conversationId);
+    if (!Number.isFinite(conversationId) || conversationId <= 0) throw new Error('Invalid conversation');
+    const conversation = await one('support_conversations', conversationId);
+    if (!conversation) return [];
+    const profile = await me(c);
+    if (!c.isAdmin && (!profile || String(conversation.player_id) !== String(profile.id))) {
+      throw new Error('You do not have access to this conversation');
+    }
+    return rows('support_messages', where('conversation_id', '==', conversationId))
+      .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))
+        || Number(a.id || 0) - Number(b.id || 0));
+  },
+  sendPlayerMessage: async (p, c) => {
+    const profile = c.isAdmin ? null : await me(c);
+    if (!c.isAdmin && !profile) throw new Error('Player profile required');
+    const conversationId = Number(p.conversationId);
+    const body = String(p.body || '').trim().slice(0, 4000);
+    if (!Number.isFinite(conversationId) || conversationId <= 0 || !body) throw new Error('Enter a message');
+    const conversationRef = doc(db, 'support_conversations', String(conversationId));
+    const messageId = newId();
+    const messageRef = doc(db, 'support_messages', String(messageId));
+    return runTransaction(db, async tx => {
+      const conversationSnap = await tx.get(conversationRef);
+      if (!conversationSnap.exists()) throw new Error('Conversation not found');
+      const current = conversationSnap.data();
+      if (!c.isAdmin && String(current.player_id) !== String(profile!.id)) {
+        throw new Error('You do not have access to this conversation');
+      }
+      const senderType = c.isAdmin ? 'admin' : 'player';
+      const senderLabel = c.isAdmin
+        ? String(p.senderLabel || 'Arena Support').slice(0, 60)
+        : String(profile!.username || 'Player').slice(0, 60);
+      const now = new Date().toISOString();
+      tx.set(messageRef, {
+        id: messageId, conversation_id: conversationId, sender_type: senderType,
+        sender_label: senderLabel, body, created_at: now,
+      });
+      tx.update(conversationRef, senderType === 'player' ? {
+        last_message_preview: body.slice(0, 180), last_message_at: now,
+        admin_unread_count: Number(current.admin_unread_count || 0) + 1, updated_at: now,
+      } : {
+        last_message_preview: body.slice(0, 180), last_message_at: now,
+        player_unread_count: Number(current.player_unread_count || 0) + 1, updated_at: now,
+      });
+      return { id: messageId, ok: true };
+    });
+  },
+  markConversationReadByPlayer: async (p, c) => {
+    const profile = await me(c);
+    const id = Number(p.conversationId);
+    if (!profile || !Number.isFinite(id) || id <= 0) throw new Error('Invalid conversation');
+    const conversation = await one('support_conversations', id);
+    if (!conversation || String(conversation.player_id) !== String(profile.id)) throw new Error('Conversation not found');
+    await patch('support_conversations', id, { player_unread_count: 0 });
+    return { ok: true };
+  },
+  reopenConversationToBot: async (p, c) => {
+    const profile = await me(c);
+    const id = Number(p.conversationId);
+    if (!profile || !Number.isFinite(id) || id <= 0) throw new Error('Invalid conversation');
+    const conversation = await one('support_conversations', id);
+    if (!conversation || String(conversation.player_id) !== String(profile.id)) throw new Error('Conversation not found');
+    await patch('support_conversations', id, { status: 'bot', resolved_at: null });
+    return { ok: true };
+  },
+  resolveConversation: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.conversationId);
+    if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid conversation');
+    await patch('support_conversations', id, { status: 'resolved', resolved_at: new Date().toISOString() });
+    return { ok: true };
+  },
   // ---------------- no-payment tournament slot holds and booking ----------------
   lockSlots: async (p, c) => {
     const profile = await me(c);
@@ -703,23 +1048,24 @@ export const core: Record<string, Handler> = {
     });
   },
   loadCommunityPosts: async (p, c) => {
-    const [posts, polls, options, votes, profile] = await Promise.all([
-      rows('community_posts'), rows('polls'), rows('poll_options'), rows('poll_votes'), me(c),
+    const [posts, polls, options, profile] = await Promise.all([
+      rows('community_posts'), rows('polls'), rows('poll_options'), me(c),
     ]);
+    const votes = profile ? await rows('poll_votes', where('player_id', '==', profile.id)) : [];
     const pollById = new Map(polls.map(x => [String(x.id), x]));
     const optsByPoll = new Map<string, any[]>();
     for (const option of options) {
       const key = String(option.poll_id);
       optsByPoll.set(key, [...(optsByPoll.get(key) || []), option]);
     }
-    const countByOption = new Map<string, number>();
+    const countByOption = new Map<string, number>(
+      options.map(option => [String(option.id), Number(option.vote_count || 0)])
+    );
     const myVotes = new Map<string, any>();
-    for (const vote of votes) {
-      countByOption.set(String(vote.option_id), (countByOption.get(String(vote.option_id)) || 0) + 1);
-      if (profile && String(vote.player_id) === String(profile.id)) myVotes.set(String(vote.poll_id), vote);
-    }
+    for (const vote of votes) myVotes.set(String(vote.poll_id), vote);
     const result: any[] = [];
-    const orderedPosts = posts.sort((a, b) => Number(!!b.is_pinned) - Number(!!a.is_pinned)
+    const orderedPosts = posts.filter(post => post.is_active !== false)
+      .sort((a, b) => Number(!!b.is_pinned) - Number(!!a.is_pinned)
       || String(b.created_at || '').localeCompare(String(a.created_at || '')));
     for (const post of orderedPosts) {
       const poll = pollById.get(String(post.poll_id));

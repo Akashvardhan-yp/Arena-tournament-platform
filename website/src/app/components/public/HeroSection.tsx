@@ -14,7 +14,7 @@ function HeroSection({ settings }: HeroSectionProps) {
   const primaryLabel = settings?.hero_primary_cta_label ?? 'Download Now';
   const configuredPrimaryUrl = settings?.hero_primary_cta_url;
   const primaryUrl = !configuredPrimaryUrl || configuredPrimaryUrl === '/downloads/ArenaLeague.apk'
-    ? 'https://github.com/Akashvardhan-yp/Arena-tournament-platform/releases/latest/download/app-debug.apk'
+    ? 'https://github.com/Akashvardhan-yp/Arena-tournament-platform/releases/latest/download/ArenaLeague.apk'
     : configuredPrimaryUrl;
   const secondaryLabel = settings?.hero_secondary_cta_label ?? 'View Tournaments';
   const secondaryUrl = settings?.hero_secondary_cta_url ?? '#tournaments';

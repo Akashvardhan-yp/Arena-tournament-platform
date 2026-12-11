@@ -765,18 +765,17 @@ export const core: Record<string, Handler> = {
       throw new Error('Enter complete, valid delivery address details');
     }
     const id = newId(), addressRef = doc(db, 'store_addresses', String(id));
+    const existing = await rows('store_addresses', where('player_id', '==', profile.id));
+    const makeDefault = p.isDefault === true || !existing.some(item => item.is_default === true);
     await runTransaction(db, async tx => {
-      const existingSnap = await tx.get(query(collection(db, 'store_addresses'), where('player_id', '==', profile.id)));
-      const existing = existingSnap.docs.map(s => s.data());
-      const makeDefault = p.isDefault === true || !existing.some(item => item.is_default === true);
-      for (const item of existing) {
-        if (makeDefault && item.is_default === true) {
-          tx.update(doc(db, 'store_addresses', String(item.id)), {
-            is_default: false, updated_at: new Date().toISOString(),
-          });
-        }
-      }
+      const existingRefs = existing.map(item => doc(db, 'store_addresses', String(item.id)));
+      const existingSnaps = await Promise.all(existingRefs.map(ref => tx.get(ref)));
       const now = new Date().toISOString();
+      existingSnaps.forEach((snap, index) => {
+        if (makeDefault && snap.exists() && snap.data().is_default === true) {
+          tx.update(existingRefs[index], { is_default: false, updated_at: now });
+        }
+      });
       tx.set(addressRef, {
         id, player_id: profile.id, full_name: fullName, phone, line1, line2, city, state, pincode,
         is_default: makeDefault, created_at: now, updated_at: now,
@@ -814,17 +813,19 @@ export const core: Record<string, Handler> = {
   setDefaultAddress: async (p, c) => {
     const profile = await me(c), id = Number(p.id);
     if (!profile || !Number.isFinite(id) || id <= 0) throw new Error('Invalid address');
+    const addresses = await rows('store_addresses', where('player_id', '==', profile.id));
+    if (!addresses.some(address => String(address.id) === String(id))) throw new Error('Address not found');
     await runTransaction(db, async tx => {
-      const snapshot = await tx.get(query(collection(db, 'store_addresses'), where('player_id', '==', profile.id)));
-      const addresses = snapshot.docs.map(s => s.data());
-      if (!addresses.some(address => String(address.id) === String(id))) throw new Error('Address not found');
+      const refs = addresses.map(address => doc(db, 'store_addresses', String(address.id)));
+      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+      const current = snapshots.map((snap, index) => snap.exists()
+        ? { ref: refs[index], data: snap.data() } : null).filter(Boolean) as { ref: ReturnType<typeof doc>; data: any }[];
+      if (!current.some(item => String(item.data.id) === String(id))) throw new Error('Address not found');
       const now = new Date().toISOString();
-      for (const address of addresses) {
-        const shouldDefault = String(address.id) === String(id);
-        if (!!address.is_default !== shouldDefault) {
-          tx.update(doc(db, 'store_addresses', String(address.id)), {
-            is_default: shouldDefault, updated_at: now,
-          });
+      for (const item of current) {
+        const shouldDefault = String(item.data.id) === String(id);
+        if (!!item.data.is_default !== shouldDefault) {
+          tx.update(item.ref, { is_default: shouldDefault, updated_at: now });
         }
       }
     });
@@ -1290,7 +1291,7 @@ export const core: Record<string, Handler> = {
     if (!c.isAdmin && (!profile || String(conversation.player_id) !== String(profile.id))) {
       throw new Error('You do not have access to this conversation');
     }
-    return rows('support_messages', where('conversation_id', '==', conversationId))
+    return (await rows('support_messages', where('conversation_id', '==', conversationId)))
       .sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || ''))
         || Number(a.id || 0) - Number(b.id || 0));
   },
@@ -1359,17 +1360,26 @@ export const core: Record<string, Handler> = {
     const profile = await me(c);
     if (!profile) throw new Error('Create your player profile before selecting a slot');
     const tournamentId = Number(p.tournamentId);
-    const slots = [...new Set((Array.isArray(p.slotNumbers) ? p.slotNumbers : []).map(Number))];
+    const requestedSlots: number[] = Array.isArray(p.slotNumbers)
+      ? [...new Set<number>((p.slotNumbers as unknown[]).map(value => Number(value)))]
+      : [];
+    const slots = requestedSlots;
     if (!Number.isFinite(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
-      || slots.some(n => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
+      || slots.some((n: number) => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
     const tournamentRef = doc(db, 'public_tournaments', String(tournamentId));
     const profileRef = doc(db, 'player_profiles', String(profile.id));
-    const registrationQuery = query(collection(db, 'registrations'), where('tournament_id', '==', tournamentId));
+    // Keep a compatibility read for older registrations with legacy document IDs.
+    const existingRegistrations = await rows('registrations', where('tournament_id', '==', tournamentId));
+    const registrationRefs = slots.map(slot => doc(db, 'registrations', `${tournamentId}_${slot}`));
     const lockRefs = slots.map(slot => doc(db, 'slot_locks', `${tournamentId}_${slot}`));
     return runTransaction(db, async tx => {
-      const [tournamentSnap, profileSnap, registrationsSnap, ...lockSnaps] = await Promise.all([
-        tx.get(tournamentRef), tx.get(profileRef), tx.get(registrationQuery), ...lockRefs.map(ref => tx.get(ref)),
+      const [tournamentSnap, profileSnap, ...slotSnapshots] = await Promise.all([
+        tx.get(tournamentRef), tx.get(profileRef),
+        ...registrationRefs.map(ref => tx.get(ref)),
+        ...lockRefs.map(ref => tx.get(ref)),
       ]);
+      const registrationSnaps = slotSnapshots.slice(0, slots.length);
+      const lockSnaps = slotSnapshots.slice(slots.length);
       if (!tournamentSnap.exists() || !['upcoming', 'live'].includes(tournamentSnap.data().status)) {
         throw new Error('This tournament is not accepting bookings');
       }
@@ -1382,13 +1392,13 @@ export const core: Record<string, Handler> = {
         throw new Error('Only standard free tournaments support slot holds. Paid, coin-entry, and restricted tournaments are disabled.');
       }
       const capacity = Number(tournament.max_participants || 0);
-      const existing = registrationsSnap.docs.map(s => s.data());
       const now = Date.now();
       const expires = Timestamp.fromDate(new Date(now + 5 * 60 * 1000));
       const locked: number[] = [];
       slots.forEach((slot, index) => {
         if (capacity > 0 && slot > capacity) return;
-        if (existing.some(r => Number(r.slot_number) === slot)) return;
+        if (registrationSnaps[index].exists()
+          || existingRegistrations.some(r => Number(r.slot_number) === slot)) return;
         const old = lockSnaps[index].exists() ? lockSnaps[index].data() : null;
         const oldExpiry = old?.expires_at?.toDate
           ? old.expires_at.toDate().getTime()
@@ -1440,10 +1450,10 @@ export const core: Record<string, Handler> = {
     const profileRef = doc(db, 'player_profiles', String(profile.id));
     const lockRef = doc(db, 'slot_locks', `${tournamentId}_${slotNumber}`);
     const registrationRef = doc(db, 'registrations', `${tournamentId}_${slotNumber}`);
-    const registrationQuery = query(collection(db, 'registrations'), where('tournament_id', '==', tournamentId));
+    const existingRegistrations = await rows('registrations', where('tournament_id', '==', tournamentId));
     return runTransaction(db, async tx => {
-      const [tournamentSnap, profileSnap, lockSnap, registrationSnap, registrationsSnap] = await Promise.all([
-        tx.get(tournamentRef), tx.get(profileRef), tx.get(lockRef), tx.get(registrationRef), tx.get(registrationQuery),
+      const [tournamentSnap, profileSnap, lockSnap, registrationSnap] = await Promise.all([
+        tx.get(tournamentRef), tx.get(profileRef), tx.get(lockRef), tx.get(registrationRef),
       ]);
       if (!tournamentSnap.exists()) throw new Error('Tournament not found');
       if (!profileSnap.exists() || profileSnap.data().status !== 'active') throw new Error('Player account is not active');
@@ -1464,11 +1474,11 @@ export const core: Record<string, Handler> = {
         ? lockSnap.data().expires_at.toDate().getTime()
         : new Date(lockSnap.data().expires_at || 0).getTime();
       if (!Number.isFinite(expiry) || expiry <= Date.now()) throw new Error('Your slot hold has expired. Select the slot again.');
-      if (registrationSnap.exists() || registrationsSnap.docs.some(s => Number(s.data().slot_number) === slotNumber)) {
+      if (registrationSnap.exists() || existingRegistrations.some(r => Number(r.slot_number) === slotNumber)) {
         throw new Error('This slot has already been booked');
       }
-      if (capacity > 0 && registrationsSnap.size >= capacity) throw new Error('This tournament is full');
-      if (registrationsSnap.docs.some(s => String(s.data().player_id) === String(profile.id))) {
+      if (capacity > 0 && existingRegistrations.length >= capacity) throw new Error('This tournament is full');
+      if (existingRegistrations.some(r => String(r.player_id) === String(profile.id))) {
         throw new Error('You have already joined this tournament');
       }
       const id = newId();
@@ -1905,10 +1915,6 @@ export const core: Record<string, Handler> = {
       }
     }
     return result;
-  },
-  loadNotificationsByPlayer: async (p, c) => {
-    const pr = await me(c); if (!pr) return [];
-    return rows('notifications', where('player_id', '==', pr.id), orderBy('created_at', 'desc'), limit(50));
   },
   loadAllPlayers: async (p, c) => {
     adminOnly(c);

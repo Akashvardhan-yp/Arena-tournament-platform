@@ -23,13 +23,13 @@ export default function PartnerProgramVideoDetail() {
 
   const [videos, loading, , refresh]: [PartnerProgramVideo[], boolean, Error | null, () => Promise<void>] = useLoadAction(
     loadPartnerProgramVideo,
-    [id],
+    [] as PartnerProgramVideo[],
     { id, viewerPlayerId: profile?.id ?? null },
   );
   const COMMENTS_PAGE_SIZE = 20;
   const [commentsLimit, setCommentsLimit] = useState(COMMENTS_PAGE_SIZE);
   const [comments, , , refreshComments]: [PartnerProgramVideoComment[], boolean, Error | null, () => Promise<void>] =
-    useLoadAction(loadPartnerProgramVideoComments, [id], { videoId: id, limit: commentsLimit, offset: 0 });
+    useLoadAction(loadPartnerProgramVideoComments, [] as PartnerProgramVideoComment[], { videoId: id, limit: commentsLimit, offset: 0 });
   const commentsTotal = Number(comments?.[0]?.total_count ?? 0);
 
   const [recordView] = useMutateAction(recordPartnerProgramVideoView);

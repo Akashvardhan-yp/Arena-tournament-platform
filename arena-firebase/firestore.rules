@@ -6,6 +6,10 @@ service cloud.firestore {
       return signedIn() && request.auth.token.roles != null
         && (request.auth.token.roles.hasAny(['admin', 'Admin', 'moderator', 'Moderator']));
     }
+    // Website-only administrator access; this does not grant app-wide admin permissions.
+    function isWebsiteAdmin() {
+      return signedIn() && request.auth.token.email == 'akashvardhan2006@gmail.com';
+    }
     function owns(playerId) {
       return signedIn() && get(/databases/$(database)/documents/player_profiles/$(string(playerId))).data.uid == request.auth.uid;
     }
@@ -54,7 +58,7 @@ service cloud.firestore {
         'featured_tournament','partner_program','partner_benefits','recommended_features',
         'other_platforms_drawbacks','faq_items','social_links','contact_info'
       ];
-      allow write: if isAdmin() && siteCollection in [
+      allow write: if (isAdmin() || isWebsiteAdmin()) && siteCollection in [
         'site_settings','trust_badges','stat_tiles','games','tournament_categories',
         'featured_tournament','partner_program','partner_benefits','recommended_features',
         'other_platforms_drawbacks','faq_items','social_links','contact_info'

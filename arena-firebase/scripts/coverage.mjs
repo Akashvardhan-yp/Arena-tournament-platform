@@ -1,4 +1,4 @@
-// Lists which of the original 291 actions already have a Firebase implementation.
+// Lists which of the original app actions already have a Firebase implementation.
 // Usage: npm run coverage
 import fs from 'fs';
 const actions = fs.readdirSync('src/actions').filter(f => f.endsWith('.ts')).map(f => f.replace('.ts', ''));

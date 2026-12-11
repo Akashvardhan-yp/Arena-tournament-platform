@@ -1,4 +1,4 @@
-import { orderBy, where, limit, runTransaction } from 'firebase/firestore';
+import { orderBy, where, limit, runTransaction, collection, query, Timestamp } from 'firebase/firestore';
 import { call } from '../config';
 import { rows, one, put, patch, newId, db, doc } from '../db';
 import type { Ctx, Handler } from './index';
@@ -183,7 +183,7 @@ export const core: Record<string, Handler> = {
       username: playersById.get(String(r.player_id))?.username ?? null,
       booked_by_username: playersById.get(String(r.booked_by_player_id))?.username ?? null,
     }));
-    const activeLocks = locks.filter(l => new Date(l.expires_at).getTime() > Date.now()).map(l => ({
+    const activeLocks = locks.filter(l => (l.expires_at?.toDate ? l.expires_at.toDate().getTime() : new Date(l.expires_at).getTime()) > Date.now()).map(l => ({
       slot_number: l.slot_number,
       team_index: null,
       team_slot: null,
@@ -209,6 +209,136 @@ export const core: Record<string, Handler> = {
         player_b_name: names.get(String(m.player_b_id)) ?? null,
         winner_name: names.get(String(m.winner_id)) ?? null,
       }));
+  },
+  // ---------------- no-payment tournament slot holds and booking ----------------
+  lockSlots: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) throw new Error('Create your player profile before selecting a slot');
+    const tournamentId = Number(p.tournamentId);
+    const slots = [...new Set((Array.isArray(p.slotNumbers) ? p.slotNumbers : []).map(Number))];
+    if (!Number.isFinite(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
+      || slots.some(n => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
+    const tournamentRef = doc(db, 'tournaments', String(tournamentId));
+    const profileRef = doc(db, 'player_profiles', String(profile.id));
+    const registrationQuery = query(collection(db, 'registrations'), where('tournament_id', '==', tournamentId));
+    const lockRefs = slots.map(slot => doc(db, 'slot_locks', `${tournamentId}_${slot}`));
+    return runTransaction(db, async tx => {
+      const [tournamentSnap, profileSnap, registrationsSnap, ...lockSnaps] = await Promise.all([
+        tx.get(tournamentRef), tx.get(profileRef), tx.get(registrationQuery), ...lockRefs.map(ref => tx.get(ref)),
+      ]);
+      if (!tournamentSnap.exists() || !['upcoming', 'live'].includes(tournamentSnap.data().status)) {
+        throw new Error('This tournament is not accepting bookings');
+      }
+      if (!profileSnap.exists() || profileSnap.data().status !== 'active') throw new Error('Player account is not active');
+      const tournament = tournamentSnap.data();
+      const category = String(tournament.category || 'open').toLowerCase();
+      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
+        || tournament.is_sunday_special === true
+        || !['open', 'normal', 'standard', 'free'].includes(category)) {
+        throw new Error('Only standard free tournaments support slot holds. Paid, coin-entry, and restricted tournaments are disabled.');
+      }
+      const capacity = Number(tournament.max_participants || 0);
+      const existing = registrationsSnap.docs.map(s => s.data());
+      const now = Date.now();
+      const expires = Timestamp.fromDate(new Date(now + 5 * 60 * 1000));
+      const locked: number[] = [];
+      slots.forEach((slot, index) => {
+        if (capacity > 0 && slot > capacity) return;
+        if (existing.some(r => Number(r.slot_number) === slot)) return;
+        const old = lockSnaps[index].exists() ? lockSnaps[index].data() : null;
+        const oldExpiry = old?.expires_at?.toDate
+          ? old.expires_at.toDate().getTime()
+          : new Date(old?.expires_at || 0).getTime();
+        if (old && oldExpiry > now && String(old.locked_by_player_id) !== String(profile.id)) return;
+        tx.set(lockRefs[index], {
+          id: old?.id ?? newId(), tournament_id: tournamentId, slot_number: slot,
+          locked_by_player_id: profile.id, expires_at: expires,
+          created_at: old?.created_at || new Date().toISOString(), updated_at: new Date().toISOString(),
+        });
+        locked.push(slot);
+      });
+      return locked.map(slot_number => ({ slot_number }));
+    });
+  },
+  releaseSlotLocks: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return { released: 0 };
+    const tournamentId = Number(p.tournamentId);
+    if (!Number.isFinite(tournamentId) || tournamentId <= 0) throw new Error('Invalid tournament');
+    const wanted = Array.isArray(p.slotNumbers) && p.slotNumbers.length
+      ? [...new Set(p.slotNumbers.map(Number))].filter(n => Number.isInteger(n) && n > 0)
+      : null;
+    const locks = await rows('slot_locks', where('tournament_id', '==', tournamentId), where('locked_by_player_id', '==', profile.id));
+    const targets = locks.filter(l => !wanted || wanted.includes(Number(l.slot_number)));
+    return runTransaction(db, async tx => {
+      const refs = targets.map(l => doc(db, 'slot_locks', `${tournamentId}_${l.slot_number}`));
+      const snaps = await Promise.all(refs.map(ref => tx.get(ref)));
+      let released = 0;
+      snaps.forEach((snap, i) => {
+        if (snap.exists() && String(snap.data().locked_by_player_id) === String(profile.id)) {
+          tx.delete(refs[i]); released++;
+        }
+      });
+      return { released };
+    });
+  },
+  confirmFreeSlotBooking: async (p, c) => {
+    const profile = await me(c);
+    if (!profile || profile.status !== 'active') throw new Error('Active player profile required');
+    const tournamentId = Number(p.tournamentId), slotNumber = Number(p.slotNumber);
+    const inGameName = String(p.inGameName || profile.username || '').trim().slice(0, 32);
+    const teamIndex = p.teamIndex == null || p.teamIndex === '' ? null : Number(p.teamIndex);
+    if (!Number.isInteger(tournamentId) || tournamentId <= 0 || !Number.isInteger(slotNumber) || slotNumber <= 0
+      || inGameName.length < 2 || (teamIndex !== null && (!Number.isInteger(teamIndex) || teamIndex < 0))) {
+      throw new Error('Enter a valid slot, team, and in-game name');
+    }
+    const tournamentRef = doc(db, 'tournaments', String(tournamentId));
+    const profileRef = doc(db, 'player_profiles', String(profile.id));
+    const lockRef = doc(db, 'slot_locks', `${tournamentId}_${slotNumber}`);
+    const registrationRef = doc(db, 'registrations', `${tournamentId}_${slotNumber}`);
+    const registrationQuery = query(collection(db, 'registrations'), where('tournament_id', '==', tournamentId));
+    return runTransaction(db, async tx => {
+      const [tournamentSnap, profileSnap, lockSnap, registrationSnap, registrationsSnap] = await Promise.all([
+        tx.get(tournamentRef), tx.get(profileRef), tx.get(lockRef), tx.get(registrationRef), tx.get(registrationQuery),
+      ]);
+      if (!tournamentSnap.exists()) throw new Error('Tournament not found');
+      if (!profileSnap.exists() || profileSnap.data().status !== 'active') throw new Error('Player account is not active');
+      const tournament = tournamentSnap.data();
+      const category = String(tournament.category || 'open').toLowerCase();
+      if (!['upcoming', 'live'].includes(tournament.status)) throw new Error('Tournament is not open for booking');
+      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
+        || tournament.is_sunday_special === true
+        || !['open', 'normal', 'standard', 'free'].includes(category)) {
+        throw new Error('This booking path supports only standard free tournaments. Paid, coin-entry, and restricted tournaments are disabled.');
+      }
+      const capacity = Number(tournament.max_participants || 0);
+      if (capacity > 0 && slotNumber > capacity) throw new Error('Slot number is outside the tournament capacity');
+      if (!lockSnap.exists() || String(lockSnap.data().locked_by_player_id) !== String(profile.id)) {
+        throw new Error('Your slot hold has expired. Select the slot again.');
+      }
+      const expiry = lockSnap.data().expires_at?.toDate
+        ? lockSnap.data().expires_at.toDate().getTime()
+        : new Date(lockSnap.data().expires_at || 0).getTime();
+      if (!Number.isFinite(expiry) || expiry <= Date.now()) throw new Error('Your slot hold has expired. Select the slot again.');
+      if (registrationSnap.exists() || registrationsSnap.docs.some(s => Number(s.data().slot_number) === slotNumber)) {
+        throw new Error('This slot has already been booked');
+      }
+      if (capacity > 0 && registrationsSnap.size >= capacity) throw new Error('This tournament is full');
+      if (registrationsSnap.docs.some(s => String(s.data().player_id) === String(profile.id))) {
+        throw new Error('You have already joined this tournament');
+      }
+      const id = newId();
+      const now = new Date().toISOString();
+      tx.set(registrationRef, {
+        id, tournament_id: tournamentId, player_id: profile.id, slot_number: slotNumber,
+        team_index: teamIndex,
+        team_slot: p.teamSlot == null ? null : String(p.teamSlot).slice(0, 20),
+        in_game_name: inGameName, booked_by_player_id: profile.id, amount_paid: 0,
+        registered_at: now, created_at: now, updated_at: now,
+      });
+      tx.delete(lockRef);
+      return { success: true, registration_id: id };
+    });
   },
   // ---------------- admin catalog management ----------------
   loadAllGames: async (p, c) => {

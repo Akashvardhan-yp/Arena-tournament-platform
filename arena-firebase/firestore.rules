@@ -4,33 +4,23 @@ service cloud.firestore {
     function signedIn() { return request.auth != null; }
     function isAdmin() {
       return signedIn() && (
-        (request.auth.token.roles != null
-          && request.auth.token.roles.hasAny(['admin', 'Admin', 'moderator', 'Moderator']))
-        || (request.auth.token.email == 'akashvardhan2006@gmail.com'
-          && request.auth.token.email_verified == true)
+        (request.auth.token.roles != null && request.auth.token.roles.hasAny(['admin','Admin','moderator','Moderator']))
+        || (request.auth.token.email == 'akashvardhan2006@gmail.com' && request.auth.token.email_verified == true)
       );
     }
     function owns(playerId) {
       return signedIn() && get(/databases/$(database)/documents/player_profiles/$(string(playerId))).data.uid == request.auth.uid;
     }
-
-    // ---- Money: clients may only READ. Every write goes through Cloud Functions. ----
-    match /wallets/{id}              { allow read: if owns(id) || isAdmin(); allow write: if false; }
-    match /wallet_transactions/{id}  { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
-    match /referrals/{id}            { allow read: if owns(resource.data.referrer_player_id) || owns(resource.data.referred_player_id) || isAdmin(); allow write: if false; }
-    match /referral_payouts/{id}     { allow read: if signedIn(); allow write: if false; }
-    match /affiliate_videos/{id}     { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
-    match /notifications/{id}        { allow read: if owns(resource.data.player_id) || isAdmin(); allow update: if owns(resource.data.player_id); allow create, delete: if isAdmin(); }
-
-    // ---- Secrets: admin only (gateway keys, YouTube key, admin list) ----
+    match /wallets/{id} { allow read: if owns(id) || isAdmin(); allow write: if false; }
+    match /wallet_transactions/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
+    match /referrals/{id} { allow read: if owns(resource.data.referrer_player_id) || owns(resource.data.referred_player_id) || isAdmin(); allow write: if false; }
+    match /referral_payouts/{id} { allow read: if signedIn(); allow write: if false; }
+    match /affiliate_videos/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
+    match /notifications/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow update: if owns(resource.data.player_id); allow create, delete: if isAdmin(); }
     match /payment_gateway_settings/{id} { allow read, write: if isAdmin(); }
-    match /settings_private/{id}         { allow read, write: if isAdmin(); }
-    match /upi_payment_settings/{id}     { allow read: if signedIn(); allow write: if isAdmin(); }
-
-    // ---- Economy config: everyone signed in can read (to show fees), only admin writes ----
+    match /settings_private/{id} { allow read, write: if isAdmin(); }
+    match /upi_payment_settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
     match /settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
-
-    // ---- Profiles: a player may edit only cosmetic fields ----
     match /player_profiles/{id} {
       allow read: if signedIn();
       allow create: if signedIn()
@@ -49,13 +39,10 @@ service cloud.firestore {
         .hasOnly(['username', 'avatar_url', 'bio', 'favorite_game_id', 'birthday', 'updated_at']);
       allow delete: if isAdmin();
     }
-
-    // ---- Public marketing website (arena-website) ----
-    match /web_{col}/{id}    { allow read: if true; allow write: if isAdmin(); }
     match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
-
-    // ---- Everything else (games, tournaments, content, shop...): signed-in read, admin write.
-    // TODO before launch: tighten player-written collections (support_*, community_*, registrations).
-    match /{col}/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /{col}/{id} {
+      allow read: if col.matches('web_.*') || col == 'app_versions' || signedIn();
+      allow write: if isAdmin();
+    }
   }
 }

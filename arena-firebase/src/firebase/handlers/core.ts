@@ -210,6 +210,82 @@ export const core: Record<string, Handler> = {
         winner_name: names.get(String(m.winner_id)) ?? null,
       }));
   },
+  // ---------------- match results, app version and public information ----------------
+  loadMatchResults: async p => {
+    const matchId=Number(p.matchId);
+    if(!Number.isFinite(matchId)||matchId<=0)return [];
+    const [results,players]=await Promise.all([
+      rows('match_results',where('match_id','==',matchId)),rows('player_profiles'),
+    ]);
+    const byId=new Map(players.map(player=>[String(player.id),player]));
+    return results.sort((a,b)=>Number(a.rank_position||999)-Number(b.rank_position||999))
+      .map(result=>({...result,username:byId.get(String(result.player_id))?.username??null,
+        avatar_url:byId.get(String(result.player_id))?.avatar_url??null}));
+  },
+  loadMyAppVersionConfirmation: async (p,c) => {
+    const profile=await me(c),versionId=Number(p.versionId);
+    if(!profile||!Number.isFinite(versionId)||versionId<=0)return [];
+    const row=await one('app_version_confirmations',`${versionId}_${profile.id}`);
+    return row?[{id:row.id}]:[];
+  },
+  loadContentBlocks: async () => (await rows('content_blocks')).filter(x=>x.is_active!==false)
+    .sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0)),
+  loadActivePlatformTerms: async () => (await rows('platform_terms',where('is_active','==',true)))
+    .sort((a,b)=>Number(b.version||0)-Number(a.version||0)).slice(0,1),
+  loadActivePartnerProgramTerms: async () => (await rows('partner_program_terms',where('is_active','==',true)))
+    .sort((a,b)=>Number(b.version||0)-Number(a.version||0)).slice(0,1),
+  loadActivePartners: async () => (await rows('partners',where('is_active','==',true)))
+    .sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0)||Number(a.id||0)-Number(b.id||0)),
+  loadPartnerBenefits: async p => (await rows('partner_benefits'))
+    .filter(x=>p.onlyActive!==true||x.is_active===true)
+    .sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0)),
+  // ---------------- Arena Pass admin reporting views ----------------
+  loadAllArenaPassPlans: async (p,c) => {
+    adminOnly(c);
+    const [plans,durations]=await Promise.all([rows('arena_pass_plans'),rows('arena_pass_plan_durations')]);
+    return plans.sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0))
+      .map(plan=>({...plan,durations:durations.filter(x=>String(x.plan_id)===String(plan.id))
+        .sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0))}));
+  },
+  loadAllArenaPassPerks: async (p,c) => {
+    adminOnly(c);
+    const [perks,plans]=await Promise.all([rows('arena_pass_perks'),rows('arena_pass_plans')]);
+    const byId=new Map(plans.map(x=>[String(x.id),x]));
+    return perks.sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0))
+      .map(x=>({...x,plan_name:byId.get(String(x.plan_id))?.name??null,tier_key:byId.get(String(x.plan_id))?.tier_key??null}));
+  },
+  loadAllArenaPassPartnerDeals: async (p,c) => {
+    adminOnly(c);
+    const [deals,tiers]=await Promise.all([rows('arena_pass_partner_deals'),rows('arena_pass_partner_deal_tiers')]);
+    return deals.sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0))
+      .map(deal=>({...deal,eligible_plan_ids:tiers.filter(x=>String(x.deal_id)===String(deal.id)).map(x=>x.plan_id)}));
+  },
+  loadArenaPassSubscribers: async (p,c) => {
+    adminOnly(c);
+    const [subs,plans,players]=await Promise.all([rows('arena_pass_subscriptions'),rows('arena_pass_plans'),rows('player_profiles')]);
+    const planById=new Map(plans.map(x=>[String(x.id),x])),playerById=new Map(players.map(x=>[String(x.id),x]));
+    const search=String(p.search||'').trim().toLowerCase(),tierKey=String(p.tierKey||'');
+    return subs.filter(sub=>{
+      const player=playerById.get(String(sub.player_id)),plan=planById.get(String(sub.plan_id));
+      return (!search||String(player?.username||'').toLowerCase().includes(search)
+        ||String(player?.user_email||'').toLowerCase().includes(search))&&(!tierKey||String(plan?.tier_key)===tierKey);
+    }).sort((a,b)=>Number(b.status==='active')-Number(a.status==='active')
+      ||String(b.current_period_end||'').localeCompare(String(a.current_period_end||'')))
+      .map(sub=>{
+        const player=playerById.get(String(sub.player_id)),plan=planById.get(String(sub.plan_id));
+        return {...sub,username:player?.username??null,user_email:player?.user_email??null,
+          plan_name:plan?.name??null,tier_key:plan?.tier_key??null,plan_price:plan?.price??null,badge_label:plan?.badge_label??null};
+      });
+  },
+  loadArenaPassCouponAudit: async (p,c) => {
+    adminOnly(c);
+    const [coupons,players,tournaments]=await Promise.all([rows('pass_coupons'),rows('player_profiles'),rows('tournaments')]);
+    const playerById=new Map(players.map(x=>[String(x.id),x])),tournamentById=new Map(tournaments.map(x=>[String(x.id),x]));
+    return coupons.sort((a,b)=>String(b.issued_at||'').localeCompare(String(a.issued_at||''))).slice(0,300)
+      .map(coupon=>({...coupon,username:playerById.get(String(coupon.player_id))?.username??null,
+        user_email:playerById.get(String(coupon.player_id))?.user_email??null,
+        used_tournament_title:tournamentById.get(String(coupon.used_tournament_id))?.title??null}));
+  },
   // ---------------- support FAQ and comparison-page content ----------------
   loadAllFaqItems: async (p, c) => {
     adminOnly(c);

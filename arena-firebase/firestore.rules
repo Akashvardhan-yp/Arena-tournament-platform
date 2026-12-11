@@ -295,7 +295,8 @@ service cloud.firestore {
         || [
           'site_settings', 'faq_items', 'site_games', 'social_links', 'stat_tiles', 'trust_badges',
           'content_blocks', 'featured_tournament', 'contact_info', 'support_faq_items',
-          'other_platforms_drawbacks', 'recommended_features',
+          'other_platforms_drawbacks', 'recommended_features', 'platform_terms', 'partner_program_terms',
+          'partners', 'partner_benefits',
           'store_categories', 'store_products', 'store_product_variants'
         ].hasAny([col])
         || (signedIn() && !isPrivateCollection(col));

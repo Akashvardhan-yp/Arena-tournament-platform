@@ -11,7 +11,7 @@ export function action(name: string, _type?: string, _cfg?: unknown) {
 }
 
 // ---------------- user (Firebase Auth + custom-claim roles) ----------------
-type AppUser = { uid: string; email: string; name: string; emailVerified: boolean; roles: string[]; logout: () => Promise<void> } | null;
+type AppUser = { uid: string; email: string; name: string; emailVerified: boolean; createdAt: string; roles: string[]; logout: () => Promise<void> } | null;
 let current: AppUser = null;
 let ready = false;
 const listeners = new Set<() => void>();
@@ -40,6 +40,7 @@ onAuthStateChanged(auth, async fb => {
     email: (fb.email || '').trim().toLowerCase(),
     name: fb.displayName || (fb.email || '').split('@')[0],
     emailVerified: fb.emailVerified,
+    createdAt: fb.metadata.creationTime || fb.metadata.lastSignInTime || new Date().toISOString(),
     roles,
     logout: () => signOut(auth),
   };
@@ -50,7 +51,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.
 export const useUser = () => useSyncExternalStore(subscribe, () => current);
 export const useAuthReady = () => useSyncExternalStore(subscribe, () => ready);
 
-const ctx = (): Ctx => ({ uid: current!.uid, email: current!.email, emailVerified: current!.emailVerified, roles: current!.roles,
+const ctx = (): Ctx => ({ uid: current!.uid, email: current!.email, emailVerified: current!.emailVerified, createdAt: current!.createdAt, roles: current!.roles,
   isAdmin: current!.roles.some(r => ['admin', 'moderator'].includes(r.toLowerCase()))
     || (current!.email === 'akashvardhan2006@gmail.com' && current!.emailVerified) });
 

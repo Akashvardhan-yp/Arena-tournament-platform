@@ -1,6 +1,6 @@
 import { orderBy, where, limit, runTransaction, collection, query, Timestamp } from 'firebase/firestore';
 import { call } from '../config';
-import { rows, one, put, patch, remove, newId, db, doc } from '../db';
+import { rows, one, put, patch, remove, newId, db, doc, setDoc } from '../db';
 import type { Ctx, Handler } from './index';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Admins only'); };
@@ -46,16 +46,20 @@ export const core: Record<string, Handler> = {
       if (referrers[0] && referrers[0].uid !== c.uid) referredByPlayerId = referrers[0].id;
     }
 
-    let code = '';
-    for (let attempt = 0; attempt < 5; attempt++) {
-      code = 'AP-' + Math.random().toString(36).slice(2, 9).toUpperCase();
-      if (!(await rows('player_profiles', where('referral_code', '==', code), limit(1))).length) break;
-      code = '';
+    const id = stablePlayerId(c.uid);
+    const profileRef = doc(db, 'player_profiles', String(id));
+    const existingAtStableId = await one('player_profiles', id);
+    if (existingAtStableId) {
+      if (existingAtStableId.uid === c.uid) return { id };
+      throw new Error('Could not safely create your player profile. Please contact Arena League support.');
     }
-    if (!code) throw new Error('Could not generate a referral code. Please try again.');
 
-    const id = await put('player_profiles', {
-      id: stablePlayerId(c.uid),
+    // Stable UID-derived code and Auth creation timestamp make concurrent first-login
+    // writes identical. This prevents duplicate hooks from tripping profile update rules.
+    const code = `AP-${id.toString(36).toUpperCase()}`;
+    const createdAt = c.createdAt || new Date().toISOString();
+    await setDoc(profileRef, {
+      id,
       uid: c.uid,
       user_email: c.email,
       username,
@@ -68,7 +72,9 @@ export const core: Record<string, Handler> = {
       points: 0,
       referral_code: code,
       referred_by_player_id: referredByPlayerId,
-    });
+      created_at: createdAt,
+      updated_at: createdAt,
+    }, { merge: true });
     return { id };
   },
   updateMyProfile: async (p, c) => {

@@ -1,0 +1,32 @@
+name: Inspect uploaded Claude source
+on:
+  push:
+    paths:
+      - '.github/workflows/inspect-uploaded-source.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract uploaded archives for inspection
+        run: |
+          mkdir -p /tmp/claude-source
+          for f in arena-firebase.zip arena-website.zip files.zip; do
+            if [ -f "$f" ]; then
+              mkdir -p "/tmp/claude-source/${f%.zip}"
+              unzip -q "$f" -d "/tmp/claude-source/${f%.zip}"
+            fi
+          done
+          echo "=== Archive file inventory ==="
+          find /tmp/claude-source -type f | sort
+          echo "=== Package manifests ==="
+          find /tmp/claude-source -name package.json -maxdepth 6 -print
+      - uses: actions/upload-artifact@v4
+        with:
+          name: claude-source-extracted
+          path: /tmp/claude-source/
+          retention-days: 2

@@ -32,20 +32,6 @@ jobs:
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - name: Set up Gradle dependency cache
         uses: gradle/actions/setup-gradle@v4
-      - name: Build Android debug APK
-        working-directory: arena-firebase
-        env:
-          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
-          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
-          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
-          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
-          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
-          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
-        run: |
-          npm install
-          npx cap add android
-          npm run apk:debug
-          cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ArenaLeague.apk
       - name: Build website
         working-directory: website
         env:
@@ -58,19 +44,6 @@ jobs:
         run: |
           npm install
           npm run build
-      - name: Upload Android APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: arena-league-android-debug-apk
-          path: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
-          if-no-files-found: error
-      - name: Publish Android APK on GitHub Releases
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: android-${{ github.run_number }}
-          name: Arena League Android build ${{ github.run_number }}
-          files: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
-          fail_on_unmatched_files: true
       - name: Deploy website to Firebase Hosting
         working-directory: arena-firebase
         env:
@@ -85,3 +58,30 @@ jobs:
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
           cp -R ../website/dist ./dist
           npx --yes firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive
+      - name: Build Android debug APK
+        working-directory: arena-firebase
+        env:
+          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
+          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
+          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
+          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
+          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
+        run: |
+          npm install
+          npx cap add android
+          npm run apk:debug
+          cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ArenaLeague.apk
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-league-android-debug-apk
+          path: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
+          if-no-files-found: error
+      - name: Publish Android APK on GitHub Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          name: Arena League Android build ${{ github.run_number }}
+          files: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
+          fail_on_unmatched_files: true

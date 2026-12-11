@@ -212,6 +212,54 @@ export const core: Record<string, Handler> = {
   },
   loadContentBlocks: async () => (await rows('content_blocks'))
     .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0)),
+  loadDailyQuest: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const now = new Date();
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const isToday = (value: any) => {
+      if (!value) return false;
+      const date = new Date(value);
+      return !Number.isNaN(date.getTime()) && date >= start && date < end;
+    };
+    const [quests, registrations, results, matches, coinTransactions] = await Promise.all([
+      rows('daily_quests', where('player_id', '==', profile.id)),
+      rows('registrations', where('player_id', '==', profile.id)),
+      rows('match_results', where('player_id', '==', profile.id)),
+      rows('matches', where('updated_at', '>=', start.toISOString()), where('updated_at', '<', end.toISOString())),
+      rows('coin_transactions', where('player_id', '==', profile.id)),
+    ]);
+    const todayKey = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+    const todayQuest = quests.find(q => String(q.quest_date).slice(0, 10) === todayKey);
+    const lastCheckin = quests.filter(q => q.checked_in === true)
+      .sort((a, b) => String(b.quest_date || '').localeCompare(String(a.quest_date || '')))[0];
+    const todayMatchIds = new Set(matches.map(m => String(m.id)));
+    const resultsToday = results.filter(r => todayMatchIds.has(String(r.match_id)));
+    const activeCoins = coinTransactions.filter(t => Number(t.amount) < 0 || !t.expires_at || new Date(t.expires_at).getTime() > now.getTime());
+    return [{
+      checked_in: !!todayQuest?.checked_in,
+      checkin_streak: Number(todayQuest?.checkin_streak ?? lastCheckin?.checkin_streak ?? 0),
+      claimed: !!todayQuest?.claimed,
+      join_count: registrations.filter(r => isToday(r.registered_at)).length,
+      win_count: resultsToday.filter(r => Number(r.rank_position) <= 3).length,
+      kill_count: resultsToday.reduce((sum, r) => sum + (Number(r.kills) || 0), 0),
+      coin_balance: activeCoins.reduce((sum, t) => sum + (Number(t.amount) || 0), 0),
+    }];
+  },
+  loadLeaderboardUnlockStatus: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const created = new Date(profile.created_at);
+    const accountAgeDays = Number.isNaN(created.getTime()) ? 0 : Math.max(0, Math.floor((Date.now() - created.getTime()) / 86400000));
+    const matchesPlayed = Number(profile.total_matches || 0);
+    return [{
+      total_matches: matchesPlayed,
+      created_at: profile.created_at,
+      account_age_days: accountAgeDays,
+      unlocked: matchesPlayed >= 5 && accountAgeDays >= 7,
+    }];
+  },
   loadActiveFreeRegistration: async (p, c) => {
     const profile = await me(c);
     if (!profile) return [];

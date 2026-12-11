@@ -14,7 +14,7 @@ service cloud.firestore {
     function isPrivateCollection(col) {
       return [
         'wallets', 'wallet_transactions', 'referrals', 'referral_payouts', 'affiliate_videos',
-        'notifications', 'payment_gateway_settings', 'settings_private',
+        'notifications', 'daily_quests', 'coin_transactions', 'payment_gateway_settings', 'settings_private',
         'support_conversations', 'support_messages', 'store_addresses', 'player_wishlists',
         'store_orders', 'coupon_orders', 'store_order_items', 'coupon_order_items'
       ].hasAny([col]);
@@ -25,6 +25,8 @@ service cloud.firestore {
     match /referrals/{id} { allow read: if owns(resource.data.referrer_player_id) || owns(resource.data.referred_player_id) || isAdmin(); allow write: if false; }
     match /referral_payouts/{id} { allow read: if isAdmin(); allow write: if false; }
     match /affiliate_videos/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
+    match /daily_quests/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
+    match /coin_transactions/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
     match /notifications/{id} {
       allow read: if owns(resource.data.player_id) || isAdmin();
       allow update: if owns(resource.data.player_id);

@@ -3,6 +3,7 @@ on:
   push:
     paths:
       - 'Arena-League-Launch-Ready-Corrected.zip'
+      - '.github/workflows/import-arena-project.yml'
   workflow_dispatch:
 permissions:
   contents: write
@@ -20,6 +21,8 @@ jobs:
           unzip -q Arena-League-Launch-Ready-Corrected.zip -d /tmp/arena-import
           cp -R /tmp/arena-import/. .
           rm -f Arena-League-Launch-Ready-Corrected.zip
+          rm -f .github/workflows/arena-ci-deploy.yml
+          rm -f arena-firebase/.github/workflows/android-apk.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A

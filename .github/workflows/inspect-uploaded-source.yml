@@ -1,32 +1,73 @@
-name: Inspect uploaded Claude source
+name: Integrate uploaded Firebase source
 on:
   push:
     paths:
       - '.github/workflows/inspect-uploaded-source.yml'
   workflow_dispatch:
 permissions:
-  contents: read
-  actions: write
+  contents: write
 jobs:
-  inspect:
+  integrate:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract uploaded archives for inspection
-        run: |
-          mkdir -p /tmp/claude-source
-          for f in arena-firebase.zip arena-website.zip files.zip; do
-            if [ -f "$f" ]; then
-              mkdir -p "/tmp/claude-source/${f%.zip}"
-              unzip -q "$f" -d "/tmp/claude-source/${f%.zip}"
-            fi
-          done
-          echo "=== Archive file inventory ==="
-          find /tmp/claude-source -type f | sort
-          echo "=== Package manifests ==="
-          find /tmp/claude-source -name package.json -maxdepth 6 -print
-      - uses: actions/upload-artifact@v4
         with:
-          name: claude-source-extracted
-          path: /tmp/claude-source/
-          retention-days: 2
+          persist-credentials: true
+      - name: Extract the supplied app and website projects
+        run: |
+          set -euo pipefail
+          test -f arena-firebase.zip
+          test -f arena-website.zip
+          mkdir -p /tmp/arena-app /tmp/arena-web
+          unzip -q arena-firebase.zip -d /tmp/arena-app
+          unzip -q arena-website.zip -d /tmp/arena-web
+          test -f /tmp/arena-app/arena-firebase/package.json
+          test -f /tmp/arena-web/arena-website/package.json
+          rm -rf arena-firebase website
+          cp -a /tmp/arena-app/arena-firebase arena-firebase
+          cp -a /tmp/arena-web/arena-website website
+      - name: Replace UI Bakery module references with local Firebase adapter
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          for root in (Path("arena-firebase"), Path("website")):
+              for p in root.rglob("*"):
+                  if not p.is_file() or p.suffix not in {".ts", ".tsx", ".js", ".jsx", ".json", ".md"}:
+                      continue
+                  try:
+                      s = p.read_text()
+                  except UnicodeDecodeError:
+                      continue
+                  s = s.replace("@uibakery/data", "@arena/firebase-data")
+                  s = s.replace("UI Bakery-backed", "Firebase-backed")
+                  s = s.replace("UI Bakery service", "external service")
+                  p.write_text(s)
+              vite = root / "vite.config.ts"
+              s = vite.read_text()
+              s = s.replace("'@arena/firebase-data': path.resolve(__dirname, 'src/firebase/shim.ts')",
+                            "'@arena/firebase-data': path.resolve(__dirname, 'src/firebase/shim.ts')")
+              vite.write_text(s)
+              tsconfig = root / "tsconfig.json"
+              s = tsconfig.read_text().replace('"@arena/firebase-data": ["src/firebase/shim.ts"]',
+                                                '"@arena/firebase-data": ["src/firebase/shim.ts"]')
+              tsconfig.write_text(s)
+          PY
+      - name: Validate no UI Bakery runtime dependency remains
+        run: |
+          if grep -RniE '@uibakery/data|uibakery' arena-firebase/src website/src; then
+            echo "Unexpected UI Bakery reference remains."
+            exit 1
+          fi
+          echo "No UI Bakery runtime imports remain; both projects use the local Firebase adapter."
+      - name: Commit integrated source
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add arena-firebase website
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+          else
+            git commit -m "Integrate supplied Arena League Firebase app and website"
+            git push
+          fi

@@ -15,7 +15,8 @@ service cloud.firestore {
       return [
         'wallets', 'wallet_transactions', 'referrals', 'referral_payouts', 'affiliate_videos',
         'notifications', 'daily_quests', 'coin_transactions', 'app_version_confirmations',
-        'arena_pass_subscriptions', 'arena_pass_discounted_entries', 'pass_coupons', 'arena_pass_referral_rewards', 'slot_locks', 'payment_gateway_settings', 'settings_private',
+        'arena_pass_subscriptions', 'arena_pass_discounted_entries', 'pass_coupons', 'arena_pass_referral_rewards',
+        'tournaments','tournament_private_rooms','tournament_room_access', 'slot_locks', 'payment_gateway_settings', 'settings_private',
         'support_conversations', 'support_messages', 'poll_votes', 'giveaway_entries', 'store_addresses', 'player_wishlists',
         'store_orders', 'coupon_orders', 'store_order_items', 'coupon_order_items'
       ].hasAny([col]);
@@ -289,6 +290,26 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isAdmin();
     }
+    match /tournaments/{id} { allow read, write: if isAdmin(); }
+    match /public_tournaments/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /tournament_private_rooms/{id} {
+      allow read: if isAdmin() || (signedIn()
+        && exists(/databases/$(database)/documents/tournament_room_access/$(id + '_' + request.auth.uid)));
+      allow write: if isAdmin();
+    }
+    match /tournament_room_access/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if isAdmin() || (
+        signedIn()
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && id == string(request.resource.data.tournament_id) + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['id','tournament_id','player_id','player_uid','registration_id'])
+        && getAfter(/databases/$(database)/documents/registrations/$(request.resource.data.registration_id)).data.player_id == request.resource.data.player_id
+        && getAfter(/databases/$(database)/documents/registrations/$(request.resource.data.registration_id)).data.tournament_id == request.resource.data.tournament_id
+      );
+      allow update, delete: if isAdmin();
+    }
     match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
     match /{col}/{id} {
       allow read: if col.matches('web_.*') || col == 'app_versions'
@@ -296,6 +317,7 @@ service cloud.firestore {
           'site_settings', 'faq_items', 'site_games', 'social_links', 'stat_tiles', 'trust_badges',
           'content_blocks', 'featured_tournament', 'contact_info', 'support_faq_items',
           'other_platforms_drawbacks', 'recommended_features', 'platform_terms', 'partner_program_terms',
+          'public_tournaments',
           'partners', 'partner_benefits',
           'store_categories', 'store_products', 'store_product_variants'
         ].hasAny([col])

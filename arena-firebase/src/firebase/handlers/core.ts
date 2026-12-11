@@ -88,58 +88,96 @@ export const core: Record<string, Handler> = {
       .sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || String(a.name).localeCompare(String(b.name)))
       .map(m => ({ ...m, game_name: null }));
   },
-  loadTournaments: async (p, c) => {
-    const [tournaments, games, modes, registrations, profile] = await Promise.all([
-      rows('tournaments'), rows('games'), rows('game_modes'), rows('registrations'), me(c),
+  loadTournaments: async (p,c) => {
+    // Admin migration: create public tournament records without exposing room credentials.
+    if(c.isAdmin){
+      const [legacy,registrations,profiles]=await Promise.all([
+        rows('tournaments'),rows('registrations'),rows('player_profiles'),
+      ]);
+      const profileById=new Map(profiles.map(player=>[String(player.id),player]));
+      const fields=['id','game_id','mode_id','title','description','status','entry_fee','entry_coins',
+        'prize_pool','max_participants','rules','banner_url','start_time','end_time','is_featured',
+        'is_sunday_special','team_size_override','category','created_at','updated_at'];
+      for(const tournament of legacy){
+        const safe=Object.fromEntries(fields.filter(field=>tournament[field]!==undefined)
+          .map(field=>[field,tournament[field]]));
+        safe.registered_count=registrations.filter(r=>String(r.tournament_id)===String(tournament.id)).length;
+        await put('public_tournaments',{...safe,id:tournament.id});
+        const privateFields=['room_id','room_password','room_code','room_link','room_url','match_password'];
+        const room=Object.fromEntries(privateFields.filter(field=>tournament[field]!=null)
+          .map(field=>[field,tournament[field]]));
+        if(Object.keys(room).length)await put('tournament_private_rooms',{
+          id:tournament.id,tournament_id:tournament.id,...room,updated_at:new Date().toISOString(),
+        });
+        for(const registration of registrations.filter(r=>String(r.tournament_id)===String(tournament.id))){
+          const player=profileById.get(String(registration.player_id));
+          if(!player?.uid)continue;
+          const accessId=`${tournament.id}_${player.uid}`;
+          await put('tournament_room_access',{
+            id:accessId,tournament_id:tournament.id,player_id:player.id,player_uid:player.uid,
+            registration_id:String(registration.id),
+          });
+        }
+      }
+    }
+    const [tournaments,profile,registrations]=await Promise.all([
+      rows('public_tournaments'),me(c),rows('registrations'),
     ]);
-    const gameById = new Map(games.map(g => [String(g.id), g]));
-    const modeById = new Map(modes.map(m => [String(m.id), m]));
+    const mine=profile?registrations.filter(r=>String(r.player_id)===String(profile.id)):[];
     return tournaments
-      .filter(t => !p.gameId || String(t.game_id) === String(p.gameId))
-      .filter(t => !p.status || String(t.status) === String(p.status))
-      .filter(t => !p.modeId || String(t.mode_id) === String(p.modeId))
-      .sort((a, b) => Number(!!b.is_featured) - Number(!!a.is_featured)
-        || (a.start_time ? new Date(a.start_time).getTime() : Infinity) - (b.start_time ? new Date(b.start_time).getTime() : Infinity))
-      .map(t => {
-        const game = gameById.get(String(t.game_id));
-        const mode = modeById.get(String(t.mode_id));
-        const reg = registrations.filter(r => String(r.tournament_id) === String(t.id));
-        const canSeeRoom = c.isAdmin || (!!profile && reg.some(r => String(r.player_id) === String(profile.id)));
-        return {
-          ...t,
-          room_id: canSeeRoom ? t.room_id ?? null : null,
-          room_password: canSeeRoom ? t.room_password ?? null : null,
-          game_name: game?.name ?? null,
-          game_slug: game?.slug ?? null,
-          game_icon_url: game?.icon_url ?? null,
-          mode_name: mode?.name ?? null,
-          mode_type: mode?.mode_type ?? null,
-          team_size: mode?.team_size ?? t.team_size_override ?? 1,
-          registered_count: reg.length,
-        };
+      .filter(t=>!p.gameId||String(t.game_id)===String(p.gameId))
+      .filter(t=>!p.status||String(t.status)===String(p.status))
+      .filter(t=>!p.modeId||String(t.mode_id)===String(p.modeId))
+      .sort((a,b)=>String(a.start_time||'').localeCompare(String(b.start_time||'')))
+      .map(t=>{
+        const registration=mine.find(r=>String(r.tournament_id)===String(t.id));
+        return {...t,room_id:null,room_password:null,is_registered:!!registration,
+          my_slot_number:registration?.slot_number??null};
       });
   },
-  loadTournamentById: async (p, c) => {
-    const t = await one('tournaments', p.id);
-    if (!t) return [];
-    const [game, mode, registrations, profile] = await Promise.all([
-      one('games', t.game_id), t.mode_id ? one('game_modes', t.mode_id) : Promise.resolve(null),
-      rows('registrations', where('tournament_id', '==', Number(p.id))), me(c),
-    ]);
-    const canSeeRoom = c.isAdmin || (!!profile && registrations.some(r => String(r.player_id) === String(profile.id)));
-    return [{
-      ...t,
-      room_id: canSeeRoom ? t.room_id ?? null : null,
-      room_password: canSeeRoom ? t.room_password ?? null : null,
-      game_name: game?.name ?? null,
-      game_slug: game?.slug ?? null,
-      game_icon_url: game?.icon_url ?? null,
-      mode_name: mode?.name ?? null,
-      mode_type: mode?.mode_type ?? null,
-      team_size: mode?.team_size ?? t.team_size_override ?? 1,
-      registered_count: registrations.length,
-    }];
+
+  loadTournamentById: async (p,c) => {
+    const id=Number(p.id??p.tournamentId);
+    if(!Number.isFinite(id)||id<=0)return [];
+    let tournament=await one('public_tournaments',id);
+    if(!tournament&&c.isAdmin){
+      const legacy=await one('tournaments',id);
+      if(legacy){
+        const fields=['id','game_id','mode_id','title','description','status','entry_fee','entry_coins',
+          'prize_pool','max_participants','rules','banner_url','start_time','end_time','is_featured',
+          'is_sunday_special','team_size_override','category','created_at','updated_at'];
+        const safe=Object.fromEntries(fields.filter(field=>legacy[field]!==undefined)
+          .map(field=>[field,legacy[field]]));
+        tournament={...safe,id:legacy.id};
+        await put('public_tournaments',tournament);
+        const roomFields=['room_id','room_password','room_code','room_link','room_url','match_password'];
+        const room=Object.fromEntries(roomFields.filter(field=>legacy[field]!=null)
+          .map(field=>[field,legacy[field]]));
+        if(Object.keys(room).length)await put('tournament_private_rooms',{
+          id,tournament_id:id,...room,updated_at:new Date().toISOString(),
+        });
+      }
+    }
+    if(!tournament)return [];
+    const profile=await me(c);
+    const registrations=await rows('registrations',where('tournament_id','==',id));
+    const registration=profile?registrations.find(r=>String(r.player_id)===String(profile.id)):null;
+    let room=null;
+    if(c.isAdmin)room=await one('tournament_private_rooms',id);
+    else if(profile&&registration){
+      const accessId=`${id}_${c.uid}`;
+      let access=await one('tournament_room_access',accessId);
+      if(!access){
+        access={id:accessId,tournament_id:id,player_id:profile.id,player_uid:c.uid,
+          registration_id:String(registration.id)};
+        await put('tournament_room_access',access);
+      }
+      room=await one('tournament_private_rooms',id);
+    }
+    return [{...tournament,room_id:room?.room_id??null,room_password:room?.room_password??null,
+      room_code:room?.room_code??null,room_link:room?.room_link??null}];
   },
+
   loadRegistrationsByTournament: async p => {
     const [registrations, players, subscriptions] = await Promise.all([
       rows('registrations', where('tournament_id', '==', Number(p.tournamentId))),
@@ -1314,7 +1352,7 @@ export const core: Record<string, Handler> = {
     const slots = [...new Set((Array.isArray(p.slotNumbers) ? p.slotNumbers : []).map(Number))];
     if (!Number.isFinite(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
       || slots.some(n => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
-    const tournamentRef = doc(db, 'tournaments', String(tournamentId));
+    const tournamentRef = doc(db, 'public_tournaments', String(tournamentId));
     const profileRef = doc(db, 'player_profiles', String(profile.id));
     const registrationQuery = query(collection(db, 'registrations'), where('tournament_id', '==', tournamentId));
     const lockRefs = slots.map(slot => doc(db, 'slot_locks', `${tournamentId}_${slot}`));
@@ -1388,7 +1426,7 @@ export const core: Record<string, Handler> = {
       || inGameName.length < 2 || (teamIndex !== null && (!Number.isInteger(teamIndex) || teamIndex < 0))) {
       throw new Error('Enter a valid slot, team, and in-game name');
     }
-    const tournamentRef = doc(db, 'tournaments', String(tournamentId));
+    const tournamentRef = doc(db, 'public_tournaments', String(tournamentId));
     const profileRef = doc(db, 'player_profiles', String(profile.id));
     const lockRef = doc(db, 'slot_locks', `${tournamentId}_${slotNumber}`);
     const registrationRef = doc(db, 'registrations', `${tournamentId}_${slotNumber}`);
@@ -1431,6 +1469,10 @@ export const core: Record<string, Handler> = {
         team_slot: p.teamSlot == null ? null : String(p.teamSlot).slice(0, 20),
         in_game_name: inGameName, booked_by_player_id: profile.id, amount_paid: 0,
         registered_at: now, created_at: now, updated_at: now,
+      });
+      tx.set(doc(db,'tournament_room_access',`${tournamentId}_${c.uid}`),{
+        id:`${tournamentId}_${c.uid}`,tournament_id:tournamentId,player_id:profile.id,
+        player_uid:c.uid,registration_id:`${tournamentId}_${slotNumber}`,
       });
       tx.delete(lockRef);
       return { success: true, registration_id: id };
@@ -1716,6 +1758,16 @@ export const core: Record<string, Handler> = {
         entry_coins: isSundaySpecial ? Number(schedule.sunday_entry_coins || 0) : Number(schedule.entry_coins || 0),
         created_at: now, updated_at: now,
       });
+      tx.set(doc(db,'public_tournaments',String(id)),{
+        id,game_id:schedule.game_id,mode_id:schedule.mode_id??null,
+        title:String(schedule.title_template||'Arena Tournament')+(isSundaySpecial?' (Sunday Special)':''),
+        status:'upcoming',entry_fee:0,prize_pool:Number(schedule.prize_pool||0),
+        max_participants:Number(schedule.max_participants||0),rules:schedule.rules||null,
+        banner_url:schedule.banner_url||null,start_time:startTime.toISOString(),end_time:null,
+        is_featured:!!schedule.is_featured,is_sunday_special:isSundaySpecial,
+        entry_coins:isSundaySpecial?Number(schedule.sunday_entry_coins||0):Number(schedule.entry_coins||0),
+        created_at:now,updated_at:now,
+      });
       tx.set(runRef, { id: runKey, schedule_id: scheduleId, run_date: todayDate, tournament_id: id, created_at: now });
       return [{ tournament_id: id }];
     });
@@ -1775,7 +1827,7 @@ export const core: Record<string, Handler> = {
     const excludeId = p.excludeTournamentId == null ? null : String(p.excludeTournamentId);
     for (const r of registrations) {
       if (excludeId !== null && String(r.tournament_id) === excludeId) continue;
-      const t = await one('tournaments', r.tournament_id);
+      const t = await one('public_tournaments', r.tournament_id);
       if (t && !t.is_sunday_special && Number(t.entry_fee || 0) === 0
         && ['upcoming', 'live'].includes(t.status)) {
         return [{ id: r.id, tournament_id: r.tournament_id, title: t.title }];

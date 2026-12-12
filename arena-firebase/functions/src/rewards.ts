@@ -79,18 +79,15 @@ export const claimDailyQuestReward = onCall(async req => {
   const player = await myPlayer(email);
   const today = dayKey();
   const { start, end } = indiaDayBounds(today);
-  const [registrationSnap, resultSnap] = await Promise.all([
+  const [registrationSnap, resultSnap, matchSnap] = await Promise.all([
     db.collection('registrations').where('player_id', '==', player.id).get(),
     db.collection('match_results').where('player_id', '==', player.id).get(),
+    db.collection('matches').where('updated_at', '>=', start).where('updated_at', '<', end).get(),
   ]);
   const registrationsToday = registrationSnap.docs.filter(s => fieldDay(s.data().registered_at) === today).length;
-  const results = resultSnap.docs.map(s => s.data());
-  const matchIds = [...new Set(results.map(r => String(r.match_id)).filter(Boolean))].slice(0, 300);
-  const matchDocs = matchIds.length
-    ? await db.getAll(...matchIds.map(id => db.doc(`matches/${id}`)))
-    : [];
-  const matchDay = new Map(matchDocs.filter(s => s.exists).map(s => [String(s.id), fieldDay(s.data().updated_at)]));
-  const todaysResults = results.filter(r => matchDay.get(String(r.match_id)) === today);
+  const todaysMatchIds = new Set(matchSnap.docs.map(s => String(s.id)));
+  const todaysResults = resultSnap.docs.map(s => s.data())
+    .filter(r => todaysMatchIds.has(String(r.match_id)));
   const topThreeFinishes = todaysResults.filter(r => Number(r.rank_position) <= 3).length;
   const kills = todaysResults.reduce((sum, r) => sum + Math.max(0, Number(r.kills) || 0), 0);
 

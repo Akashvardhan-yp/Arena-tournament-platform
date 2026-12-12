@@ -122,6 +122,17 @@
   --tracking-widest: calc(var(--tracking-normal) + 0.1em);
 }
 
+.app-shell {
+  height: 100vh;
+  min-height: 0;
+}
+
+@supports (height: 100dvh) {
+  .app-shell {
+    height: 100dvh;
+  }
+}
+
 html,
 body,
 #root {

@@ -20,7 +20,60 @@ const merge = (s: any = {}) => ({ ...DEFAULT_ECONOMY, ...s,
 
 export const growth: Record<string, Handler> = {
   loadEconomySettings: async () => [merge(await one('settings', 'economy'))],
-  saveEconomySettings: async (p, c) => { adminOnly(c); await put('settings', { ...p.settings, id: 'economy', updated_by: c.email }); },
+  saveEconomySettings: async (p, c) => {
+    adminOnly(c);
+    const settings = merge(p?.settings || {});
+    const finite = (value: any) => typeof value === 'number' && Number.isFinite(value);
+    const nonNegative = [
+      'min_deposit', 'max_deposit', 'min_withdrawal', 'withdrawal_cancel_minutes',
+      'min_balance_after_withdrawal', 'daily_withdrawal_amount_cap', 'daily_withdrawal_request_cap',
+    ];
+    if (![settings.deposit_fee_percent, settings.withdrawal_fee_percent, settings.transfer_fee_percent]
+      .every((value: any) => finite(value) && value >= 0 && value <= 100)) {
+      throw new Error('Fee percentages must be between 0 and 100.');
+    }
+    if (nonNegative.some(key => !finite(settings[key]) || settings[key] < 0)) {
+      throw new Error('Economy limits must be valid non-negative numbers.');
+    }
+    if (settings.min_deposit <= 0 || settings.max_deposit < settings.min_deposit) {
+      throw new Error('Maximum deposit must be greater than or equal to the minimum deposit.');
+    }
+    if (!Number.isInteger(settings.withdrawal_cancel_minutes) || settings.withdrawal_cancel_minutes > 1440
+      || !Number.isInteger(settings.daily_withdrawal_request_cap) || settings.daily_withdrawal_request_cap < 1
+      || !Number.isInteger(settings.daily_withdrawal_amount_cap)) {
+      throw new Error('Withdrawal time and daily limits must be valid whole numbers.');
+    }
+    const bonus = settings.bonus;
+    if (![bonus.signup_bonus, bonus.deposit_bonus_min_deposit, bonus.deposit_bonus_max,
+      bonus.max_bonus_percent_per_entry].every((value: any) => finite(value) && value >= 0)
+      || !finite(bonus.deposit_bonus_percent) || bonus.deposit_bonus_percent < 0 || bonus.deposit_bonus_percent > 100
+      || !Number.isInteger(bonus.expiry_days) || bonus.expiry_days < 1 || bonus.expiry_days > 365
+      || bonus.max_bonus_percent_per_entry > 100) {
+      throw new Error('Check the bonus values. Percentages must be 0–100 and expiry must be 1–365 days.');
+    }
+    const referral = settings.referral;
+    if (![referral.referrer_signup_reward, referral.referred_signup_reward, referral.first_deposit_reward,
+      referral.first_deposit_min].every((value: any) => finite(value) && value >= 0)) {
+      throw new Error('Referral rewards and minimum deposit must be valid non-negative amounts.');
+    }
+    if (!Array.isArray(referral.leaderboard_rewards) || referral.leaderboard_rewards.length > 20
+      || referral.leaderboard_rewards.some((item: any) => !Number.isInteger(item.rank) || item.rank < 1
+        || !finite(item.reward) || item.reward < 0)
+      || new Set(referral.leaderboard_rewards.map((item: any) => item.rank)).size !== referral.leaderboard_rewards.length) {
+      throw new Error('Leaderboard rewards must have unique positive ranks and non-negative rewards.');
+    }
+    const affiliate = settings.affiliate;
+    if (![affiliate.rate_per_1000_views, affiliate.min_views, affiliate.max_payout_per_video,
+      affiliate.window_days, affiliate.max_videos_per_user].every((value: any) => finite(value) && value >= 0)
+      || !Number.isInteger(affiliate.min_views) || !Number.isInteger(affiliate.window_days)
+      || affiliate.window_days < 1 || affiliate.window_days > 365
+      || !Number.isInteger(affiliate.max_videos_per_user)
+      || !['winnings', 'bonus'].includes(affiliate.payout_bucket)) {
+      throw new Error('Check the affiliate reward values and payout bucket.');
+    }
+    await put('settings', { ...settings, id: 'economy', updated_by: c.email, updated_at: new Date().toISOString() });
+    return { ok: true };
+  },
   searchPlayersForBonus: async (p, c) => {
     adminOnly(c); const q = String(p.search || '').toLowerCase(); if (q.length < 2) return [];
     return (await rows('player_profiles')).filter(r => r.username?.toLowerCase().includes(q) || r.user_email?.toLowerCase().includes(q))

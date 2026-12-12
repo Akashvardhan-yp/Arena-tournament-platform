@@ -7,9 +7,8 @@
     <path
         android:fillColor="#00000000"
         android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="3.8"
+        android:strokeWidth="3.5"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M35,25 L73,25 L73,49 C73,63 64,73 54,73 C44,73 35,63 35,49 Z M35,32 L28,32 C20,32 16,38 16,45 C16,52 20,58 28,58 L37,58 M73,32 L80,32 C88,32 92,38 92,45 C92,52 88,58 80,58 L71,58 M47,73 L47,79 C47,84 42,87 37,90 C33,92 31,96 31,100 L77,100 C77,96 75,92 71,90 C66,87 61,84 61,79 L61,73 M25,100 L83,100"/>
-    <path android:fillColor="#FFFFFFFF" android:pathData="M54,36 L43,63 L49,63 L54,50 L59,63 L65,63 Z"/>
+        android:pathData="M42,31 L66,31 L66,48 A12,12 0,0 1,42 48 Z M42,34 L35,34 L35,41 A9,9 0,0 0,44 50 M66,34 L73,34 L73,41 A9,9 0,0 1,64 50 M54,60 L54,72 M43,77 L65,77 M47,72 L61,72"/>
 </vector>

@@ -42,7 +42,7 @@ export default function AdminWallet() {
   const handleReview = async (id: number, newStatus: 'approved' | 'rejected', redeemCodeValue?: string) => {
     try {
       await review({ id, status: newStatus, redeemCode: redeemCodeValue ?? null });
-      toast.success(`Request ${newStatus}.`);
+      toast.success(newStatus === 'approved' ? 'Withdrawal marked approved. Confirm the manual transfer was sent.' : 'Withdrawal rejected and the held amount returned.');
       refresh();
     } catch {
       toast.error('Failed to update request.');
@@ -76,6 +76,15 @@ export default function AdminWallet() {
   return (
     <div className="mx-auto max-w-4xl p-4 md:p-8">
       <PageHeader title="Wallet Approvals" description="Review deposit and withdrawal requests." />
+
+      <Card className="mb-4 border-amber-500/30 bg-amber-500/5">
+        <CardContent className="p-4 text-sm">
+          <p className="font-semibold">Withdrawals are manual only</p>
+          <p className="mt-1 text-xs text-muted-foreground">
+            The app does not send UPI or bank payouts when you approve a request. First verify the player's details and send the transfer outside Arena League. Only then approve the request here. Rejecting it returns the held winnings to the player. Automatic gateway payouts are not connected.
+          </p>
+        </CardContent>
+      </Card>
 
       <Tabs defaultValue="requests">
         <TabsList>

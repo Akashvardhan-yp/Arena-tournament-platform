@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import { useUser } from '@arena/firebase-data';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';
@@ -10,7 +10,7 @@ import AppUpdateGate from '@/app/components/AppUpdateGate';
 import { formatCurrency } from '@/app/lib/format';
 import { useSupportUnread } from '@/app/lib/useSupportUnread';
 import { useAdminSupportUnread } from '@/app/lib/useAdminSupportUnread';
-import { Gamepad2, Home, Swords, BarChart3, Wallet, User, Bell, ShieldCheck, Settings, Rocket, Users, LayoutDashboard, Menu, Headset, Megaphone, Handshake, Share2, Gift, ListTree, QrCode, Image, CalendarClock, ShoppingBag, Ticket, Package, Crown, LogIn, LogOut, UserCog, ChevronsUpDown, Clapperboard, ScrollText, Trophy, Youtube, SlidersHorizontal } from 'lucide-react';
+import { Gamepad2, Home, Swords, BarChart3, Wallet, User, Bell, ShieldCheck, Settings, Rocket, Users, LayoutDashboard, Menu, Headset, Megaphone, Handshake, Share2, Gift, ListTree, QrCode, Image, CalendarClock, ShoppingBag, Ticket, Package, Crown, LogIn, LogOut, UserCog, ChevronsUpDown, Clapperboard, ScrollText, Trophy, Youtube, SlidersHorizontal, Sun, Moon } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { initials } from '@/app/lib/format';
@@ -89,6 +89,19 @@ export default function AppLayout() {
     || (user.email?.trim().toLowerCase() === 'akashvardhan2006@gmail.com' && user.emailVerified)
   );
   const [moreOpen, setMoreOpen] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>('light');
+  useEffect(() => {
+    const saved = window.localStorage.getItem('arena-theme');
+    const initial = saved === 'dark' ? 'dark' : 'light';
+    setTheme(initial);
+    document.documentElement.dataset.theme = initial;
+  }, []);
+  const toggleTheme = () => {
+    const next = theme === 'light' ? 'dark' : 'light';
+    setTheme(next);
+    document.documentElement.dataset.theme = next;
+    window.localStorage.setItem('arena-theme', next);
+  };
   const [profile, profileLoading, profileError, , retryProfileSetup] = useCurrentPlayer(user?.email ?? '', user?.name ?? '');
   const [balanceRows] = useLoadAction(loadWalletBalance, [], { playerId: profile?.id ?? null }, { enabled: !!profile });
   const balance = balanceRows?.[0]?.balance ?? 0;
@@ -217,6 +230,9 @@ export default function AppLayout() {
                 <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
               </div>
               {isAdmin && <ShieldCheck className="h-4 w-4 shrink-0 text-primary" />}
+              <button type="button" onClick={toggleTheme} aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'} className="rounded-md p-1.5 text-muted-foreground hover:bg-accent">
+                {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+              </button>
               <ChevronsUpDown className="h-4 w-4 shrink-0 text-muted-foreground" />
             </button>
           </DropdownMenuTrigger>
@@ -241,6 +257,9 @@ export default function AppLayout() {
                 {formatCurrency(balance)}
               </span>
             )}
+            <button type="button" onClick={toggleTheme} aria-label={theme === 'light' ? 'Switch to dark mode' : 'Switch to light mode'} className="flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent">
+              {theme === 'light' ? <Moon className="h-4 w-4" /> : <Sun className="h-4 w-4" />}
+            </button>
             <NavLink
               to="/notifications"
               className="relative flex h-8 w-8 items-center justify-center rounded-full text-muted-foreground hover:bg-accent"

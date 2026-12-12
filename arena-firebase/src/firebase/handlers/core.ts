@@ -157,7 +157,7 @@ export const core: Record<string, Handler> = {
         const game=gameById.get(String(t.game_id));
         const mode=modeById.get(String(t.mode_id));
         const room=roomById.get(String(t.id));
-        const registeredCount=registrations.filter(r=>String(r.tournament_id)===String(t.id)).length;
+        const registeredCount=c.isAdmin?registrations.filter(r=>String(r.tournament_id)===String(t.id)).length:Number(t.registered_count||0);
         return {...t,game_name:game?.name??null,game_slug:game?.slug??null,
           game_icon_url:game?.icon_url??null,mode_name:mode?.name??null,
           mode_type:mode?.mode_type??null,team_size:mode?.team_size??null,

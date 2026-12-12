@@ -1,33 +1,14 @@
-import { useLoadAction, useMutateAction } from '@arena/firebase-data';
+import { useLoadAction } from '@arena/firebase-data';
 import loadDepositModeSetting from '@/actions/loadDepositModeSetting';
-import updateDepositModeSetting from '@/actions/updateDepositModeSetting';
 import { Card, CardContent } from '@/components/ui/card';
 import { Switch } from '@/components/ui/switch';
 import { ShieldCheck } from 'lucide-react';
-import { toast } from 'sonner';
 import type { DepositModeSetting } from '@/app/lib/types';
 
-// Master switch deciding which deposit method players see and use:
-// ON  = Manual UPI Approval - players pay via UPI and submit for admin review.
-// OFF = Payment Gateway - existing automated instant-credit flow, unchanged.
 export default function DepositModeCard() {
-  const [rows, loading, , refresh]: [DepositModeSetting[], boolean, Error | null, () => Promise<void>] =
+  const [rows, loading]: [DepositModeSetting[], boolean, Error | null, () => Promise<void>] =
     useLoadAction(loadDepositModeSetting, [], {});
-  const [update, updating] = useMutateAction(updateDepositModeSetting);
-
   const setting = rows?.[0] ?? null;
-  const isManualUpi = setting?.deposit_mode === 'manual_upi';
-
-  const toggle = async (checked: boolean) => {
-    if (!setting) return;
-    try {
-      await update({ id: setting.id, depositMode: checked ? 'manual_upi' : 'gateway' });
-      toast.success(checked ? 'Players will now use Manual UPI Approval.' : 'Players will now use the Payment Gateway.');
-      refresh();
-    } catch {
-      toast.error('Failed to update deposit method.');
-    }
-  };
 
   return (
     <Card className="mb-4 border-none bg-muted/50">
@@ -35,15 +16,17 @@ export default function DepositModeCard() {
         <div className="flex items-start gap-3 text-sm text-muted-foreground">
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0" />
           <div>
-            <p className="font-medium text-foreground">Deposit Method</p>
+            <p className="font-medium text-foreground">Deposit Method — Manual UPI only</p>
             <p className="text-xs">
-              {isManualUpi
-                ? 'ON - Manual UPI Approval: players pay via UPI and submit for admin review before crediting.'
-                : 'OFF - Payment Gateway: players use the automated gateway checkout with instant credit.'}
+              Players submit a UPI ID and UTR. The admin must verify the actual payment before the wallet is credited.
+              Automatic gateway checkout remains disabled until a secure provider checkout and verified webhook are deployed.
+            </p>
+            <p className="mt-1 text-xs font-medium text-amber-700 dark:text-amber-400">
+              Do not accept real deposits until the secure deposit service is deployed and tested.
             </p>
           </div>
         </div>
-        <Switch checked={isManualUpi} disabled={loading || updating || !setting} onCheckedChange={toggle} />
+        <Switch checked={setting?.deposit_mode === 'manual_upi' || !setting} disabled={loading || true} />
       </CardContent>
     </Card>
   );

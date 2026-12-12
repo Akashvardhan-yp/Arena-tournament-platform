@@ -35,15 +35,15 @@ function AdminPage() {
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         <Tabs defaultValue="content" className="w-full">
-          <TabsList className="mb-6 flex-wrap">
-            <TabsTrigger value="content">Content</TabsTrigger>
-            <TabsTrigger value="games">Games</TabsTrigger>
-            <TabsTrigger value="tournaments">Tournaments</TabsTrigger>
-            <TabsTrigger value="partner">Partner Program</TabsTrigger>
-            <TabsTrigger value="stats">Stats & Badges</TabsTrigger>
-            <TabsTrigger value="comparison">Comparison</TabsTrigger>
-            <TabsTrigger value="faq">FAQ</TabsTrigger>
-            <TabsTrigger value="contact">Social & Contact</TabsTrigger>
+          <TabsList className="mb-6 grid h-auto w-full grid-cols-2 gap-1 p-1 sm:grid-cols-4">
+            <TabsTrigger value="content" className="min-h-10 whitespace-normal px-2 py-2 text-center text-xs leading-tight sm:text-sm">Content</TabsTrigger>
+            <TabsTrigger value="games" className="min-h-10 whitespace-normal px-2 py-2 text-center text-xs leading-tight sm:text-sm">Games</TabsTrigger>
+            <TabsTrigger value="tournaments" className="min-h-10 whitespace-normal px-2 py-2 text-center text-xs leading-tight sm:text-sm">Tournaments</TabsTrigger>
+            <TabsTrigger value="partner" className="min-h-10 whitespace-normal px-2 py-2 text-center text-xs leading-tight sm:text-sm">Partner Program</TabsTrigger>
+            <TabsTrigger value="stats" className="min-h-10 whitespace-normal px-2 py-2 text-center text-xs leading-tight sm:text-sm">Stats & Badges</TabsTrigger>
+            <TabsTrigger value="comparison" className="min-h-10 whitespace-normal px-2 py-2 text-center text-xs leading-tight sm:text-sm">Comparison</TabsTrigger>
+            <TabsTrigger value="faq" className="min-h-10 whitespace-normal px-2 py-2 text-center text-xs leading-tight sm:text-sm">FAQ</TabsTrigger>
+            <TabsTrigger value="contact" className="min-h-10 whitespace-normal px-2 py-2 text-center text-xs leading-tight sm:text-sm">Social & Contact</TabsTrigger>
           </TabsList>
 
           <TabsContent value="content" className="space-y-6">

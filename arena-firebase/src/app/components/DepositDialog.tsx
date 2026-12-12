@@ -214,7 +214,7 @@ export default function DepositDialog({
   };
 
   const upiIntentUrl = (scheme: string) =>
-    `${scheme}?pa=${encodeURIComponent(assignedUpi)}&am=${amountValue}&cu=INR&tn=${encodeURIComponent(note || 'Arena wallet deposit')}`;
+    `${scheme}?pa=${encodeURIComponent(assignedUpi)}&am=${amountValue.toFixed(2)}&cu=INR&tn=${encodeURIComponent(note || 'Arena wallet deposit')}&tr=${encodeURIComponent(clientRef || 'arena-deposit')}`;
 
   return (
     <Dialog

@@ -71,8 +71,7 @@ export default function DepositDialog({
   const [amount, setAmount] = useState('');
   const [note, setNote] = useState('');
   const [utrNumber, setUtrNumber] = useState('');
-  const [utrVerified, setUtrVerified] = useState(false);
-  const [verifying, setVerifying] = useState(false);
+  const [payerUpiId, setPayerUpiId] = useState('');
   const [clientRef, setClientRef] = useState('');
   const [assignedUpi, setAssignedUpi] = useState('');
   const [gatewayId, setGatewayId] = useState<number | null>(null);
@@ -93,13 +92,14 @@ export default function DepositDialog({
   const validAmount = amountValue >= MIN_DEPOSIT && amountValue <= MAX_DEPOSIT;
   const displayFee = calcDisplayFee(amountValue);
   const missingUtr = isManualUpi && utrNumber.trim().length < 4;
+  const missingPayerUpiId = isManualUpi && !/^[\w.\-]{2,256}@[\w]{2,64}$/.test(payerUpiId.trim());
 
   const reset = () => {
     setStep('amount');
     setAmount('');
     setNote('');
     setUtrNumber('');
-    setUtrVerified(false);
+    setPayerUpiId('');
     setClientRef('');
     setAssignedUpi('');
     setGatewayId(null);
@@ -140,26 +140,9 @@ export default function DepositDialog({
     }
   };
 
-  const verifyUtr = async () => {
-    if (missingUtr) {
-      toast.error('Enter a valid UTR number.');
-      return;
-    }
-    setVerifying(true);
-    try {
-      // UTR format check today; gateway-based auto-verification can plug in
-      // here later without changing the surrounding flow.
-      await new Promise(resolve => setTimeout(resolve, 500));
-      setUtrVerified(true);
-      toast.success('UTR verified. You can submit for approval now.');
-    } finally {
-      setVerifying(false);
-    }
-  };
-
   const confirmPayment = async () => {
-    if (isManualUpi && (missingUtr || !utrVerified)) {
-      toast.error('Verify your UTR number before submitting.');
+    if (isManualUpi && (missingUtr || missingPayerUpiId)) {
+      toast.error('Enter your UTR and the UPI ID used to make the payment.');
       return;
     }
     if (isManualUpi && sessionExpired) {
@@ -175,7 +158,7 @@ export default function DepositDialog({
         paymentGatewayId: gatewayId,
         clientRef,
         isManualUpi,
-        payerUpiId: null,
+        payerUpiId: isManualUpi ? payerUpiId.trim() : null,
         utrNumber: isManualUpi ? utrNumber.trim() : null,
         feeAmount: calcPlatformFee(amountValue),
         displayFeeAmount: calcDisplayFee(amountValue),
@@ -346,38 +329,32 @@ export default function DepositDialog({
                 <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
                   <Input
                     value={utrNumber}
-                    onChange={e => {
-                      setUtrNumber(e.target.value);
-                      setUtrVerified(false);
-                    }}
+                    onChange={e => setUtrNumber(e.target.value.replace(/\s/g, '').slice(0, 64))}
                     placeholder="12-digit UTR from your payment app"
                     className="min-w-0 w-full"
                     disabled={sessionExpired}
                   />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    className="w-full shrink-0 sm:w-auto"
-                    onClick={verifyUtr}
-                    disabled={verifying || missingUtr || utrVerified || sessionExpired}
-                  >
-                    {verifying ? <Loader2 className="h-4 w-4 animate-spin" /> : utrVerified ? 'Verified' : 'Verify'}
-                  </Button>
                 </div>
-                {utrVerified && (
-                  <p className="flex items-center gap-1 text-xs text-emerald-600">
-                    <CheckCircle2 className="h-3.5 w-3.5" /> UTR verified
-                  </p>
-                )}
                 <p className="text-xs text-muted-foreground">
-                  Find the UTR number in your payment app's transaction history after paying.
+                  Enter the reference shown in your payment app. It is not verified automatically; the admin checks the actual payment before crediting your wallet.
                 </p>
+              </div>
+              <div className="w-full space-y-1.5 text-left">
+                <Label>Paid from UPI ID *</Label>
+                <Input
+                  value={payerUpiId}
+                  onChange={e => setPayerUpiId(e.target.value.trim().slice(0, 128))}
+                  placeholder="name@bank"
+                  autoComplete="off"
+                  disabled={sessionExpired}
+                />
+              </div>
               </div>
             </div>
             <DialogFooter className="flex-col gap-2 sm:flex-col">
               <Button
                 onClick={confirmPayment}
-                disabled={submitting || missingUtr || !utrVerified || sessionExpired}
+                disabled={submitting || missingUtr || missingPayerUpiId || sessionExpired}
                 className="w-full"
               >
                 {submitting ? (

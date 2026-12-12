@@ -74,6 +74,7 @@ export default function DepositDialog({
   const [payerUpiId, setPayerUpiId] = useState('');
   const [clientRef, setClientRef] = useState('');
   const [assignedUpi, setAssignedUpi] = useState('');
+  const [assignedQrImageUrl, setAssignedQrImageUrl] = useState('');
   const [gatewayId, setGatewayId] = useState<number | null>(null);
   const [creditedAmount, setCreditedAmount] = useState(0);
   const [pendingSubmission, setPendingSubmission] = useState(false);
@@ -102,6 +103,7 @@ export default function DepositDialog({
     setPayerUpiId('');
     setClientRef('');
     setAssignedUpi('');
+    setAssignedQrImageUrl('');
     setGatewayId(null);
     setCreditedAmount(0);
     setPendingSubmission(false);
@@ -127,6 +129,7 @@ export default function DepositDialog({
           return;
         }
         setAssignedUpi(row.upi_id);
+        setAssignedQrImageUrl(typeof row.qr_image_url === 'string' ? row.qr_image_url : '');
         setGatewayId(null);
         setSessionExpiresAt(Date.now() + DEPOSIT_SESSION_MINUTES * 60 * 1000);
       } else {
@@ -134,6 +137,7 @@ export default function DepositDialog({
         const gatewayRow = Array.isArray(gatewayRows) ? gatewayRows[0] : null;
         setGatewayId(gatewayRow?.id ?? null);
         setAssignedUpi('');
+        setAssignedQrImageUrl('');
       }
       setClientRef(`dep_${playerId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
       setStep('pay');
@@ -298,6 +302,15 @@ export default function DepositDialog({
                 {sessionExpired ? <TimerOff className="h-3.5 w-3.5" /> : <Clock3 className="h-3.5 w-3.5" />}
                 {sessionExpired ? 'Session expired' : `Expires in ${formatCountdown(remainingMs)}`}
               </div>
+              {assignedQrImageUrl && (
+                <div className={`space-y-2 text-center ${sessionExpired ? 'opacity-30' : ''}`}>
+                  <p className="text-xs font-medium text-muted-foreground">Admin-uploaded UPI QR</p>
+                  <div className="rounded-xl border border-border bg-white p-3">
+                    <img src={assignedQrImageUrl} alt="Admin uploaded UPI payment QR" className="mx-auto max-h-52 max-w-full object-contain" />
+                  </div>
+                  <p className="max-w-xs text-xs text-muted-foreground">If this QR does not fill the amount automatically, enter the amount shown before paying.</p>
+                </div>
+              )}
               <div
                 ref={qrContainerRef}
                 className={`rounded-xl border border-border bg-white p-4 ${sessionExpired ? 'opacity-30' : ''}`}

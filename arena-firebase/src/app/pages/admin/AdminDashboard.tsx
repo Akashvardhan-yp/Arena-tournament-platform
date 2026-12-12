@@ -20,7 +20,7 @@ type Overview = {
 };
 
 export default function AdminDashboard() {
-  const [rows, loading]: [Overview[], boolean, Error | null, () => Promise<void>] = useLoadAction(
+  const [rows, loading, error]: [Overview[], boolean, Error | null, () => Promise<void>] = useLoadAction(
     loadAnalyticsOverview,
     [],
     {},
@@ -71,6 +71,8 @@ export default function AdminDashboard() {
       <PageHeader title="Admin Dashboard" description="Overview of platform activity." />
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading analytics...</p>
+      ) : error ? (
+        <p className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">Analytics could not be loaded: {error.message}</p>
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {cards.map(c => (

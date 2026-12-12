@@ -22,7 +22,7 @@ export default function AppLogo({ size = 'md', showWordmark = true, className }:
   return (
     <div className={cn('flex items-center gap-2', className)}>
       <img
-        src="/arena-league-logo.webp"
+        src="/arena-league-logo.svg"
         alt="Arena League"
         className={cn('block shrink-0 object-contain', imageSizes[size])}
       />

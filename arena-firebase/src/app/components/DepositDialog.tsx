@@ -111,16 +111,14 @@ export default function DepositDialog({
   };
 
   const startPayment = async () => {
-    if (!isManualUpi) {
-      toast.error('Gateway checkout is not ready yet. Please use Manual UPI until secure payment verification is enabled.');
-      return;
-    }
     if (!validAmount) {
       toast.error(`Enter an amount between ${formatCurrency(MIN_DEPOSIT)} and ${formatCurrency(MAX_DEPOSIT)}.`);
       return;
     }
     setReserving(true);
     try {
+      const ref = `dep_${playerId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+      setClientRef(ref);
       if (isManualUpi) {
         const rows = await reserveUpi({});
         const row = Array.isArray(rows) ? rows[0] : null;
@@ -132,18 +130,42 @@ export default function DepositDialog({
         setAssignedQrImageUrl(typeof row.qr_image_url === 'string' ? row.qr_image_url : '');
         setGatewayId(null);
         setSessionExpiresAt(Date.now() + DEPOSIT_SESSION_MINUTES * 60 * 1000);
-      } else {
-        const gatewayRows = await reserveGateway({});
-        const gatewayRow = Array.isArray(gatewayRows) ? gatewayRows[0] : null;
-        setGatewayId(gatewayRow?.id ?? null);
-        setAssignedUpi('');
-        setAssignedQrImageUrl('');
+        setStep('pay');
+        return;
       }
-      setClientRef(`dep_${playerId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
-      setStep('pay');
+
+      // Create the pending wallet deposit on the server before opening ZapUPI.
+      // The browser redirect is not payment proof; only the verified webhook credits the wallet.
+      const gatewayRows = await reserveGateway({});
+      const gateway = Array.isArray(gatewayRows) ? gatewayRows[0] : null;
+      if (!gateway?.id) throw new Error('ZapUPI is not configured as an active deposit gateway.');
+      setGatewayId(gateway.id);
+      const created = await createDeposit({
+        playerId,
+        amount: amountValue,
+        referenceNote: note || null,
+        upiId: null,
+        paymentGatewayId: gateway.id,
+        clientRef: ref,
+        isManualUpi: false,
+        payerUpiId: null,
+        utrNumber: null,
+        feeAmount: calcPlatformFee(amountValue),
+        displayFeeAmount: calcDisplayFee(amountValue),
+        netAmount: calcNetAmount(amountValue),
+        sessionExpiresAt: null,
+      });
+      const deposit = Array.isArray(created) ? created[0] : null;
+      if (!deposit?.checkoutUrl || !String(deposit.checkoutUrl).startsWith('https://pay.zapupi.com/')) {
+        throw new Error('ZapUPI did not return a valid checkout link. No payment was started.');
+      }
+      setCreditedAmount(Number(deposit.amount ?? amountValue));
+      setPendingSubmission(true);
+      onSuccess();
+      window.location.assign(deposit.checkoutUrl);
     } catch (err: unknown) {
       toast.error(err instanceof Error
-        ? `Deposit service unavailable: ${err.message}. Do not transfer money until this is fixed.`
+        ? `Deposit service unavailable: ${err.message}`
         : 'Deposit service unavailable. Do not transfer money until the administrator fixes it.');
     } finally {
       setReserving(false);

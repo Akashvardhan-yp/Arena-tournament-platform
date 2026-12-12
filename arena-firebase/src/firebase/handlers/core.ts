@@ -2337,15 +2337,6 @@ export const core: Record<string, Handler> = {
   },
 
   // ---------------- Arena Pass perks and partner deals ----------------
-  loadAllArenaPassPerks: async (_p, c) => {
-    adminOnly(c);
-    const [perks, plans] = await Promise.all([rows('arena_pass_perks'), rows('arena_pass_plans')]);
-    const planById = new Map(plans.map(plan => [String(plan.id), plan]));
-    return perks
-      .map(perk => ({ ...perk, plan_name: planById.get(String(perk.plan_id))?.name ?? null,
-        tier_key: planById.get(String(perk.plan_id))?.tier_key ?? null }))
-      .sort((a,b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || Number(a.id) - Number(b.id));
-  },
   createArenaPassPerk: async (p, c) => {
     adminOnly(c);
     const planId = Number(p.planId), title = String(p.title || '').trim().slice(0,120);
@@ -2375,7 +2366,7 @@ export const core: Record<string, Handler> = {
   createArenaPassPartnerDeal: async (p, c) => {
     adminOnly(c);
     const title = String(p.title || '').trim().slice(0,140);
-    const planIds = [...new Set((Array.isArray(p.eligiblePlanIds) ? p.eligiblePlanIds : []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+    const planIds: number[] = Array.from(new Set<number>((Array.isArray(p.eligiblePlanIds) ? p.eligiblePlanIds : []).map((id: any) => Number(id)).filter((id: number) => Number.isInteger(id) && id > 0)));
     if (!title || !planIds.length) throw new Error('Enter a deal title and choose at least one eligible tier.');
     const plans = await Promise.all(planIds.map(id => one('arena_pass_plans', id)));
     if (plans.some(plan => !plan)) throw new Error('One or more selected Arena Pass tiers do not exist.');
@@ -2393,7 +2384,7 @@ export const core: Record<string, Handler> = {
     const old = await one('arena_pass_partner_deals', p.id);
     if (!old) throw new Error('Arena Pass partner deal not found.');
     const title = String(p.title || '').trim().slice(0,140);
-    const planIds = [...new Set((Array.isArray(p.eligiblePlanIds) ? p.eligiblePlanIds : []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+    const planIds: number[] = Array.from(new Set<number>((Array.isArray(p.eligiblePlanIds) ? p.eligiblePlanIds : []).map((id: any) => Number(id)).filter((id: number) => Number.isInteger(id) && id > 0)));
     if (!title || !planIds.length) throw new Error('Enter a deal title and choose at least one eligible tier.');
     const plans = await Promise.all(planIds.map(id => one('arena_pass_plans', id)));
     if (plans.some(plan => !plan)) throw new Error('One or more selected Arena Pass tiers do not exist.');
@@ -2508,7 +2499,7 @@ export const core: Record<string, Handler> = {
       throw new Error('Enter a valid tournament, round, match number, and distinct registered players.');
     }
     const [tournament, registrations] = await Promise.all([
-      one('tournaments', tournamentId) ?? one('public_tournaments', tournamentId),
+      (async () => (await one('tournaments', tournamentId)) ?? (await one('public_tournaments', tournamentId)))(),
       rows('registrations', where('tournament_id', '==', tournamentId)),
     ]);
     if (!tournament) throw new Error('Tournament not found.');
@@ -2540,9 +2531,11 @@ export const core: Record<string, Handler> = {
       const snapshot = await tx.get(matchRef);
       if (!snapshot.exists()) throw new Error('Match not found.');
       const match = snapshot.data();
-      const winnerId = status === 'completed' && playerAScore !== null && playerBScore !== null && playerAScore !== playerBScore
-        ? (playerAScore > playerBScore ? Number(match.player_a_id) : Number(match.player_b_id))
-        : null;
+      const winnerId = status !== 'completed' ? null
+        : Number(match.player_b_id) > 0
+          ? (playerAScore !== null && playerBScore !== null && playerAScore !== playerBScore
+            ? (playerAScore > playerBScore ? Number(match.player_a_id) : Number(match.player_b_id)) : null)
+          : (playerAScore !== null ? Number(match.player_a_id) : null);
       if (winnerId !== null && ![Number(match.player_a_id), Number(match.player_b_id)].includes(winnerId)) {
         throw new Error('Winner must be one of the players in this match.');
       }
@@ -2557,7 +2550,8 @@ export const core: Record<string, Handler> = {
     const id = Number(p.id);
     const match = await one('matches', id);
     if (!match) throw new Error('Match not found.');
-    const prizes = await rows('wallet_transactions', where('match_id', '==', id), where('type', '==', 'prize'), limit(1));
+    const linkedTransactions = await rows('wallet_transactions', where('match_id', '==', id), limit(100));
+    const prizes = linkedTransactions.filter(item => item.type === 'prize');
     if (prizes.length) throw new Error('This match has prize transactions. Keep the match record to preserve the wallet audit trail.');
     const matchRef = doc(db, 'matches', String(id));
     await runTransaction(db, async tx => {

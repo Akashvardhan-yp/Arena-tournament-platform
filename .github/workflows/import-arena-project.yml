@@ -1,18 +1,105 @@
-name: Import Arena League project and build
+name: Build and deploy Arena League
 on:
   push:
+    branches: [main]
     paths:
       - '.github/workflows/import-arena-project.yml'
       - 'website/**'
       - 'arena-firebase/**'
   workflow_dispatch:
+
 permissions:
   contents: write
+
 concurrency:
   group: arena-league-build-${{ github.ref }}
   cancel-in-progress: true
+
 jobs:
-  build-and-deploy:
+  website-deploy:
+    name: Build and deploy website
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Validate Firebase web configuration
+        env:
+          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
+          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
+          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
+          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
+          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
+        run: |
+          for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID; do
+            value="${!key}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            if [[ "${value:0:1}" == '"' && "${value: -1}" == '"' ]]; then
+              value="${value:1:${#value}-2}"
+            elif [[ "${value:0:1}" == "'" && "${value: -1}" == "'" ]]; then
+              value="${value:1:${#value}-2}"
+            fi
+            printf -v "$key" '%s' "$value"
+            export "$key"
+            if [ -z "$value" ]; then
+              echo "::error::Missing GitHub Actions secret: $key"
+              exit 1
+            fi
+          done
+          if [[ ! "$VITE_FB_API_KEY" =~ ^AIza[A-Za-z0-9_-]{30,}$ ]]; then
+            echo "::error::VITE_FB_API_KEY is not a valid-looking Firebase API key."
+            exit 1
+          fi
+          if [ "$VITE_FB_PROJECT_ID" != "arena-tournament-ece06" ]; then
+            echo "::error::Firebase project secret does not match the Arena League project."
+            exit 1
+          fi
+      - name: Install website dependencies
+        working-directory: website
+        run: npm install
+      - name: Type-check website
+        working-directory: website
+        env:
+          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
+          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
+          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
+          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
+          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
+        run: npm run typecheck
+      - name: Build website
+        working-directory: website
+        env:
+          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
+          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
+          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
+          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
+          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
+        run: npm run build
+      - name: Deploy website and Firestore rules
+        working-directory: arena-firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FIREBASE_PROJECT_ID" ]; then
+            echo "::error::Firebase deployment secrets are missing."
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
+          rm -rf ./dist
+          mkdir -p ./dist
+          cp -R ../website/dist/. ./dist/
+          test -s ./dist/index.html
+          npx --yes firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive
+
+  android-apk:
+    name: Build Android APK
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -30,8 +117,46 @@ jobs:
           packages: 'platform-tools'
       - name: Install Android SDK packages
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
-      - name: Set up Gradle dependency cache
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Validate Firebase web configuration
+        env:
+          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
+          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
+          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
+          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
+          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
+        run: |
+          for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID; do
+            value="${!key}"
+            value="${value#"${value%%[![:space:]]*}"}"
+            value="${value%"${value##*[![:space:]]}"}"
+            if [[ "${value:0:1}" == '"' && "${value: -1}" == '"' ]]; then
+              value="${value:1:${#value}-2}"
+            elif [[ "${value:0:1}" == "'" && "${value: -1}" == "'" ]]; then
+              value="${value:1:${#value}-2}"
+            fi
+            printf -v "$key" '%s' "$value"
+            export "$key"
+            if [ -z "$value" ]; then
+              echo "::error::Missing GitHub Actions secret: $key"
+              exit 1
+            fi
+          done
+          if [[ ! "$VITE_FB_API_KEY" =~ ^AIza[A-Za-z0-9_-]{30,}$ ]]; then
+            echo "::error::VITE_FB_API_KEY is not a valid-looking Firebase API key."
+            exit 1
+          fi
+          if [ "$VITE_FB_PROJECT_ID" != "arena-tournament-ece06" ]; then
+            echo "::error::Firebase project secret does not match the Arena League project."
+            exit 1
+          fi
+      - name: Install app dependencies and add Android platform
+        working-directory: arena-firebase
+        run: |
+          npm install
+          npm run typecheck
+          npx cap add android
       - name: Build Android debug APK
         working-directory: arena-firebase
         env:
@@ -42,72 +167,8 @@ jobs:
           VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
           VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
         run: |
-          for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID; do
-            value="${!key}"
-            value="${value#"${value%%[![:space:]]*}"}"
-            value="${value%"${value##*[![:space:]]}"}"
-            if [[ "${value:0:1}" == '"' && "${value: -1}" == '"' ]]; then
-              value="${value:1:${#value}-2}"
-            elif [[ "${value:0:1}" == "'" && "${value: -1}" == "'" ]]; then
-              value="${value:1:${#value}-2}"
-            fi
-            printf -v "$key" '%s' "$value"
-            export "$key"
-            if [ -z "$value" ]; then
-              echo "::error::Missing GitHub Actions secret: $key"
-              exit 1
-            fi
-          done
-          if [[ ! "$VITE_FB_API_KEY" =~ ^AIza[A-Za-z0-9_-]{30,}$ ]]; then
-            echo "::error::VITE_FB_API_KEY is not a valid-looking Firebase API key. Check the Firebase Web App config in GitHub Actions secrets."
-            exit 1
-          fi
-          if [ "$VITE_FB_PROJECT_ID" != "arena-tournament-ece06" ]; then
-            echo "::error::Firebase project secret does not match arena-tournament-ece06."
-            exit 1
-          fi
-          npm install
-          npm run typecheck
-          npx cap add android
           npm run apk:debug
           cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ArenaLeague.apk
-      - name: Build website
-        working-directory: website
-        env:
-          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
-          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
-          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
-          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
-          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
-          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
-        run: |
-          for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID; do
-            value="${!key}"
-            value="${value#"${value%%[![:space:]]*}"}"
-            value="${value%"${value##*[![:space:]]}"}"
-            if [[ "${value:0:1}" == '"' && "${value: -1}" == '"' ]]; then
-              value="${value:1:${#value}-2}"
-            elif [[ "${value:0:1}" == "'" && "${value: -1}" == "'" ]]; then
-              value="${value:1:${#value}-2}"
-            fi
-            printf -v "$key" '%s' "$value"
-            export "$key"
-            if [ -z "$value" ]; then
-              echo "::error::Missing GitHub Actions secret: $key"
-              exit 1
-            fi
-          done
-          if [[ ! "$VITE_FB_API_KEY" =~ ^AIza[A-Za-z0-9_-]{30,}$ ]]; then
-            echo "::error::VITE_FB_API_KEY is not a valid-looking Firebase API key. Check the Firebase Web App config in GitHub Actions secrets."
-            exit 1
-          fi
-          if [ "$VITE_FB_PROJECT_ID" != "arena-tournament-ece06" ]; then
-            echo "::error::Firebase project secret does not match arena-tournament-ece06."
-            exit 1
-          fi
-          npm install
-          npm run typecheck
-          npm run build
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
@@ -121,20 +182,3 @@ jobs:
           name: Arena League Android build ${{ github.run_number }}
           files: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
           fail_on_unmatched_files: true
-      - name: Deploy website to Firebase Hosting
-        working-directory: arena-firebase
-        env:
-          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-          FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
-        run: |
-          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FIREBASE_PROJECT_ID" ]; then
-            echo "Required Firebase deployment secrets are missing."
-            exit 1
-          fi
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
-          rm -rf ./dist
-          mkdir -p ./dist
-          cp -R ../website/dist/. ./dist/
-          test -s ./dist/index.html
-          npx --yes firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive

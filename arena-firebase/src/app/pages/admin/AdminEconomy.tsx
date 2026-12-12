@@ -34,7 +34,7 @@ const Section = ({ title, desc, children }: { title: string; desc?: string; chil
 );
 
 export default function AdminEconomy() {
-  const [rowsData, loading, , refresh] = useLoadAction<Eco[]>(loadEconomySettings, [], {});
+  const [rowsData, loading, loadError, refresh] = useLoadAction<Eco[]>(loadEconomySettings, [], {});
   const [save, saving] = useMutateAction(saveEconomySettings);
   const [search, setSearch] = useState('');
   const [found, setFound] = useState<any[]>([]);
@@ -53,7 +53,18 @@ export default function AdminEconomy() {
     return () => clearTimeout(t);
   }, [search, searchPlayers]);
 
-  if (!eco) return <p className="text-sm text-muted-foreground">{loading ? 'Loading…' : 'Could not load settings.'}</p>;
+  if (!eco) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title="Economy & Rewards" description="Manage platform charges, bonuses and reward settings." />
+        <Card><CardContent className="space-y-3 p-5 text-sm">
+          <p className="font-medium">{loading ? 'Loading economy settings…' : 'Economy settings could not be loaded.'}</p>
+          {!loading && <p className="text-muted-foreground">{loadError?.message || 'Check your admin access and Firebase connection, then retry.'}</p>}
+          <Button variant="outline" onClick={refresh} disabled={loading}>Retry</Button>
+        </CardContent></Card>
+      </div>
+    );
+  }
   const set = (k: string, v: any) => setEco((e: Eco) => ({ ...e, [k]: v }));
   const setIn = (g: string, k: string, v: any) => setEco((e: Eco) => ({ ...e, [g]: { ...e[g], [k]: v } }));
   const rewards: { rank: number; reward: number }[] = eco.referral.leaderboard_rewards;
@@ -73,6 +84,15 @@ export default function AdminEconomy() {
     <div className="space-y-6">
       <PageHeader title="Economy & Rewards" description="Every charge, bonus and reward in the app is controlled from here."
         action={<Button onClick={onSave} disabled={saving}>{saving ? 'Saving…' : 'Save all changes'}</Button>} />
+
+      <Card className="border-amber-500/30 bg-amber-500/5">
+        <CardContent className="space-y-1 p-4 text-sm">
+          <p className="font-semibold">Backend reward operations are not deployed</p>
+          <p className="text-xs text-muted-foreground">
+            This screen can save economy settings. Granting bonuses, paying referral rewards, deposits, withdrawals and other wallet changes require the secure Firebase Functions backend to be deployed and tested. These operations will not work on the current Spark-only setup; do not promise or issue real-money rewards until this is resolved.
+          </p>
+        </CardContent>
+      </Card>
 
       <Section title="Charges & limits" desc="Players can withdraw winnings only. Deposits and bonus are never withdrawable.">
         <Num label="Deposit fee (%)" value={eco.deposit_fee_percent} onChange={v => set('deposit_fee_percent', v)} />

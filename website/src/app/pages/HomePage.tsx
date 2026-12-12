@@ -1,6 +1,7 @@
 import { useLoadAction } from '@arena/firebase-data';
 import SiteHeader from '@/app/components/public/SiteHeader';
 import HeroSection from '@/app/components/public/HeroSection';
+import PlatformGuideSection from '@/app/components/public/PlatformGuideSection';
 import TrustBadgesGrid from '@/app/components/public/TrustBadgesGrid';
 import StatsStrip from '@/app/components/public/StatsStrip';
 import GamesSection from '@/app/components/public/GamesSection';
@@ -66,6 +67,8 @@ function HomePage() {
       <SiteHeader siteName={settings?.site_name} downloadUrl={download.url} />
 
       <HeroSection settings={settings} downloadUrl={download.url} downloadVersion={download.version} />
+
+      <PlatformGuideSection />
 
       {settings?.trust_enabled !== false ? <TrustBadgesGrid badges={(badges as TrustBadge[]) ?? []} /> : null}
 

@@ -60,6 +60,10 @@ export const submitDeposit = onCall(async req => {
   const { email } = requireAuth(req);
   const eco = await getEconomy();
   const p = await myPlayer(email);
+  const depositMode = (await db.doc('settings/deposit_mode').get()).data()?.deposit_mode ?? 'manual_upi';
+  if (depositMode !== 'manual_upi' || req.data?.method !== 'manual_upi') {
+    throw new HttpsError('failed-precondition', 'Gateway deposits are disabled until provider checkout, signed webhook verification and legal approval are completed.');
+  }
   const amount = round2(+req.data?.amount);
   if (!(amount >= eco.min_deposit && amount <= eco.max_deposit)) throw new HttpsError('invalid-argument', `Deposit must be ₹${eco.min_deposit}–₹${eco.max_deposit}`);
   const clientRef = String(req.data?.clientRef || '');
@@ -162,6 +166,10 @@ export const requestWithdrawal = onCall(async req => {
   const { email } = requireAuth(req);
   const eco = await getEconomy();
   const p = await myPlayer(email);
+  const payoutMethod = String(req.data?.payoutMethod || 'upi');
+  if (!['upi', 'redeem_code'].includes(payoutMethod)) {
+    throw new HttpsError('failed-precondition', 'Automatic gateway payouts are not connected. Choose a manual payout method.');
+  }
   const amount = round2(+req.data?.amount);
   if (!(amount >= eco.min_withdrawal)) throw new HttpsError('invalid-argument', `Minimum withdrawal is ₹${eco.min_withdrawal}`);
   const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
@@ -181,7 +189,8 @@ export const requestWithdrawal = onCall(async req => {
     tx.set(walletRef(p.id), { winnings: round2(b.winnings - amount), updated_at: now() }, { merge: true }); // held while pending
     tx.set(db.doc(`wallet_transactions/${id}`), {
       id, player_id: p.id, type: 'withdrawal', amount, status: 'pending', bucket: 'winnings', fee_amount: fee, net_amount: round2(amount - fee),
-      reference_note: req.data?.referenceNote || null, upi_id: req.data?.upiId || null, payout_method: req.data?.payoutMethod || 'upi',
+      reference_note: req.data?.referenceNote || null, upi_id: req.data?.upiId || null, payout_method: payoutMethod,
+      payout_execution: 'manual', // Approval records a manually completed transfer; it never sends funds.
       gmail: req.data?.gmail || null, cancellable_until: new Date(Date.now() + eco.withdrawal_cancel_minutes * 60000).toISOString(),
       created_at: now(), updated_at: now(),
     });

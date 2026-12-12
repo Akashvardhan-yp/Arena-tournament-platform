@@ -349,7 +349,6 @@ export default function DepositDialog({
                   disabled={sessionExpired}
                 />
               </div>
-              </div>
             </div>
             <DialogFooter className="flex-col gap-2 sm:flex-col">
               <Button

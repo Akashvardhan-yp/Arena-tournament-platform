@@ -17,6 +17,8 @@ function SiteHeader({ siteName, downloadUrl = '#download' }: SiteHeaderProps) {
         </Link>
 
         <nav className="hidden items-center gap-7 text-sm font-medium text-neutral-600 md:flex">
+          <a href="#about" className="hover:text-fuchsia-600">About</a>
+          <a href="#how-it-works" className="hover:text-fuchsia-600">How It Works</a>
           <a href="#games" className="hover:text-fuchsia-600">
             Games
           </a>
@@ -48,6 +50,14 @@ function SiteHeader({ siteName, downloadUrl = '#download' }: SiteHeaderProps) {
           </details>
         </div>
       </div>
+      <nav aria-label="Mobile site navigation" className="flex gap-5 overflow-x-auto border-t border-border/50 px-4 py-2 text-xs font-semibold text-neutral-600 md:hidden">
+        <a className="shrink-0" href="#about">About</a>
+        <a className="shrink-0" href="#how-it-works">How it works</a>
+        <a className="shrink-0" href="#games">Games</a>
+        <a className="shrink-0" href="#tournaments">Tournaments</a>
+        <a className="shrink-0" href="#fair-play">Fair play</a>
+        <a className="shrink-0" href="#faq">FAQ</a>
+      </nav>
     </header>
   );
 }

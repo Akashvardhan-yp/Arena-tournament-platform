@@ -4,8 +4,8 @@ import { action } from '@arena/firebase-data';
 // - isManualUpi = true  -> Manual UPI Approval: inserts a PENDING deposit
 //   with the payer's UTR number, no instant credit. Admin approval credits
 //   the wallet separately (see reviewDepositRequest).
-// - isManualUpi = false -> Payment Gateway: unchanged automated instant-credit
-//   flow (status 'approved' immediately), same as before this feature.
+// - isManualUpi = false -> blocked until a verified server-side gateway
+//   checkout/webhook is connected. Never trust a player's client-side claim.
 // Every deposit carries the real 0.52% platform fee (fee_amount/net_amount)
 // alongside the 0.5% fee shown to players (display_fee_amount) - both are
 // pre-computed client-side with the shared walletRules helpers and passed in.
@@ -23,15 +23,15 @@ function createDepositRequest() {
           p.id,
           'deposit',
           {{params.amount}}::numeric,
-          CASE WHEN {{params.isManualUpi}}::boolean THEN 'pending' ELSE 'approved' END,
+          'pending',
           {{params.referenceNote}},
           {{params.upiId}},
           {{params.paymentGatewayId}}::int,
-          CASE WHEN {{params.isManualUpi}}::boolean THEN NULL ELSE 'system:auto-deposit' END,
+          NULL,
           {{params.clientRef}},
-          CASE WHEN {{params.isManualUpi}}::boolean THEN 'manual_upi' ELSE 'gateway' END,
-          CASE WHEN {{params.isManualUpi}}::boolean THEN {{params.payerUpiId}} ELSE NULL END,
-          CASE WHEN {{params.isManualUpi}}::boolean THEN {{params.utrNumber}} ELSE NULL END,
+          'manual_upi',
+          {{params.payerUpiId}},
+          {{params.utrNumber}},
           {{params.feeAmount}}::numeric,
           {{params.displayFeeAmount}}::numeric,
           {{params.netAmount}}::numeric,
@@ -41,8 +41,9 @@ function createDepositRequest() {
           AND p.user_email = {{ user.email }}
           AND {{params.amount}}::numeric >= 51
           AND {{params.amount}}::numeric <= 200000
-          AND (NOT {{params.isManualUpi}}::boolean OR COALESCE({{params.payerUpiId}}, '') != '')
-          AND (NOT {{params.isManualUpi}}::boolean OR COALESCE({{params.utrNumber}}, '') != '')
+          AND {{params.isManualUpi}}::boolean
+          AND COALESCE({{params.payerUpiId}}, '') != ''
+          AND COALESCE({{params.utrNumber}}, '') != ''
           AND NOT EXISTS (
             SELECT 1 FROM wallet_transactions
             WHERE client_ref = {{params.clientRef}}

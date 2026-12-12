@@ -1,5 +1,7 @@
 export * from './wallet';
 export * from './growth';
+export * from './rewards';
+export * from './membership';
 import { onCall } from 'firebase-functions/v2/https';
 import { getAuth } from 'firebase-admin/auth';
 import { db, requireAuth, requireAdmin, HttpsError } from './common';

@@ -1038,8 +1038,8 @@ export const core: Record<string, Handler> = {
     adminOnly(c);
     const id = Number(p.id);
     if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid site settings record');
-    await patch('site_settings', id, {
-      site_name: String(p.siteName || '').slice(0, 100),
+    const values = {
+      site_name: String(p.siteName || 'Arena League').slice(0, 100),
       hero_headline: String(p.heroHeadline || '').slice(0, 200),
       hero_subtext: String(p.heroSubtext || '').slice(0, 600),
       hero_primary_cta_label: String(p.heroPrimaryCtaLabel || '').slice(0, 60),
@@ -1051,7 +1051,11 @@ export const core: Record<string, Handler> = {
       partner_enabled: !!p.partnerEnabled, comparison_enabled: !!p.comparisonEnabled,
       faq_enabled: !!p.faqEnabled, footer_text: String(p.footerText || '').slice(0, 1000),
       legal_notice: String(p.legalNotice || '').slice(0, 2000),
-    });
+      updated_at: new Date().toISOString(),
+    };
+    const existing = await one('site_settings', id);
+    if (existing) await patch('site_settings', id, values);
+    else await put('site_settings', { id, ...values, created_at: new Date().toISOString() });
     return { ok: true };
   },
   loadSiteFaqItems: async p => {

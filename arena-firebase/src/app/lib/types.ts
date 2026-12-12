@@ -411,6 +411,7 @@ export interface PaymentGatewaySetting {
   gateway_name: string;
   provider: PaymentGatewayProvider;
   api_key: string;
+  api_key_present?: boolean;
   api_secret: string | null;
   mode: 'test' | 'live';
   is_active: boolean;

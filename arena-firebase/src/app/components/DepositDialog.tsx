@@ -109,6 +109,10 @@ export default function DepositDialog({
   };
 
   const startPayment = async () => {
+    if (!isManualUpi) {
+      toast.error('Gateway checkout is not ready yet. Please use Manual UPI until secure payment verification is enabled.');
+      return;
+    }
     if (!validAmount) {
       toast.error(`Enter an amount between ${formatCurrency(MIN_DEPOSIT)} and ${formatCurrency(MAX_DEPOSIT)}.`);
       return;
@@ -378,8 +382,8 @@ export default function DepositDialog({
             </DialogHeader>
             <div className="flex flex-col items-center gap-4 py-2 text-center">
               <p className="text-sm text-muted-foreground">
-                Confirm to pay <span className="font-semibold">{formatCurrency(amountValue)}</span> through the
-                payment gateway. Your wallet will be credited instantly once the payment is confirmed.
+                Secure checkout for the selected gateway is not enabled yet. Please contact the administrator or use Manual UPI if it is available.
+                Do not send money using an unverified payment flow.
               </p>
             </div>
             <DialogFooter className="flex-col gap-2 sm:flex-col">

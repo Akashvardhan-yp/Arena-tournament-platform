@@ -8,6 +8,7 @@ import AdminArenaPassPlan from '@/app/pages/admin/AdminArenaPassPlan';
 import AdminArenaPassPerks from '@/app/pages/admin/AdminArenaPassPerks';
 import AdminArenaPassDeals from '@/app/pages/admin/AdminArenaPassDeals';
 import { Card, CardContent } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -16,7 +17,7 @@ import { TIER_ORDER } from '@/app/lib/arenaPassTiers';
 import type { ArenaPassPlan } from '@/app/lib/types';
 
 export default function AdminArenaPass() {
-  const [tiers, loading, , refresh]: [ArenaPassPlan[], boolean, Error | null, () => Promise<void>] = useLoadAction(
+  const [tiers, loading, error, refresh]: [ArenaPassPlan[], boolean, Error | null, () => Promise<void>] = useLoadAction(
     loadAllArenaPassPlans,
     [],
     {},
@@ -39,6 +40,18 @@ export default function AdminArenaPass() {
         </TabsList>
         <TabsContent value="plan" className="space-y-4">
           {loading && <p className="text-sm text-muted-foreground">Loading...</p>}
+          {error && (
+            <Card><CardContent className="space-y-2 p-4 text-sm">
+              <p className="font-medium">Could not load membership tiers.</p>
+              <p className="text-muted-foreground">{error.message}</p>
+              <Button size="sm" variant="outline" onClick={refresh}>Retry</Button>
+            </CardContent></Card>
+          )}
+          {!loading && !error && sortedTiers.length === 0 && (
+            <Card><CardContent className="p-4 text-sm text-muted-foreground">
+              No tiers found. Create or activate an Arena Pass tier to make it available to players.
+            </CardContent></Card>
+          )}
           {sortedTiers.map(tier => (
             <AdminArenaPassPlan key={tier.id} plan={tier} onSaved={refresh} />
           ))}

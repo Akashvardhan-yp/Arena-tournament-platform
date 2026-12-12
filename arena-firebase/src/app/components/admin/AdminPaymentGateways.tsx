@@ -43,6 +43,7 @@ const PROVIDER_OPTIONS: { value: PaymentGatewayProvider; label: string }[] = [
   { value: 'razorpay', label: 'Razorpay' },
   { value: 'cashfree', label: 'Cashfree' },
   { value: 'stripe', label: 'Stripe' },
+  { value: 'zapupi', label: 'ZapUPI' },
   { value: 'other', label: 'Other / Custom' },
 ];
 
@@ -153,7 +154,7 @@ export default function AdminPaymentGateways() {
       supportsDeposits: gatewayForm.supportsDeposits,
       supportsPayouts: gatewayForm.supportsPayouts,
       isPrimaryPayout: gatewayForm.supportsPayouts ? gatewayForm.isPrimaryPayout : false,
-      extraConfig: gatewayForm.provider === 'other' ? gatewayForm.cfg : null,
+      extraConfig: ['other', 'zapupi'].includes(gatewayForm.provider) ? gatewayForm.cfg : null,
     };
     try {
       if (isGatewayEdit) {
@@ -442,10 +443,12 @@ export default function AdminPaymentGateways() {
               </Select>
             </div>
 
-            {gatewayForm.provider === 'other' && (
+            {['other', 'zapupi'].includes(gatewayForm.provider) && (
               <div className="space-y-3 rounded-lg border border-border p-3">
                 <p className="text-xs text-muted-foreground">
-                  Any gateway with a REST "create order" API. Placeholders: {'{{amount}} {{amount_paise}} {{order_ref}} {{email}} {{callback_url}} {{api_key}} {{api_secret}}'}
+                  {gatewayForm.provider === 'zapupi'
+                    ? 'ZapUPI connection settings. Enter the API endpoint, authentication, response paths and webhook signature details supplied in your ZapUPI merchant dashboard. Do not enable Live until a real test payment and verified webhook have succeeded.'
+                    : 'Any gateway with a REST "create order" API. Placeholders:'}  {'{{amount}} {{amount_paise}} {{order_ref}} {{email}} {{callback_url}} {{api_key}} {{api_secret}}'}
                 </p>
                 {([
                   ['create_order_url', 'Create-order URL', 'https://api.example.com/v1/orders'],

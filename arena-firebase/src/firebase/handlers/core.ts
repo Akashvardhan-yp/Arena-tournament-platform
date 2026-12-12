@@ -2304,13 +2304,24 @@ export const core: Record<string, Handler> = {
   completeDueTransfers: async () => [], // wallet-to-wallet transfers: not ported yet
 
   // ---------------- deposits: manual UPI + any gateway ----------------
-  loadDepositModeSetting: async () => [{ id: 'deposit_mode', deposit_mode: 'manual_upi' }],
+  loadDepositModeSetting: async () => {
+    const setting = await one('settings', 'deposit_mode');
+    const mode = setting?.deposit_mode === 'both' ? 'both' : setting?.deposit_mode === 'gateway' ? 'gateway' : 'manual_upi';
+    return [{ id: 'deposit_mode', deposit_mode: mode }];
+  },
   updateDepositModeSetting: async (p, c) => {
     adminOnly(c);
-    if ((p.depositMode ?? p.mode) !== 'manual_upi') {
-      throw new Error('Gateway checkout is disabled until secure checkout and webhook verification are deployed and tested.');
+    const requestedMode = p.depositMode ?? p.mode;
+    const mode = ['gateway', 'both'].includes(requestedMode) ? requestedMode : 'manual_upi';
+    if (mode === 'gateway' || mode === 'both') {
+      const [gateways, rotation] = await Promise.all([rows('payment_gateway_settings'), one('settings', 'gateway_rotation')]);
+      const activeZap = gateways.find(g =>
+        String(g.provider || '').toLowerCase() === 'zapupi' && g.is_active === true
+        && g.supports_deposits === true && typeof g.api_key === 'string' && g.api_key.trim().length > 0);
+      if (!activeZap) throw new Error('Add your ZapUPI API key and activate ZapUPI under Admin → Payment Gateways first.');
+      if (!rotation?.rotate_usage && !activeZap.is_primary) throw new Error('Set ZapUPI as Primary Deposit before enabling gateway deposits.');
     }
-    await put('settings', { id: 'deposit_mode', deposit_mode: 'manual_upi', updated_by: c.email, updated_at: new Date().toISOString() });
+    await put('settings', { id: 'deposit_mode', deposit_mode: mode, updated_by: c.email, updated_at: new Date().toISOString() });
   },
   reserveDepositUpi: async () => [await call('pickUpi')],
   reserveDepositGateway: async () => [await call('pickGateway')],
@@ -2328,7 +2339,7 @@ export const core: Record<string, Handler> = {
       .map(t => ({ ...t, username: by.get(t.player_id)?.username, user_email: by.get(t.player_id)?.user_email, matches_since_deposit: 0 }));
   },
   reviewWalletRequest: async (p, c) => { adminOnly(c); await call('reviewWithdrawal', { id: p.id, status: p.status, redeemCode: p.redeemCode }); },
-  loadAllPaymentGatewaySettings: async (p, c) => { adminOnly(c); return (await rows('payment_gateway_settings')).sort((a, b) => a.sort_order - b.sort_order); },
+  loadAllPaymentGatewaySettings: async (p, c) => { adminOnly(c); return (await rows('payment_gateway_settings')).sort((a, b) => a.sort_order - b.sort_order).map(g => ({ ...g, api_key: '', api_key_present: !!g.api_key })); },
   createPaymentGatewaySetting: async (p, c) => {
     adminOnly(c);
     await demote(p);
@@ -3334,7 +3345,7 @@ export const core: Record<string, Handler> = {
 };
 
 const gw = (p: any, c: Ctx, extra: any) => ({
-  ...(p.id ? {} : {}), gateway_name: p.gatewayName, provider: p.provider, api_key: p.apiKey, api_secret: p.apiSecret ?? null, mode: p.mode,
+  ...(p.id ? {} : {}), gateway_name: p.gatewayName, provider: p.provider, ...(typeof p.apiKey === 'string' && p.apiKey.trim() ? { api_key: p.apiKey.trim() } : {}), api_secret: p.apiSecret ?? null, mode: p.mode,
   is_primary: !!p.isPrimary, sort_order: p.sortOrder ?? 0, supports_deposits: !!p.supportsDeposits, supports_payouts: !!p.supportsPayouts,
   is_primary_payout: !!p.isPrimaryPayout, extra_config: p.extraConfig ?? null, updated_by: c.email, ...extra,
 });

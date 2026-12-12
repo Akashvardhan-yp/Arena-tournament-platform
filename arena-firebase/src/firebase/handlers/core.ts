@@ -2020,6 +2020,22 @@ export const core: Record<string, Handler> = {
       coin_balance: activeCoins.reduce((sum, t) => sum + (Number(t.amount) || 0), 0),
     }];
   },
+  claimDailyCheckIn: async (_p, c) => {
+    if (!(await me(c))) throw new Error('Player profile not found.');
+    return call('claimDailyCheckIn', {});
+  },
+  claimDailyQuestReward: async (_p, c) => {
+    if (!(await me(c))) throw new Error('Player profile not found.');
+    return call('claimDailyQuestReward', {});
+  },
+  subscribeArenaPass: async (p, c) => {
+    if (!(await me(c))) throw new Error('Player profile not found.');
+    return [await call('subscribeArenaPass', { planId: p.planId, durationKey: p.durationKey })];
+  },
+  cancelArenaPassSubscription: async (p, c) => {
+    if (!(await me(c))) throw new Error('Player profile not found.');
+    return call('cancelArenaPassSubscription', { subscriptionId: p.subscriptionId });
+  },
   loadLeaderboardUnlockStatus: async (p, c) => {
     const profile = await me(c);
     if (!profile) return [];

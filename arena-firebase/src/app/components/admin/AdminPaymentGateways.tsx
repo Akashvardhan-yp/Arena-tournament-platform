@@ -119,7 +119,7 @@ export default function AdminPaymentGateways() {
       provider: g.provider ?? 'other',
       apiKey: g.api_key,
       apiSecret: g.api_secret ?? '',
-      mode: g.mode === 'live' ? 'live' : 'test',
+      mode: 'test',
       sortOrder: g.sort_order,
       isPrimary: g.is_primary,
       supportsDeposits: g.supports_deposits,
@@ -148,7 +148,7 @@ export default function AdminPaymentGateways() {
       provider: gatewayForm.provider,
       apiKey: gatewayForm.apiKey.trim(),
       apiSecret: gatewayForm.apiSecret.trim() || null,
-      mode: gatewayForm.mode,
+      mode: 'test',
       sortOrder: gatewayForm.sortOrder,
       isPrimary: gatewayForm.isPrimary,
       supportsDeposits: gatewayForm.supportsDeposits,
@@ -345,8 +345,8 @@ export default function AdminPaymentGateways() {
               <Badge variant="outline" className="bg-primary/10 text-primary">
                 {g.usage_count} used
               </Badge>
-              <Badge variant="outline" className={g.mode === 'live' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-600'}>
-                {g.mode === 'live' ? 'Live' : 'Test'}
+              <Badge variant="outline" className="bg-amber-500/10 text-amber-600">
+                Test config only
               </Badge>
               <div className="flex items-center gap-2">
                 <Switch checked={g.is_active} onCheckedChange={() => toggleGatewayActive(g)} />
@@ -424,7 +424,8 @@ export default function AdminPaymentGateways() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label>Mode</Label>
+              <Label>Mode — test configuration only</Label>
+              <p className="text-xs text-muted-foreground">Live checkout is locked until the provider-specific checkout, signed payment verification, deployment and launch checks are complete.</p>
               <Select
                 value={gatewayForm.mode}
                 onValueChange={v => setGatewayForm(f => ({ ...f, mode: v as 'test' | 'live' }))}
@@ -434,7 +435,6 @@ export default function AdminPaymentGateways() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="test">Test</SelectItem>
-                  <SelectItem value="live">Live</SelectItem>
                 </SelectContent>
               </Select>
             </div>

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllPaymentGatewaySettings from '@/actions/loadAllPaymentGatewaySettings';
 import createPaymentGatewaySetting from '@/actions/createPaymentGatewaySetting';
@@ -99,7 +99,10 @@ export default function AdminPaymentGateways() {
   const isGatewayEdit = gatewayForm.id > 0;
   const [gatewayToDelete, setGatewayToDelete] = useState<PaymentGatewaySetting | null>(null);
 
-  const sortedGateways = [...(gateways ?? [])].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
+  const sortedGateways = useMemo(
+    () => [...(gateways ?? [])].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id),
+    [gateways],
+  );
   const primaryGateway = sortedGateways.find(g => g.is_primary && g.is_active);
   const primaryPayoutGateway = sortedGateways.find(g => g.is_primary_payout && g.is_active);
 

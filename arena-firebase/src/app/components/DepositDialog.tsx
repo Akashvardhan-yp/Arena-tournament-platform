@@ -137,8 +137,10 @@ export default function DepositDialog({
       }
       setClientRef(`dep_${playerId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`);
       setStep('pay');
-    } catch {
-      toast.error('Failed to prepare deposit. Please try again.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error
+        ? `Deposit service unavailable: ${err.message}. Do not transfer money until this is fixed.`
+        : 'Deposit service unavailable. Do not transfer money until the administrator fixes it.');
     } finally {
       setReserving(false);
     }
@@ -178,8 +180,10 @@ export default function DepositDialog({
       setPendingSubmission(row.status === 'pending');
       setStep('done');
       onSuccess();
-    } catch {
-      toast.error('Failed to submit deposit. If money was deducted, contact support with your reference.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error
+        ? `Deposit request was not recorded: ${err.message}. Keep your UTR and contact the administrator.`
+        : 'Deposit request was not recorded. Keep your UTR and contact the administrator.');
     }
   };
 
@@ -387,15 +391,6 @@ export default function DepositDialog({
               </p>
             </div>
             <DialogFooter className="flex-col gap-2 sm:flex-col">
-              <Button onClick={confirmPayment} disabled={submitting} className="w-full">
-                {submitting ? (
-                  <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Confirming...
-                  </>
-                ) : (
-                  "I've completed the payment"
-                )}
-              </Button>
               <Button variant="ghost" onClick={() => setStep('amount')} disabled={submitting} className="w-full">
                 Back
               </Button>

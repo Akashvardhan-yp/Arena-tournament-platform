@@ -82,6 +82,11 @@ export default function SlotBookingDialog({
     }
     let cancelled = false;
     setLockError(null);
+    if (!isFree) {
+      setLocked(false);
+      setLockError('Paid and wallet-entry tournaments are temporarily disabled. The prize and payout model must be reviewed for Indian law and secure wallet settlement must be deployed before money can be collected.');
+      return () => { cancelled = true; };
+    }
     lockSlotsAction({ tournamentId: tournament.id, playerId, slotNumbers })
       .then(rows => {
         if (cancelled) return;
@@ -106,7 +111,7 @@ export default function SlotBookingDialog({
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, tournament.id, playerId, slotNumbers.join(',')]);
+  }, [open, isFree, tournament.id, playerId, slotNumbers.join(',')]);
 
   const handleClose = (nextOpen: boolean) => {
     if (!nextOpen && locked) {

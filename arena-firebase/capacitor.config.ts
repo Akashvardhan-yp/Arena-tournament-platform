@@ -4,12 +4,6 @@ const config: CapacitorConfig = {
   appName: 'Arena League',
   webDir: 'dist',
   android: { allowMixedContent: false },
-  plugins: {
-    SplashScreen: {
-      launchShowDuration: 0,
-      launchAutoHide: true,
-      showSpinner: false,
-    },
-  },
+  plugins: { SplashScreen: { launchShowDuration: 800 } },
 };
 export default config;

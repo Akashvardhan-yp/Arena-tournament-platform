@@ -229,7 +229,8 @@ service cloud.firestore {
       allow delete: if isAdmin() || owns(resource.data.locked_by_player_id);
     }
     match /registrations/{id} {
-      allow read: if signedIn();
+      // Player queries must be scoped to their own profile; admins retain full management access.
+      allow read: if isAdmin() || owns(resource.data.player_id);
       allow create: if signedIn()
         && owns(request.resource.data.player_id)
         && request.resource.data.booked_by_player_id == request.resource.data.player_id

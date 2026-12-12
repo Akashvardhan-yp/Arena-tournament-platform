@@ -1,6 +1,7 @@
 import { useLoadAction } from '@arena/firebase-data';
 import SiteHeader from '@/app/landing/public/SiteHeader';
 import HeroSection from '@/app/landing/public/HeroSection';
+import PlatformGuideSection from '@/app/landing/public/PlatformGuideSection';
 import TrustBadgesGrid from '@/app/landing/public/TrustBadgesGrid';
 import StatsStrip from '@/app/landing/public/StatsStrip';
 import GamesSection from '@/app/landing/public/GamesSection';
@@ -61,31 +62,22 @@ function HomePage() {
   return (
     <div className="min-h-screen bg-white">
       <SiteHeader siteName={settings?.site_name} />
-
       <HeroSection settings={settings} />
-
+      <PlatformGuideSection />
       {settings?.trust_enabled !== false ? <TrustBadgesGrid badges={(badges as TrustBadge[]) ?? []} /> : null}
-
       <StatsStrip stats={(stats as StatTile[]) ?? []} />
-
       {settings?.games_enabled !== false ? <GamesSection games={(games as Game[]) ?? []} /> : null}
-
       {settings?.tournaments_enabled !== false ? (
         <TournamentScheduleSection categories={(categories as TournamentCategory[]) ?? []} />
       ) : null}
-
       {settings?.featured_enabled !== false ? <FeaturedTournamentSpotlight featured={featured} /> : null}
-
       {settings?.partner_enabled !== false ? (
         <PartnerProgramSection program={program} benefits={(benefits as PartnerBenefit[]) ?? []} />
       ) : null}
-
       {settings?.comparison_enabled !== false ? (
         <ComparisonSection recommended={(recommended as ListItem[]) ?? []} drawbacks={(drawbacks as ListItem[]) ?? []} />
       ) : null}
-
       {settings?.faq_enabled !== false ? <FaqSection items={(faqRows as FaqItem[]) ?? []} /> : null}
-
       <SiteFooter settings={settings} socialLinks={(socialRows as SocialLink[]) ?? []} contact={contact} />
     </div>
   );

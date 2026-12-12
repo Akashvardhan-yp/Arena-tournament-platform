@@ -13,6 +13,34 @@ export async function createGatewayOrder(gatewayId: string, amount: number, orde
   const raw: any = snap.data();
   const g: any = raw ? { ...raw, ...(raw.extra_config || {}), adapter: raw.provider } : raw;
   if (!g || !g.is_active) throw new HttpsError('failed-precondition', 'Payment gateway not available');
+  if ((g.provider || g.adapter || '').toLowerCase() === 'zapupi') {
+    if (!g.api_key) throw new HttpsError('failed-precondition', 'ZapUPI API key is missing. Add it in Admin → Payment Gateways.');
+    const zapOrderId = `arena_${orderRef}`;
+    const webhookUrl = `https://us-central1-${process.env.GCLOUD_PROJECT}.cloudfunctions.net/gatewayWebhook?gateway=${encodeURIComponent(gatewayId)}`;
+    const response = await fetch('https://pay.zapupi.com/api/create-order', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        zap_key: g.api_key,
+        order_id: zapOrderId,
+        amount: amount.toFixed(2),
+        remark: `Arena League wallet deposit | ${email}`,
+        webhook_url: webhookUrl,
+        success_url: `https://${process.env.GCLOUD_PROJECT}.web.app/wallet?deposit=return`,
+        failed_url: `https://${process.env.GCLOUD_PROJECT}.web.app/wallet?deposit=failed`,
+        timeout_url: `https://${process.env.GCLOUD_PROJECT}.web.app/wallet?deposit=timeout`,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const result: any = await response.json().catch(() => ({}));
+    const checkoutUrl = String(result.payment_url || '');
+    if (!response.ok || result.status !== 'success' || !checkoutUrl.startsWith('https://pay.zapupi.com/')) {
+      console.error('ZapUPI create-order failed', response.status, result?.message || 'invalid response');
+      throw new HttpsError('unavailable', String(result.message || 'ZapUPI could not create the payment order.'));
+    }
+    await snap.ref.update({ usage_count: (raw.usage_count || 0) + 1, last_used_at: now() });
+    return { gatewayId, orderId: zapOrderId, checkoutUrl, payload: { gateway: 'ZapUPI', environment: result.environment || null } };
+  }
   const callback = `https://${process.env.GCLOUD_PROJECT}.web.app/wallet`;
   const fill = (s: string) => s
     .replace(/{{amount_paise}}/g, String(Math.round(amount * 100))).replace(/{{amount}}/g, String(amount))

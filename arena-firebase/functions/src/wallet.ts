@@ -61,8 +61,9 @@ export const submitDeposit = onCall(async req => {
   const eco = await getEconomy();
   const p = await myPlayer(email);
   const depositMode = (await db.doc('settings/deposit_mode').get()).data()?.deposit_mode ?? 'manual_upi';
-  if (depositMode !== 'manual_upi' || req.data?.method !== 'manual_upi') {
-    throw new HttpsError('failed-precondition', 'Gateway deposits are disabled until provider checkout, signed webhook verification and legal approval are completed.');
+  const method = String(req.data?.method || 'manual_upi');
+  if (!['manual_upi', 'gateway'].includes(method) || depositMode !== method) {
+    throw new HttpsError('failed-precondition', 'The selected deposit method is not enabled by the administrator.');
   }
   const amount = round2(+req.data?.amount);
   if (!(amount >= eco.min_deposit && amount <= eco.max_deposit)) throw new HttpsError('invalid-argument', `Deposit must be ₹${eco.min_deposit}–₹${eco.max_deposit}`);
@@ -78,17 +79,20 @@ export const submitDeposit = onCall(async req => {
     session_expires_at: req.data?.sessionExpiresAt || null, created_at: now(), updated_at: now(),
   };
   const id = newId();
-  if (req.data?.method === 'manual_upi') {
+  if (method === 'manual_upi') {
     if (!req.data?.payerUpiId || !req.data?.utrNumber) throw new HttpsError('invalid-argument', 'UPI id and UTR required');
     await db.doc(`wallet_transactions/${id}`).set({ ...base, id, status: 'pending', deposit_method: 'manual_upi',
       upi_id: req.data.upiId || null, payer_upi_id: req.data.payerUpiId, utr_number: req.data.utrNumber });
-    return { id, status: 'pending' };
+    return { id, status: 'pending', method: 'manual_upi' };
   }
-  // gateway: create order with the admin-configured gateway; wallet is NOT credited here.
-  const order = await createGatewayOrder(String(req.data?.paymentGatewayId), amount, String(id), email);
+  // Gateway checkout is currently implemented only for ZapUPI. No wallet credit occurs
+  // here; the ZapUPI webhook is double-checked against its Order Status API first.
+  const gatewayId = String(req.data?.paymentGatewayId || '');
+  if (!gatewayId) throw new HttpsError('invalid-argument', 'Select the active ZapUPI gateway.');
+  const order = await createGatewayOrder(gatewayId, amount, String(id), email);
   await db.doc(`wallet_transactions/${id}`).set({ ...base, id, status: 'pending', deposit_method: 'gateway',
-    payment_gateway_id: order.gatewayId, gateway_order_id: order.orderId });
-  return { id, status: 'pending', checkoutUrl: order.checkoutUrl, orderId: order.orderId, gatewayPayload: order.payload };
+    payment_gateway_id: order.gatewayId, gateway_order_id: order.orderId, gateway_provider: 'zapupi' });
+  return { id, status: 'pending', method: 'gateway', checkoutUrl: order.checkoutUrl, orderId: order.orderId };
 });
 
 /** Shared by manual approval and gateway webhook. Idempotent. Applies deposit bonus + referral reward. */
@@ -138,27 +142,70 @@ export const reviewDeposit = onCall(async req => {
 
 // Generic webhook: each gateway row stores how to verify/parse its callback (see gateways.ts).
 export const gatewayWebhook = onRequest(async (req, res) => {
+  const respond = () => res.status(200).json({ status: 'ok' });
   try {
     const gid = String(req.query.gateway || '');
     const gr = (await db.doc(`payment_gateway_settings/${gid}`).get()).data() as any;
-    const g = gr ? { ...gr, ...(gr.extra_config || {}) } : gr;
-    if (!g) { res.status(404).send('unknown gateway'); return; }
+    if (!gr) { respond(); return; }
     const raw: Buffer = (req as any).rawBody;
-    if (g.webhook_secret) {
-      const header = String(req.header(g.signature_header || 'x-signature') || '');
-      const calc = createHmac('sha256', g.webhook_secret).update(raw).digest('hex');
-      const a = Buffer.from(header), b = Buffer.from(calc);
-      if (a.length !== b.length || !timingSafeEqual(a, b)) { res.status(401).send('bad signature'); return; }
-    } else { res.status(401).send('webhook secret not configured'); return; }
-    const get = (path: string) => String(path || '').split('.').reduce((o: any, k) => o?.[k], req.body);
-    const orderId = get(g.order_id_path || 'payload.payment.entity.order_id');
+    const body: any = req.body || {};
+    const orderId = String(body.order_id || '');
+    const incomingStatus = String(body.status || '').toLowerCase();
+    if (!orderId || !['success', 'failed'].includes(incomingStatus)) { respond(); return; }
+
+    if (String(gr.provider || '').toLowerCase() === 'zapupi') {
+      // ZapUPI webhooks are not signed in the published API contract. Never trust the
+      // callback alone: fetch the authoritative server-side order status before crediting.
+      if (!gr.api_key || String(body.environment || '').toLowerCase() === 'test') { respond(); return; }
+      const response = await fetch('https://pay.zapupi.com/api/order-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ zap_key: gr.api_key, order_id: orderId }),
+        signal: AbortSignal.timeout(15000),
+      });
+      const confirmation: any = await response.json().catch(() => ({}));
+      const data = confirmation?.data || {};
+      if (!response.ok || confirmation.status !== 'success' || String(data.order_id) !== orderId) { respond(); return; }
+      const q = await db.collection('wallet_transactions').where('gateway_order_id', '==', orderId).limit(1).get();
+      if (q.empty) { respond(); return; }
+      const deposit: any = q.docs[0].data();
+      if (deposit.status !== 'pending' || deposit.payment_gateway_id !== gid || deposit.type !== 'deposit') { respond(); return; }
+      if (Math.abs(Number(data.amount) - Number(deposit.amount)) > 0.009) { respond(); return; }
+      if (String(data.environment || body.environment || '').toLowerCase() === 'test') { respond(); return; }
+      const confirmedStatus = String(data.status || '').toLowerCase();
+      if (confirmedStatus === 'success' && incomingStatus === 'success') {
+        await settleDeposit(deposit.id, 'gateway:zapupi', true, String(data.txn_id || body.txn_id || orderId));
+        await q.docs[0].ref.update({
+          gateway_txn_id: String(data.txn_id || body.txn_id || ''),
+          utr_number: String(data.utr || body.utr || ''),
+          gateway_environment: String(data.environment || body.environment || ''),
+        });
+      } else if (confirmedStatus === 'failed' && incomingStatus === 'failed') {
+        await settleDeposit(deposit.id, 'gateway:zapupi', false, String(data.txn_id || body.txn_id || orderId));
+      }
+      respond();
+      return;
+    }
+
+    // Other providers retain the generic HMAC-SHA256 callback adapter.
+    const g = { ...gr, ...(gr.extra_config || {}) };
+    if (!g.webhook_secret) { res.status(401).send('webhook secret not configured'); return; }
+    const header = String(req.header(g.signature_header || 'x-signature') || '');
+    const calc = createHmac('sha256', g.webhook_secret).update(raw).digest('hex');
+    const a = Buffer.from(header), b = Buffer.from(calc);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) { res.status(401).send('bad signature'); return; }
+    const get = (path: string) => String(path || '').split('.').reduce((o: any, k) => o?.[k], body);
+    const callbackOrderId = get(g.order_id_path || 'payload.payment.entity.order_id');
     const status = get(g.status_path || 'event');
     const ok = status === (g.success_value || 'payment.captured');
-    const q = await db.collection('wallet_transactions').where('gateway_order_id', '==', orderId).limit(1).get();
-    if (q.empty) { res.status(200).send('no match'); return; }
-    await settleDeposit(q.docs[0].data().id, `gateway:${g.gateway_name}`, ok, orderId);
+    const q = await db.collection('wallet_transactions').where('gateway_order_id', '==', callbackOrderId).limit(1).get();
+    if (!q.empty) await settleDeposit(q.docs[0].data().id, `gateway:${g.gateway_name}`, ok, String(callbackOrderId));
     res.status(200).send('ok');
-  } catch (e: any) { console.error(e); res.status(500).send('error'); }
+  } catch (e: any) {
+    console.error('Payment webhook processing failed:', e?.message || e);
+    // Return 200 so the provider does not endlessly retry malformed/irrelevant events.
+    respond();
+  }
 });
 
 // ---------------------------------------------------------------- withdrawals (WINNINGS ONLY)

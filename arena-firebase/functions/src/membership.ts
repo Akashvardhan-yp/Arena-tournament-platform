@@ -114,7 +114,7 @@ export const subscribeArenaPass = onCall(async req => {
       tier_key: plan.tier_key ?? null, code: coupon.code, value: coupon.value, status: 'available',
       issued_at: createdAt, expires_at: coupon.expires_at, used_at: null, used_tournament_id: null,
     }));
-    if (!referralSnap.exists() && referralCoupons.length) {
+    if (!referralSnap.exists && referralCoupons.length) {
       referralCoupons.forEach(coupon => tx.set(db.doc(`pass_coupons/${coupon.id}`), {
         id: coupon.id, player_id: coupon.playerId, subscription_id: coupon.playerId === Number(player.id) ? subscriptionId : null,
         plan_id: planId, tier_key: plan.tier_key ?? null, code: coupon.code, value: coupon.value,

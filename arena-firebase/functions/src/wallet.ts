@@ -317,6 +317,10 @@ async function pick(col: string, rotationDoc: string, defaultRotate: boolean, ex
 export const pickUpi = onCall(async req => { requireAuth(req); const u = await pick('upi_payment_settings', 'settings/upi_rotation', true); return { id: u.id, upi_id: u.upi_id, qr_image_url: u.qr_image_url || null, label: u.label || null }; });
 export const pickGateway = onCall(async req => {
   requireAuth(req);
-  const g = await pick('payment_gateway_settings', 'settings/gateway_rotation', false, d => d.supports_deposits !== false);
+  const g = await pick('payment_gateway_settings', 'settings/gateway_rotation', false, d =>
+    String(d.provider || '').toLowerCase() === 'zapupi'
+    && d.supports_deposits === true
+    && typeof d.api_key === 'string'
+    && d.api_key.trim().length > 0);
   return { id: g.id, gateway_name: g.gateway_name, mode: g.mode, provider: g.provider };
 });

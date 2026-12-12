@@ -9,18 +9,18 @@ import type { ArenaPassPlan, ArenaPassSubscription, PassCoupon } from '@/app/lib
 // Elite) with their duration pricing, the player's current subscription (if
 // any) with its owning tier's perks/badge, and their live coupon wallet.
 export function useArenaPassMembership(playerId: number | null | undefined) {
-  const [planRows, planLoading]: [ArenaPassPlan[], boolean, Error | null, () => Promise<void>] = useLoadAction(
+  const [planRows, planLoading, planError, refreshPlans]: [ArenaPassPlan[], boolean, Error | null, () => Promise<void>] = useLoadAction(
     loadArenaPassPlan,
     [],
     {},
   );
-  const [subRows, subLoading, , refreshSubscription]: [
+  const [subRows, subLoading, subError, refreshSubscription]: [
     ArenaPassSubscription[],
     boolean,
     Error | null,
     () => Promise<void>,
   ] = useLoadAction(loadMyArenaPassSubscription, [], { playerId: playerId ?? null }, { enabled: !!playerId });
-  const [couponRows, couponsLoading, , refreshCoupons]: [PassCoupon[], boolean, Error | null, () => Promise<void>] =
+  const [couponRows, couponsLoading, couponError, refreshCoupons]: [PassCoupon[], boolean, Error | null, () => Promise<void>] =
     useLoadAction(loadMyPassCoupons, [], { playerId: playerId ?? null }, { enabled: !!playerId });
 
   const tiers = [...(planRows ?? [])].sort(
@@ -34,6 +34,7 @@ export function useArenaPassMembership(playerId: number | null | undefined) {
   const availableCoupons = (couponRows ?? []).filter(c => c.status === 'available');
 
   const refresh = () => {
+    refreshPlans();
     refreshSubscription();
     refreshCoupons();
   };
@@ -51,6 +52,7 @@ export function useArenaPassMembership(playerId: number | null | undefined) {
     coupons: couponRows ?? [],
     availableCoupons,
     loading: planLoading || subLoading || couponsLoading,
+    error: planError || subError || couponError,
     refresh,
   };
 }

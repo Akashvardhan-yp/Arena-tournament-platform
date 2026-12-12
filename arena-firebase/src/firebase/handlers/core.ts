@@ -2880,6 +2880,282 @@ export const core: Record<string, Handler> = {
     return { ok: true };
   },
 
+  // ---------------- partner video hub and creator feed reads ----------------
+  loadCreatorFeedPosts: async (_p,c) => {
+    const [posts,polls,options,profile] = await Promise.all([
+      rows('creator_feed_posts'), rows('polls'), rows('poll_options'), me(c),
+    ]);
+    const ownVotes = profile
+      ? await rows('poll_votes', where('player_id','==',Number(profile.id)))
+      : [];
+    const playerIds = [...new Set(posts.map(post => String(post.player_id)))];
+    const players = await rows('player_profiles');
+    const playerById = new Map(players.map(player => [String(player.id),player]));
+    const pollById = new Map(polls.map(poll => [String(poll.id),poll]));
+    const optionsByPoll = new Map<string,any[]>();
+    for (const option of options) {
+      const key = String(option.poll_id);
+      optionsByPoll.set(key,[...(optionsByPoll.get(key)||[]),option]);
+    }
+    const votesByPoll = new Map(ownVotes.map(vote => [String(vote.poll_id),vote]));
+    const published = posts.filter(post => post.status === 'published')
+      .sort((a,b) => String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const output: any[] = [];
+    for (const post of published) {
+      const player = playerById.get(String(post.player_id));
+      const poll = pollById.get(String(post.poll_id));
+      const pollOptions = (optionsByPoll.get(String(post.poll_id))||[])
+        .sort((a,b) => Number(a.sort_order||0)-Number(b.sort_order||0));
+      const base = { ...post, username: player?.username ?? null, avatar_url: player?.avatar_url ?? null,
+        poll_question: poll?.question ?? null, poll_status: poll?.status ?? null,
+        my_poll_option_id: votesByPoll.get(String(post.poll_id))?.option_id ?? null };
+      if (!pollOptions.length) {
+        output.push({ ...base, poll_option_id: null, poll_option_text: null,
+          poll_option_sort_order: null, poll_option_vote_count: 0 });
+      } else {
+        for (const option of pollOptions) output.push({
+          ...base, poll_option_id: option.id, poll_option_text: option.option_text,
+          poll_option_sort_order: option.sort_order, poll_option_vote_count: Number(option.vote_count||0),
+        });
+      }
+    }
+    return output;
+  },
+  loadAllCreatorFeedPostsAdmin: async (p,c) => {
+    adminOnly(c);
+    const [posts,players] = await Promise.all([rows('creator_feed_posts'),rows('player_profiles')]);
+    const playerById = new Map(players.map(player => [String(player.id),player]));
+    const status = p.status && p.status !== 'all' ? String(p.status) : '';
+    const search = String(p.search||'').trim().toLowerCase();
+    const filtered = posts.filter(post => {
+      const player = playerById.get(String(post.player_id));
+      return (!status || post.status === status)
+        && (!search || String(post.caption||'').toLowerCase().includes(search)
+          || String(player?.username||'').toLowerCase().includes(search));
+    }).sort((a,b) => String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const offset = Math.max(0,Number(p.offset)||0), take = Math.max(1,Math.min(300,Number(p.limit)||100));
+    return filtered.slice(offset,offset+take).map(post => ({
+      ...post, username: playerById.get(String(post.player_id))?.username ?? null,
+      avatar_url: playerById.get(String(post.player_id))?.avatar_url ?? null, total_count: filtered.length,
+    }));
+  },
+  loadAllPartnerProgramVideosAdmin: async (p,c) => {
+    adminOnly(c);
+    const [videos,players] = await Promise.all([rows('partner_program_videos'),rows('player_profiles')]);
+    const playerById = new Map(players.map(player => [String(player.id),player]));
+    const status = p.status && p.status !== 'all' ? String(p.status) : '';
+    const search = String(p.search||'').trim().toLowerCase();
+    const filtered = videos.filter(video => {
+      const player = playerById.get(String(video.player_id));
+      return (!status || video.status === status)
+        && (!search || String(video.title||'').toLowerCase().includes(search)
+          || String(player?.username||'').toLowerCase().includes(search));
+    }).sort((a,b) => String(b.created_at||'').localeCompare(String(a.created_at||'')));
+    const offset = Math.max(0,Number(p.offset)||0), take = Math.max(1,Math.min(300,Number(p.limit)||100));
+    return filtered.slice(offset,offset+take).map(video => ({
+      ...video, username: playerById.get(String(video.player_id))?.username ?? null,
+      avatar_url: playerById.get(String(video.player_id))?.avatar_url ?? null, total_count: filtered.length,
+    }));
+  },
+  loadPartnerProgramVideos: async (p,c) => {
+    const [videos,players,profile] = await Promise.all([
+      rows('partner_program_videos',where('status','==','published')), rows('player_profiles'), me(c),
+    ]);
+    const playerById = new Map(players.map(player => [String(player.id),player]));
+    const ownLikes = profile
+      ? await rows('partner_program_video_likes',where('player_id','==',Number(profile.id)))
+      : [];
+    const likedIds = new Set(ownLikes.map(like => String(like.video_id)));
+    const search = String(p.search||'').trim().toLowerCase();
+    const nowAt = Date.now();
+    return videos.filter(video => (!video.expires_at || new Date(video.expires_at).getTime() > nowAt)
+      && (!search || String(video.title||'').toLowerCase().includes(search)))
+      .sort((a,b) => String(b.created_at||'').localeCompare(String(a.created_at||'')))
+      .slice(0,300).map(video => ({
+        ...video, username: playerById.get(String(video.player_id))?.username ?? null,
+        avatar_url: playerById.get(String(video.player_id))?.avatar_url ?? null,
+        liked_by_me: likedIds.has(String(video.id)),
+      }));
+  },
+  loadPartnerProgramVideo: async (p,c) => {
+    const id = Number(p.id);
+    if (!Number.isInteger(id) || id <= 0) return [];
+    const [video,profile] = await Promise.all([one('partner_program_videos',id),me(c)]);
+    if (!video) return [];
+    const isOwner = !!profile && String(profile.id) === String(video.player_id);
+    const expired = !!video.expires_at && new Date(video.expires_at).getTime() <= Date.now();
+    if (!c.isAdmin && !isOwner && (video.status !== 'published' || expired)) return [];
+    const [player,like] = await Promise.all([
+      one('player_profiles',Number(video.player_id)),
+      one('partner_program_video_likes',`${id}_${c.uid}`),
+    ]);
+    return [{ ...video, username: player?.username ?? null, avatar_url: player?.avatar_url ?? null,
+      liked_by_me: !!like }];
+  },
+  loadPartnerProgramVideoComments: async (p,c) => {
+    const videoId = Number(p.videoId);
+    if (!Number.isInteger(videoId) || videoId <= 0) return [];
+    const [comments,players] = await Promise.all([
+      rows('partner_program_video_comments',where('video_id','==',videoId)), rows('player_profiles'),
+    ]);
+    const playerById = new Map(players.map(player => [String(player.id),player]));
+    const sorted = comments.sort((a,b) => String(a.created_at||'').localeCompare(String(b.created_at||'')));
+    const offset = Math.max(0,Number(p.offset)||0), take = Math.max(1,Math.min(100,Number(p.limit)||20));
+    return sorted.slice(offset,offset+take).map(comment => ({
+      ...comment, username: playerById.get(String(comment.player_id))?.username ?? null,
+      avatar_url: playerById.get(String(comment.player_id))?.avatar_url ?? null, total_count: sorted.length,
+    }));
+  },
+  loadMyPartnerProgramVideos: async (_p,c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    return (await rows('partner_program_videos',where('player_id','==',Number(profile.id))))
+      .sort((a,b) => String(b.created_at||'').localeCompare(String(a.created_at||'')));
+  },
+  loadCreatorUploadEligibility: async (p,c) => {
+    const profile = await me(c);
+    if (!profile || (p.playerId != null && String(p.playerId) !== String(profile.id))) return [];
+    const uploads = await rows('partner_program_videos',where('player_id','==',Number(profile.id)));
+    const latest = uploads.filter(video => video.uploaded_by_role === 'creator')
+      .sort((a,b) => String(b.created_at||'').localeCompare(String(a.created_at||'')))[0];
+    const lastAt = latest?.created_at ? new Date(latest.created_at) : null;
+    const nextAt = lastAt && !Number.isNaN(lastAt.getTime()) ? new Date(lastAt.getTime()+2*86400000) : null;
+    const canUpload = c.isAdmin || !nextAt || nextAt.getTime() <= Date.now();
+    return [{
+      is_admin: c.isAdmin, is_program_partner: !!profile.is_program_partner,
+      last_uploaded_at: latest?.created_at ?? null,
+      next_upload_at: c.isAdmin ? null : (nextAt && !Number.isNaN(nextAt.getTime()) ? nextAt.toISOString() : null),
+      can_upload_now: c.isAdmin || (!!profile.is_program_partner && canUpload),
+    }];
+  },
+
+  // ---------------- partner video community interactions ----------------
+  addPartnerProgramVideoComment: async (p,c) => {
+    const profile = await me(c);
+    if (!profile) throw new Error('Create a player profile before commenting.');
+    const videoId = Number(p.videoId), comment = String(p.comment||'').trim().slice(0,1000);
+    if (!Number.isInteger(videoId) || videoId <= 0 || !comment) throw new Error('Enter a comment.');
+    const id = newId(), nowAt = new Date().toISOString();
+    const videoRef = doc(db,'partner_program_videos',String(videoId));
+    await runTransaction(db,async tx => {
+      const videoSnapshot = await tx.get(videoRef);
+      if (!videoSnapshot.exists() || videoSnapshot.data().status !== 'published') throw new Error('This video is not available for comments.');
+      const video = videoSnapshot.data();
+      if (video.expires_at && new Date(video.expires_at).getTime() <= Date.now()) throw new Error('This video has expired.');
+      tx.set(doc(db,'partner_program_video_comments',String(id)), {
+        id, video_id: videoId, player_id: Number(profile.id), player_uid: c.uid,
+        comment, created_at: nowAt,
+      });
+      tx.update(videoRef, {
+        comment_count: Number(video.comment_count||0)+1, last_comment_id: id,
+      });
+    });
+    return { id };
+  },
+  togglePartnerProgramVideoLike: async (p,c) => {
+    const profile = await me(c);
+    if (!profile) throw new Error('Create a player profile before liking videos.');
+    const videoId = Number(p.videoId);
+    if (!Number.isInteger(videoId) || videoId <= 0) throw new Error('Invalid video.');
+    const likeRef = doc(db,'partner_program_video_likes',`${videoId}_${c.uid}`);
+    const videoRef = doc(db,'partner_program_videos',String(videoId));
+    let likedByMe = false;
+    await runTransaction(db,async tx => {
+      const [videoSnapshot,likeSnapshot] = await Promise.all([tx.get(videoRef),tx.get(likeRef)]);
+      if (!videoSnapshot.exists() || videoSnapshot.data().status !== 'published') throw new Error('This video is not available.');
+      const video = videoSnapshot.data();
+      if (video.expires_at && new Date(video.expires_at).getTime() <= Date.now()) throw new Error('This video has expired.');
+      if (likeSnapshot.exists()) {
+        tx.delete(likeRef);
+        tx.update(videoRef,{like_count:Math.max(0,Number(video.like_count||0)-1)});
+        likedByMe = false;
+      } else {
+        tx.set(likeRef,{id:`${videoId}_${c.uid}`,video_id:videoId,player_id:Number(profile.id),
+          player_uid:c.uid,created_at:new Date().toISOString()});
+        tx.update(videoRef,{like_count:Number(video.like_count||0)+1});
+        likedByMe = true;
+      }
+    });
+    return { id: videoId, liked_by_me: likedByMe };
+  },
+  recordPartnerProgramVideoView: async (p,c) => {
+    const profile = await me(c);
+    if (!profile) return { recorded: false };
+    const videoId = Number(p.videoId);
+    if (!Number.isInteger(videoId) || videoId <= 0) return { recorded: false };
+    const viewRef = doc(db,'partner_program_video_views',`${videoId}_${c.uid}`);
+    const videoRef = doc(db,'partner_program_videos',String(videoId));
+    let recorded = false;
+    await runTransaction(db,async tx => {
+      const [videoSnapshot,viewSnapshot] = await Promise.all([tx.get(videoRef),tx.get(viewRef)]);
+      if (!videoSnapshot.exists() || videoSnapshot.data().status !== 'published') return;
+      const video = videoSnapshot.data();
+      if (video.expires_at && new Date(video.expires_at).getTime() <= Date.now()) return;
+      if (!viewSnapshot.exists()) {
+        const nowAt = new Date().toISOString();
+        tx.set(viewRef,{id:`${videoId}_${c.uid}`,video_id:videoId,player_id:Number(profile.id),
+          player_uid:c.uid,created_at:nowAt});
+        tx.update(videoRef,{view_count:Number(video.view_count||0)+1});
+        recorded = true;
+      }
+    });
+    return { recorded };
+  },
+  removeCreatorFeedPost: async (p,c) => {
+    adminOnly(c);
+    const id = Number(p.postId);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid post.');
+    const postRef = doc(db,'creator_feed_posts',String(id));
+    const notificationId = newId(), nowAt = new Date().toISOString();
+    await runTransaction(db,async tx => {
+      const snapshot = await tx.get(postRef);
+      if (!snapshot.exists()) throw new Error('Post not found.');
+      const post = snapshot.data();
+      if (post.status === 'removed') throw new Error('This post has already been removed.');
+      tx.update(postRef,{status:'removed',removed_by:c.email,
+        removed_reason:String(p.reason||'').trim().slice(0,1000)||null,removed_at:nowAt,updated_at:nowAt});
+      tx.set(doc(db,'notifications',String(notificationId)),{
+        id:notificationId,player_id:Number(post.player_id),title:'Post removed by admin',
+        message:String(p.reason||'').trim()
+          ? `Your Creators Feed post was removed. Reason: ${String(p.reason).trim().slice(0,500)}`
+          : 'Your Creators Feed post was removed by an administrator.',
+        type:'warning',is_read:false,created_at:nowAt,
+      });
+    });
+    return { ok: true };
+  },
+  removePartnerProgramVideo: async (p,c) => {
+    adminOnly(c);
+    const id = Number(p.videoId);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid video.');
+    const videoRef = doc(db,'partner_program_videos',String(id));
+    const notificationId = newId(), nowAt = new Date().toISOString();
+    await runTransaction(db,async tx => {
+      const snapshot = await tx.get(videoRef);
+      if (!snapshot.exists()) throw new Error('Video not found.');
+      const video = snapshot.data();
+      if (video.status === 'removed') throw new Error('This video has already been removed.');
+      tx.update(videoRef,{status:'removed',removed_by:c.email,
+        removed_reason:String(p.reason||'').trim().slice(0,1000)||null,removed_at:nowAt,updated_at:nowAt});
+      tx.set(doc(db,'notifications',String(notificationId)),{
+        id:notificationId,player_id:Number(video.player_id),title:'Video removed by admin',
+        message:String(p.reason||'').trim()
+          ? `One of your Partner Program videos was removed. Reason: ${String(p.reason).trim().slice(0,500)}`
+          : 'One of your Partner Program videos was removed by an administrator.',
+        type:'warning',is_read:false,created_at:nowAt,
+      });
+    });
+    return { ok: true };
+  },
+  reorderSocialMediaAccount: async (p,c) => {
+    adminOnly(c);
+    const id = Number(p.id), order = Number(p.sortOrder);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(order)) throw new Error('Invalid social account order.');
+    if (!(await one('social_media_accounts',id))) throw new Error('Social media account not found.');
+    await patch('social_media_accounts',id,{sort_order:order});
+    return { ok: true };
+  },
+
   // ---------------- monthly approved-deposit reporting (read-only) ----------------
   loadMonthlyDepositReport: async (p, c) => {
     const report = await monthDepositData(p, c);

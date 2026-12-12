@@ -19,7 +19,8 @@ service cloud.firestore {
         'tournaments','tournament_private_rooms','tournament_room_access', 'slot_locks', 'payment_gateway_settings', 'settings_private',
         'support_conversations', 'support_messages', 'poll_votes', 'giveaway_entries', 'store_addresses', 'player_wishlists',
         'store_orders', 'coupon_orders', 'store_order_items', 'coupon_order_items',
-        'partner_program_applications', 'partner_program_status_events'
+        'partner_program_applications', 'partner_program_status_events',
+        'partner_program_video_likes', 'partner_program_video_views'
       ].hasAny([col]);
     }
 
@@ -343,6 +344,94 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/registrations/$(request.resource.data.registration_id)).data.tournament_id == request.resource.data.tournament_id
       );
       allow update, delete: if isAdmin();
+    }
+    match /partner_program_videos/{id} {
+      allow read: if signedIn() && (
+        isAdmin() || resource.data.status == 'published' || owns(resource.data.player_id)
+      );
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['like_count'])
+        && request.resource.data.like_count is int
+        && (
+          (
+            request.resource.data.like_count == resource.data.like_count + 1
+            && existsAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid))
+            && !exists(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid))
+            && getAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.video_id == resource.data.id
+            && getAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.player_uid == request.auth.uid
+            && owns(getAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.player_id)
+          )
+          || (
+            resource.data.like_count > 0
+            && request.resource.data.like_count == resource.data.like_count - 1
+            && exists(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.player_uid == request.auth.uid
+            && owns(get(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.player_id)
+          )
+        )
+      ) || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comment_count','last_comment_id'])
+        && request.resource.data.comment_count == resource.data.comment_count + 1
+        && existsAfter(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id)))
+        && !exists(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id)))
+        && getAfter(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id))).data.video_id == resource.data.id
+        && getAfter(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id))).data.player_uid == request.auth.uid
+        && owns(getAfter(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id))).data.player_id)
+      ) || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['view_count'])
+        && request.resource.data.view_count == resource.data.view_count + 1
+        && existsAfter(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid))
+        && !exists(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid))
+        && getAfter(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid)).data.video_id == resource.data.id
+        && getAfter(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid)).data.player_uid == request.auth.uid
+        && owns(getAfter(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid)).data.player_id)
+      );
+    }
+    match /partner_program_video_comments/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && id == string(request.resource.data.id)
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['id','video_id','player_id','player_uid','comment','created_at'])
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() > 0
+        && request.resource.data.comment.size() <= 1000
+        && exists(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id)))
+        && get(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id))).data.status == 'published';
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+    match /partner_program_video_likes/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && id == string(request.resource.data.video_id) + '_' + request.auth.uid
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['id','video_id','player_id','player_uid','created_at'])
+        && exists(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id)))
+        && get(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id))).data.status == 'published';
+      allow update: if false;
+      allow delete: if signedIn()
+        && id == string(resource.data.video_id) + '_' + request.auth.uid
+        && resource.data.player_uid == request.auth.uid
+        && owns(resource.data.player_id);
+    }
+    match /partner_program_video_views/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && id == string(request.resource.data.video_id) + '_' + request.auth.uid
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['id','video_id','player_id','player_uid','created_at'])
+        && exists(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id)))
+        && get(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id))).data.status == 'published';
+      allow update, delete: if false;
     }
     match /partner_program_applications/{id} {
       allow read: if isAdmin() || owns(resource.data.player_id);

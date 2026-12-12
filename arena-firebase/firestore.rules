@@ -138,13 +138,13 @@ service cloud.firestore {
     match /support_messages/{id} {
       allow read: if isAdmin() || owns(get(/databases/$(database)/documents/support_conversations/$(string(resource.data.conversation_id))).data.player_id);
       allow create: if (
-        isAdmin() && request.resource.data.sender_type == 'admin'
+        isAdmin() && request.resource.data.sender_type in ['admin', 'system']
         && request.resource.data.body is string
         && request.resource.data.body.size() > 0
         && request.resource.data.body.size() <= 4000
         && request.resource.data.keys().hasOnly(['id', 'conversation_id', 'sender_type', 'sender_label', 'body', 'created_at'])
       ) || (
-        signedIn() && request.resource.data.sender_type == 'player'
+        signedIn() && request.resource.data.sender_type in ['player', 'bot']
         && request.resource.data.body is string
         && request.resource.data.body.size() > 0
         && request.resource.data.body.size() <= 4000

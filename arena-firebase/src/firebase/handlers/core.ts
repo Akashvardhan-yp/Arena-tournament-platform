@@ -2034,7 +2034,16 @@ export const core: Record<string, Handler> = {
   },
   claimDailyCheckIn: async (_p, c) => {
     if (!(await me(c))) throw new Error('Player profile not found.');
-    return call('claimDailyCheckIn', {});
+    try {
+      return await call('claimDailyCheckIn', {});
+    } catch (error: any) {
+      console.error('Daily check-in callable failed:', error);
+      const code = String(error?.code || '');
+      if (code.includes('not-found') || code.includes('internal') || code.includes('unavailable')) {
+        throw new Error('Daily check-in service is unavailable. The administrator must deploy the latest Firebase Functions and check the Firebase billing and region settings.');
+      }
+      throw error;
+    }
   },
   claimDailyQuestReward: async (_p, c) => {
     if (!(await me(c))) throw new Error('Player profile not found.');

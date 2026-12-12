@@ -267,7 +267,7 @@ async function pick(col: string, rotationDoc: string, defaultRotate: boolean, ex
   await rows[0].ref.update({ usage_count: ((rows[0].data() as any).usage_count || 0) + 1, last_used_at: now() });
   return rows[0].data() as any;
 }
-export const pickUpi = onCall(async req => { requireAuth(req); const u = await pick('upi_payment_settings', 'settings/upi_rotation', true); return { id: u.id, upi_id: u.upi_id }; });
+export const pickUpi = onCall(async req => { requireAuth(req); const u = await pick('upi_payment_settings', 'settings/upi_rotation', true); return { id: u.id, upi_id: u.upi_id, qr_image_url: u.qr_image_url || null, label: u.label || null }; });
 export const pickGateway = onCall(async req => {
   requireAuth(req);
   const g = await pick('payment_gateway_settings', 'settings/gateway_rotation', false, d => d.supports_deposits !== false);

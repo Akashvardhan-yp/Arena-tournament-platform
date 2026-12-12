@@ -2107,6 +2107,169 @@ export const core: Record<string, Handler> = {
     adminOnly(c); await patch('payment_gateway_settings', p.id, { is_active: !!p.isActive, ...(p.isActive ? {} : { is_primary: false }) });
   },
   loadPaymentGatewayRotationSetting: singleton('gateway_rotation', { rotate_usage: false }),
+  updatePaymentGatewayRotationSetting: async (p, c) => {
+    adminOnly(c);
+    await put('settings', { id: 'gateway_rotation', rotate_usage: !!p.rotateUsage, updated_by: c.email });
+  },
+  loadPayoutGatewayRotationSetting: singleton('payout_gateway_rotation', { rotate_usage: false }),
+  updatePayoutGatewayRotationSetting: async (p, c) => {
+    adminOnly(c);
+    await put('settings', { id: 'payout_gateway_rotation', rotate_usage: !!p.rotateUsage, updated_by: c.email });
+  },
+  setPaymentGatewaySettingPrimary: async (p, c) => {
+    adminOnly(c);
+    const all = await rows('payment_gateway_settings');
+    const id = String(p.id);
+    const target = all.find(g => String(g.id) === id);
+    if (!target?.is_active || !target.supports_deposits) throw new Error('Choose an active gateway that supports deposits.');
+    const refs = all.map(g => doc(db, 'payment_gateway_settings', String(g.id)));
+    await runTransaction(db, async tx => {
+      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+      const selected = snapshots.find(s => s.id === id);
+      if (!selected?.exists() || selected.data().is_active !== true || selected.data().supports_deposits !== true) {
+        throw new Error('The selected deposit gateway is no longer active.');
+      }
+      snapshots.forEach((snapshot, index) => {
+        if (snapshot.exists()) tx.update(refs[index], { is_primary: snapshot.id === id, updated_at: new Date().toISOString() });
+      });
+    });
+  },
+  setPaymentGatewaySettingPrimaryPayout: async (p, c) => {
+    adminOnly(c);
+    const all = await rows('payment_gateway_settings');
+    const id = String(p.id);
+    const target = all.find(g => String(g.id) === id);
+    if (!target?.is_active || !target.supports_payouts) throw new Error('Choose an active gateway that supports payouts.');
+    const refs = all.map(g => doc(db, 'payment_gateway_settings', String(g.id)));
+    await runTransaction(db, async tx => {
+      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+      const selected = snapshots.find(s => s.id === id);
+      if (!selected?.exists() || selected.data().is_active !== true || selected.data().supports_payouts !== true) {
+        throw new Error('The selected payout gateway is no longer active.');
+      }
+      snapshots.forEach((snapshot, index) => {
+        if (snapshot.exists()) tx.update(refs[index], { is_primary_payout: snapshot.id === id, updated_at: new Date().toISOString() });
+      });
+    });
+  },
+  deletePaymentGatewaySetting: async (p, c) => {
+    adminOnly(c);
+    const all = await rows('payment_gateway_settings');
+    const id = String(p.id);
+    const target = all.find(g => String(g.id) === id);
+    if (!target) throw new Error('Payment gateway not found.');
+    const nextDeposit = target.is_primary
+      ? all.find(g => String(g.id) !== id && g.is_active && g.supports_deposits)
+      : null;
+    const nextPayout = target.is_primary_payout
+      ? all.find(g => String(g.id) !== id && g.is_active && g.supports_payouts)
+      : null;
+    if (target.is_primary && !nextDeposit) throw new Error('Set another active deposit gateway as Primary before removing this one.');
+    if (target.is_primary_payout && !nextPayout) throw new Error('Set another active payout gateway as Primary before removing this one.');
+    const refs = all.map(g => doc(db, 'payment_gateway_settings', String(g.id)));
+    await runTransaction(db, async tx => {
+      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+      const selectedIndex = snapshots.findIndex(s => s.id === id && s.exists());
+      if (selectedIndex < 0) throw new Error('Payment gateway not found.');
+      const selected = snapshots[selectedIndex].data();
+      if (selected.is_primary && !nextDeposit) throw new Error('Choose another active deposit gateway first.');
+      if (selected.is_primary_payout && !nextPayout) throw new Error('Choose another active payout gateway first.');
+      if (nextDeposit) tx.update(doc(db, 'payment_gateway_settings', String(nextDeposit.id)), { is_primary: true, updated_at: new Date().toISOString() });
+      if (nextPayout) tx.update(doc(db, 'payment_gateway_settings', String(nextPayout.id)), { is_primary_payout: true, updated_at: new Date().toISOString() });
+      tx.delete(refs[selectedIndex]);
+    });
+  },
+
+  // ---------------- manual UPI collection settings ----------------
+  loadAllUpiSettings: async (p, c) => {
+    adminOnly(c);
+    return (await rows('upi_payment_settings')).sort((a, b) => (+a.sort_order || 0) - (+b.sort_order || 0) || (+a.id - +b.id));
+  },
+  createUpiSetting: async (p, c) => {
+    adminOnly(c);
+    const upiId = String(p.upiId || '').trim();
+    if (!upiId || upiId.length > 120) throw new Error('Enter a valid UPI ID.');
+    const id = newId();
+    await put('upi_payment_settings', {
+      id, upi_id: upiId, label: p.label ? String(p.label).trim().slice(0, 80) : null,
+      sort_order: Number.isFinite(Number(p.sortOrder)) ? Number(p.sortOrder) : 0,
+      is_active: true, is_primary: false, usage_count: 0, created_by: c.email, updated_by: c.email,
+    });
+    return { id };
+  },
+  updateUpiSetting: async (p, c) => {
+    adminOnly(c);
+    const upiId = String(p.upiId || '').trim();
+    if (!p.id || !upiId || upiId.length > 120) throw new Error('Enter a valid UPI ID.');
+    await patch('upi_payment_settings', p.id, {
+      upi_id: upiId, label: p.label ? String(p.label).trim().slice(0, 80) : null,
+      sort_order: Number.isFinite(Number(p.sortOrder)) ? Number(p.sortOrder) : 0, updated_by: c.email,
+    });
+  },
+  setUpiSettingActive: async (p, c) => {
+    adminOnly(c);
+    const target = await one('upi_payment_settings', p.id);
+    if (!target) throw new Error('UPI setting not found.');
+    if (!p.isActive && target.is_primary) throw new Error('Choose another Primary UPI ID before deactivating this one.');
+    if (!p.isActive) {
+      const active = await rows('upi_payment_settings', where('is_active', '==', true));
+      if (active.length <= 1) throw new Error('At least one UPI ID must remain active.');
+    }
+    await patch('upi_payment_settings', p.id, { is_active: !!p.isActive, updated_by: c.email });
+  },
+  setUpiSettingPrimary: async (p, c) => {
+    adminOnly(c);
+    const all = await rows('upi_payment_settings');
+    const id = String(p.id);
+    if (!all.some(s => String(s.id) === id)) throw new Error('UPI setting not found.');
+    const refs = all.map(s => doc(db, 'upi_payment_settings', String(s.id)));
+    await runTransaction(db, async tx => {
+      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+      const selected = snapshots.find(s => s.id === id);
+      if (!selected?.exists() || selected.data().is_active !== true) throw new Error('Only an active UPI ID can be Primary.');
+      snapshots.forEach((snapshot, index) => {
+        if (snapshot.exists()) tx.update(refs[index], {
+          is_primary: snapshot.id === id, updated_by: c.email, updated_at: new Date().toISOString(),
+        });
+      });
+    });
+  },
+  reorderUpiSetting: async (p, c) => {
+    adminOnly(c);
+    await patch('upi_payment_settings', p.id, {
+      sort_order: Number.isFinite(Number(p.sortOrder)) ? Number(p.sortOrder) : 0, updated_by: c.email,
+    });
+  },
+  loadUpiRotationSetting: async (p, c) => {
+    adminOnly(c);
+    const settings = await rows('upi_rotation_settings', orderBy('id', 'asc'), limit(1));
+    if (settings.length) return settings;
+    const id = 1;
+    await put('upi_rotation_settings', { id, rotate_usage: false, updated_by: c.email });
+    return [{ id, rotate_usage: false, updated_by: c.email }];
+  },
+  updateUpiRotationSetting: async (p, c) => {
+    adminOnly(c);
+    const currentSetting = await one('upi_rotation_settings', p.id);
+    if (!currentSetting) throw new Error('UPI rotation setting not found. Refresh the page and try again.');
+    await patch('upi_rotation_settings', p.id, { rotate_usage: !!p.rotateUsage, updated_by: c.email });
+  },
+  loadPendingDeposits: async (p, c) => {
+    adminOnly(c);
+    const [transactions, players] = await Promise.all([
+      rows('wallet_transactions', where('type', '==', 'deposit'), limit(500)),
+      rows('player_profiles'),
+    ]);
+    const byId = new Map(players.map(player => [String(player.id), player]));
+    return transactions
+      .filter(t => t.deposit_method === 'manual_upi' && (!p.status || t.status === p.status))
+      .sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')))
+      .slice(0, 300)
+      .map(t => ({
+        ...t, username: byId.get(String(t.player_id))?.username,
+        user_email: byId.get(String(t.player_id))?.user_email,
+      }));
+  },
 };
 
 const gw = (p: any, c: Ctx, extra: any) => ({

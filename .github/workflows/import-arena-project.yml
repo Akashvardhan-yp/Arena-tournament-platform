@@ -173,6 +173,8 @@ jobs:
           npm install
           npm run typecheck
           npx cap add android
+          # Apply the same purple-gradient trophy mark used by the website as the Android launcher icon.
+          cp -R android-res/. android/app/src/main/res/
           # Block Android screenshots and screen recording in the native app.
           python3 - <<'PY'
           from pathlib import Path

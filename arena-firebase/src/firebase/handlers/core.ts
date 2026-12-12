@@ -2301,8 +2301,14 @@ export const core: Record<string, Handler> = {
   completeDueTransfers: async () => [], // wallet-to-wallet transfers: not ported yet
 
   // ---------------- deposits: manual UPI + any gateway ----------------
-  loadDepositModeSetting: singleton('deposit_mode', { deposit_mode: 'gateway' }),
-  updateDepositModeSetting: async (p, c) => { adminOnly(c); await put('settings', { id: 'deposit_mode', deposit_mode: p.depositMode ?? p.mode, updated_by: c.email }); },
+  loadDepositModeSetting: async () => [{ id: 'deposit_mode', deposit_mode: 'manual_upi' }],
+  updateDepositModeSetting: async (p, c) => {
+    adminOnly(c);
+    if ((p.depositMode ?? p.mode) !== 'manual_upi') {
+      throw new Error('Gateway checkout is disabled until secure checkout and webhook verification are deployed and tested.');
+    }
+    await put('settings', { id: 'deposit_mode', deposit_mode: 'manual_upi', updated_by: c.email, updated_at: new Date().toISOString() });
+  },
   reserveDepositUpi: async () => [await call('pickUpi')],
   reserveDepositGateway: async () => [await call('pickGateway')],
   createDepositRequest: async p => [await call('submitDeposit', {

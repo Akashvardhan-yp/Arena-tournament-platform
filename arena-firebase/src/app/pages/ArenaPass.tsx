@@ -78,6 +78,7 @@ export default function ArenaPass() {
     isLegacyMember,
     availableCoupons,
     loading,
+    error,
     refresh,
   } = useArenaPassMembership(profile?.id ?? null);
 
@@ -141,7 +142,6 @@ export default function ArenaPass() {
       refreshBalance();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Could not activate membership. Please try again.');
-      throw err;
     }
   };
 
@@ -159,10 +159,27 @@ export default function ArenaPass() {
     }
   };
 
-  if (loading || tiers.length === 0) {
+  if (loading) {
     return (
       <div className="flex h-64 items-center justify-center">
         <Loader2 className="h-6 w-6 animate-spin text-muted-foreground" />
+      </div>
+    );
+  }
+
+  if (error || tiers.length === 0) {
+    return (
+      <div className="mx-auto w-full max-w-3xl space-y-4 p-4 md:p-8">
+        <PageHeader title="Arena Pass" description="Play more, save more with membership perks." />
+        <Card className="rounded-2xl border-border/60">
+          <CardContent className="space-y-3 p-6 text-sm">
+            <p className="font-semibold">{error ? 'Arena Pass could not be loaded' : 'No membership plans are available yet'}</p>
+            <p className="text-muted-foreground">
+              {error ? error.message : 'The administrator has not published any active Arena Pass tiers yet.'}
+            </p>
+            <Button variant="outline" onClick={refresh}>Retry</Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }

@@ -69,7 +69,9 @@ const adminNav = [
   { to: '/admin/economy', label: 'Economy & Rewards', icon: SlidersHorizontal },
   { to: '/admin/affiliate', label: 'Affiliate Videos', icon: Youtube },
   { to: '/admin/partner-program', label: 'Partner Program', icon: Clapperboard },
+  { to: '/admin/partner-program-terms', label: 'Partner Program Terms', icon: ScrollText },
   { to: '/admin/platform-terms', label: 'Platform Terms', icon: ScrollText },
+  { to: '/admin/landing', label: 'Website Management', icon: Settings },
   { to: '/admin/giveaways', label: 'Giveaways', icon: Gift },
   { to: '/admin/content', label: 'Content', icon: Settings },
   { to: '/admin/app-updates', label: 'App Updates', icon: Rocket },
@@ -145,7 +147,7 @@ export default function AppLayout() {
   }
 
   return (
-    <div className="flex min-h-screen bg-background">
+    <div className="flex h-[100dvh] min-h-screen overflow-hidden bg-background">
       <aside className="hidden w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-white md:flex">
         <div className="flex items-center px-5 py-5">
           <AppLogo size="md" />
@@ -230,7 +232,7 @@ export default function AppLayout() {
         </DropdownMenu>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex items-center justify-between border-b border-border bg-white px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:hidden">
           <AppLogo size="sm" />
           <div className="flex items-center gap-2">
@@ -263,7 +265,7 @@ export default function AppLayout() {
             </button>
           </div>
         </header>
-        <main className="flex-1 overflow-hidden">
+        <main className="min-h-0 flex-1 overflow-hidden">
           <PullToRefresh>
             <Outlet />
           </PullToRefresh>
@@ -299,13 +301,13 @@ export default function AppLayout() {
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
         <SheetContent
           side="right"
-          className="flex h-[100dvh] max-h-[100dvh] w-[min(88vw,24rem)] flex-col overflow-hidden rounded-none pb-[max(1rem,env(safe-area-inset-bottom))]"
+          className="flex h-[100dvh] max-h-[100dvh] w-[min(88vw,24rem)] max-w-[24rem] flex-col overflow-hidden rounded-none pb-[max(1rem,env(safe-area-inset-bottom))]"
         >
           <SheetHeader className="shrink-0">
             <SheetTitle>More</SheetTitle>
           </SheetHeader>
           <div
-            className="mt-2 min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto overscroll-y-contain touch-pan-y pb-4 pr-1"
+            className="mt-2 min-h-0 flex-1 space-y-1 overflow-x-hidden overflow-y-auto overscroll-y-contain touch-pan-y pb-8 pr-1"
             style={{ WebkitOverflowScrolling: 'touch', scrollbarGutter: 'stable' }}
           >
             {moreMobileNav.map(item => (

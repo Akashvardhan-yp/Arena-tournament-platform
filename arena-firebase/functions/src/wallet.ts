@@ -62,7 +62,7 @@ export const submitDeposit = onCall(async req => {
   const p = await myPlayer(email);
   const depositMode = (await db.doc('settings/deposit_mode').get()).data()?.deposit_mode ?? 'manual_upi';
   const method = String(req.data?.method || 'manual_upi');
-  if (!['manual_upi', 'gateway'].includes(method) || depositMode !== method) {
+  if (!['manual_upi', 'gateway'].includes(method) || (depositMode !== method && depositMode !== 'both')) {
     throw new HttpsError('failed-precondition', 'The selected deposit method is not enabled by the administrator.');
   }
   const amount = round2(+req.data?.amount);

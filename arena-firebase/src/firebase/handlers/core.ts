@@ -2304,13 +2304,20 @@ export const core: Record<string, Handler> = {
   completeDueTransfers: async () => [], // wallet-to-wallet transfers: not ported yet
 
   // ---------------- deposits: manual UPI + any gateway ----------------
-  loadDepositModeSetting: async () => [{ id: 'deposit_mode', deposit_mode: 'manual_upi' }],
+  loadDepositModeSetting: async () => {
+    const setting = await one('settings', 'deposit_mode');
+    return [{ id: 'deposit_mode', deposit_mode: setting?.deposit_mode === 'gateway' ? 'gateway' : 'manual_upi' }];
+  },
   updateDepositModeSetting: async (p, c) => {
     adminOnly(c);
-    if ((p.depositMode ?? p.mode) !== 'manual_upi') {
-      throw new Error('Gateway checkout is disabled until secure checkout and webhook verification are deployed and tested.');
+    const mode = (p.depositMode ?? p.mode) === 'gateway' ? 'gateway' : 'manual_upi';
+    if (mode === 'gateway') {
+      const activeZap = (await rows('payment_gateway_settings')).find(g =>
+        String(g.provider || '').toLowerCase() === 'zapupi' && g.is_active === true
+        && g.supports_deposits === true && typeof g.api_key === 'string' && g.api_key.trim().length > 0);
+      if (!activeZap) throw new Error('Add your ZapUPI API key and activate ZapUPI under Admin → Payment Gateways first.');
     }
-    await put('settings', { id: 'deposit_mode', deposit_mode: 'manual_upi', updated_by: c.email, updated_at: new Date().toISOString() });
+    await put('settings', { id: 'deposit_mode', deposit_mode: mode, updated_by: c.email, updated_at: new Date().toISOString() });
   },
   reserveDepositUpi: async () => [await call('pickUpi')],
   reserveDepositGateway: async () => [await call('pickGateway')],

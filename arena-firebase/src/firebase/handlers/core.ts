@@ -2312,10 +2312,12 @@ export const core: Record<string, Handler> = {
     adminOnly(c);
     const mode = (p.depositMode ?? p.mode) === 'gateway' ? 'gateway' : 'manual_upi';
     if (mode === 'gateway') {
-      const activeZap = (await rows('payment_gateway_settings')).find(g =>
+      const [gateways, rotation] = await Promise.all([rows('payment_gateway_settings'), one('settings', 'gateway_rotation')]);
+      const activeZap = gateways.find(g =>
         String(g.provider || '').toLowerCase() === 'zapupi' && g.is_active === true
         && g.supports_deposits === true && typeof g.api_key === 'string' && g.api_key.trim().length > 0);
       if (!activeZap) throw new Error('Add your ZapUPI API key and activate ZapUPI under Admin → Payment Gateways first.');
+      if (!rotation?.rotate_usage && !activeZap.is_primary) throw new Error('Set ZapUPI as Primary Deposit before enabling gateway deposits.');
     }
     await put('settings', { id: 'deposit_mode', deposit_mode: mode, updated_by: c.email, updated_at: new Date().toISOString() });
   },

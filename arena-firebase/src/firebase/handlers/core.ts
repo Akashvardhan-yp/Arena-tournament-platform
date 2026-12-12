@@ -2394,7 +2394,8 @@ export const core: Record<string, Handler> = {
     if (!upiId || upiId.length > 120) throw new Error('Enter a valid UPI ID.');
     const id = newId();
     await put('upi_payment_settings', {
-      id, upi_id: upiId, label: p.label ? String(p.label).trim().slice(0, 80) : null,
+      id, upi_id: upiId, qr_image_url: p.qrImageUrl ? String(p.qrImageUrl).slice(0, 2048) : null,
+      label: p.label ? String(p.label).trim().slice(0, 80) : null,
       sort_order: Number.isFinite(Number(p.sortOrder)) ? Number(p.sortOrder) : 0,
       is_active: true, is_primary: false, usage_count: 0, created_by: c.email, updated_by: c.email,
     });
@@ -2405,7 +2406,8 @@ export const core: Record<string, Handler> = {
     const upiId = String(p.upiId || '').trim();
     if (!p.id || !upiId || upiId.length > 120) throw new Error('Enter a valid UPI ID.');
     await patch('upi_payment_settings', p.id, {
-      upi_id: upiId, label: p.label ? String(p.label).trim().slice(0, 80) : null,
+      upi_id: upiId, qr_image_url: p.qrImageUrl ? String(p.qrImageUrl).slice(0, 2048) : null,
+      label: p.label ? String(p.label).trim().slice(0, 80) : null,
       sort_order: Number.isFinite(Number(p.sortOrder)) ? Number(p.sortOrder) : 0, updated_by: c.email,
     });
   },

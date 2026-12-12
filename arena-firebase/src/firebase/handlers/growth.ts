@@ -51,7 +51,7 @@ export const growth: Record<string, Handler> = {
   // ---------------- partner and public social content management ----------------
   loadAllPartners: async (_p,c) => { adminOnly(c); return rows('partners', orderBy('sort_order','asc')); },
   loadAllSocialMediaAccounts: async (_p,c) => { adminOnly(c); return rows('social_media_accounts', orderBy('sort_order','asc')); },
-  loadActiveSocialMediaAccounts: async () => rows('social_media_accounts', where('is_active','==',true), orderBy('sort_order','asc')),
+  loadActiveSocialMediaAccounts: async () => (await rows('social_media_accounts')).filter(x=>x.is_active===true).sort((a,b)=>Number(a.sort_order||0)-Number(b.sort_order||0)),
   createPartner: async (p,c) => {
     adminOnly(c); const name=String(p.name||'').trim().slice(0,100);
     if(!name) throw new Error('Partner name is required');

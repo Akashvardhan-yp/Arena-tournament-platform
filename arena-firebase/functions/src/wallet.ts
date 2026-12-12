@@ -176,7 +176,7 @@ export const gatewayWebhook = onRequest(async (req, res) => {
       if (q.empty) { respond(); return; }
       const deposit: any = q.docs[0].data();
       if (deposit.status !== 'pending' || deposit.payment_gateway_id !== gid || deposit.type !== 'deposit') { respond(); return; }
-      if (Math.abs(Number(data.amount) - Number(deposit.amount)) > 0.009) { respond(); return; }
+      if (Math.abs(Number(data.amount) - Number(deposit.amount)) > 0.009 || Math.abs(Number(data.pay_amount ?? data.amount) - Number(deposit.amount)) > 0.009) { respond(); return; }
       if (String(data.environment || body.environment || '').toLowerCase() === 'test') { respond(); return; }
       const confirmedStatus = String(data.status || '').toLowerCase();
       if (confirmedStatus === 'success' && incomingStatus === 'success') {

@@ -23,12 +23,12 @@ const STATUS_OPTIONS = ['pending', 'approved', 'rejected', 'all'];
 
 export default function AdminWallet() {
   const [status, setStatus] = useState('pending');
-  const [requests, loading, , refresh]: [WalletTransaction[], boolean, Error | null, () => Promise<void>] =
+  const [requests, loading, requestsError, refresh]: [WalletTransaction[], boolean, Error | null, () => Promise<void>] =
     useLoadAction(loadAllWalletRequests, [], { status: status === 'all' ? null : status });
   const [review] = useMutateAction(reviewWalletRequest);
 
   const [depositStatus, setDepositStatus] = useState('pending');
-  const [pendingDeposits, depositsLoading, , refreshDeposits]: [
+  const [pendingDeposits, depositsLoading, depositsError, refreshDeposits]: [
     WalletTransaction[],
     boolean,
     Error | null,
@@ -100,6 +100,7 @@ export default function AdminWallet() {
             </Select>
           </div>
 
+          {requestsError && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">Wallet requests could not be loaded: {requestsError.message}</p>}
           <Card>
             <CardContent className="divide-y divide-border p-0">
               {loading && <p className="p-6 text-sm text-muted-foreground">Loading requests...</p>}
@@ -169,6 +170,8 @@ export default function AdminWallet() {
             </Select>
           </div>
 
+          <p className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-muted-foreground">Manual UPI UTR numbers are customer-submitted references, not bank confirmation. Check the actual credit in the receiving bank or UPI account before approving any deposit. Never approve based only on a screenshot or UTR format.</p>
+          {depositsError && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">Manual UPI deposits could not be loaded: {depositsError.message}</p>}
           <Card>
             <CardContent className="divide-y divide-border p-0">
               {depositsLoading && <p className="p-6 text-sm text-muted-foreground">Loading deposits...</p>}

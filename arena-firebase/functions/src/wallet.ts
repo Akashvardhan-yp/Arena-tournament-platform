@@ -156,7 +156,7 @@ export const gatewayWebhook = onRequest(async (req, res) => {
     if (String(gr.provider || '').toLowerCase() === 'zapupi') {
       // ZapUPI webhooks are not signed in the published API contract. Never trust the
       // callback alone: fetch the authoritative server-side order status before crediting.
-      if (!gr.api_key || String(body.environment || '').toLowerCase() === 'test') { respond(); return; }
+      if (!gr.api_key || gr.mode !== 'live' || String(body.environment || '').toLowerCase() === 'test') { respond(); return; }
       const response = await fetch('https://pay.zapupi.com/api/order-status', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

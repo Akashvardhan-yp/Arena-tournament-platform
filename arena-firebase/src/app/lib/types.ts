@@ -404,7 +404,7 @@ export interface DepositModeSetting {
   updated_at: string;
 }
 
-export type PaymentGatewayProvider = 'razorpay' | 'cashfree' | 'stripe' | 'other';
+export type PaymentGatewayProvider = 'razorpay' | 'cashfree' | 'stripe' | 'zapupi' | 'other';
 
 export interface PaymentGatewaySetting {
   id: number;

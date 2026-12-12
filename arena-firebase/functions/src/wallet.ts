@@ -136,7 +136,13 @@ export async function settleDeposit(txId: number, reviewer: string, approve: boo
 
 export const reviewDeposit = onCall(async req => {
   const { email } = requireAdmin(req);
-  await settleDeposit(Number(req.data?.id), email, req.data?.status === 'approved');
+  const id = Number(req.data?.id);
+  const snap = await db.doc(`wallet_transactions/${id}`).get();
+  if (!snap.exists) throw new HttpsError('not-found', 'Deposit not found');
+  if (snap.data()?.deposit_method === 'gateway' && req.data?.status === 'approved') {
+    throw new HttpsError('failed-precondition', 'Gateway deposits can only be credited after ZapUPI Order Status is verified by the webhook.');
+  }
+  await settleDeposit(id, email, req.data?.status === 'approved');
   return { ok: true };
 });
 

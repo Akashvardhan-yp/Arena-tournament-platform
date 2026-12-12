@@ -249,8 +249,8 @@ export default function AdminPaymentGateways() {
         <div>
           <h2 className="text-lg font-semibold">Payment Gateways</h2>
           <p className="text-sm text-muted-foreground">
-            Store credentials for Razorpay, Cashfree, Stripe and other gateways, and control which ones handle deposits
-            and/or withdrawal payouts. Withdrawals still require admin approval before payout.
+            Save provider configuration for Razorpay, Cashfree, Stripe, ZapUPI and custom gateways. These settings do not activate checkout by themselves:
+            wallet credit remains disabled until a provider-specific checkout and signed webhook have been deployed and tested.
           </p>
         </div>
         <Button onClick={openGatewayCreate}>
@@ -258,6 +258,12 @@ export default function AdminPaymentGateways() {
         </Button>
       </div>
 
+      <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
+        <p className="font-semibold">Gateway status: configuration only</p>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Do not switch to Live or tell players to pay through these gateways yet. Razorpay, Cashfree, Stripe and ZapUPI each need a tested checkout flow and verified webhook before any wallet can be credited.
+        </p>
+      </div>
       <div className="mb-4 grid gap-4 sm:grid-cols-2">
         <Card className="border-none bg-muted/50">
           <CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">

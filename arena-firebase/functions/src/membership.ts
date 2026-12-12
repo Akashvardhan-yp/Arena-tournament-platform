@@ -29,8 +29,12 @@ export const subscribeArenaPass = onCall(async req => {
   const plan: any = planSnap.data();
   const months = Number(duration.duration_months);
   const price = round2(Number(duration.price));
-  const couponCount = Math.max(0, Number(plan.monthly_coupon_count || 0) * months);
-  if (!Number.isInteger(months) || months < 1 || months > 24 || !Number.isFinite(price) || price <= 0 || couponCount > 100) {
+  const monthlyCouponCount = Number(plan.monthly_coupon_count || 0);
+  const monthlyCouponValue = Number(plan.monthly_coupon_value || 0);
+  const couponCount = monthlyCouponCount * months;
+  if (!Number.isInteger(months) || months < 1 || months > 24 || !Number.isFinite(price) || price <= 0
+    || !Number.isInteger(monthlyCouponCount) || monthlyCouponCount < 0
+    || !Number.isFinite(monthlyCouponValue) || monthlyCouponValue < 0 || couponCount > 100) {
     throw new HttpsError('failed-precondition', 'This Arena Pass plan has invalid pricing or reward settings. Contact the administrator.');
   }
 
@@ -50,13 +54,13 @@ export const subscribeArenaPass = onCall(async req => {
   const coupons = Array.from({ length: couponCount }, (_, index) => ({
     id: newId(),
     code: couponCode(`PASS-${String(plan.tier_key || 'MEMBER').toUpperCase()}`),
-    value: round2(Number(plan.monthly_coupon_value || 0)),
+    value: round2(monthlyCouponValue),
     expires_at: addMonths(started, index + 1).toISOString(),
   }));
   const referralCoupons = referralId && referrer?.exists ? [
-    { id: newId(), playerId: referralId, code: couponCode('REF'), value: round2(Number(plan.monthly_coupon_value || 0)) },
-    { id: newId(), playerId: Number(player.id), code: couponCode('WELCOME'), value: round2(Number(plan.monthly_coupon_value || 0)) },
-    { id: newId(), playerId: referralId, code: couponCode('REFBONUS'), value: round2(Number(plan.monthly_coupon_value || 0)) },
+    { id: newId(), playerId: referralId, code: couponCode('REF'), value: round2(monthlyCouponValue) },
+    { id: newId(), playerId: Number(player.id), code: couponCode('WELCOME'), value: round2(monthlyCouponValue) },
+    { id: newId(), playerId: referralId, code: couponCode('REFBONUS'), value: round2(monthlyCouponValue) },
   ] : [];
 
   const outcome = await db.runTransaction(async tx => {

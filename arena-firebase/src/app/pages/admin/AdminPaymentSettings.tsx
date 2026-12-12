@@ -9,6 +9,7 @@ import reorderUpiSetting from '@/actions/reorderUpiSetting';
 import loadUpiRotationSetting from '@/actions/loadUpiRotationSetting';
 import updateUpiRotationSetting from '@/actions/updateUpiRotationSetting';
 import DepositModeCard from '@/app/components/admin/DepositModeCard';
+import PhotoUploadField from '@/app/components/admin/PhotoUploadField';
 import AdminPaymentGateways from '@/app/components/admin/AdminPaymentGateways';
 import PageHeader from '@/app/components/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
@@ -23,7 +24,7 @@ import { ArrowDown, ArrowUp, Pencil, Plus, Repeat, Star } from 'lucide-react';
 import { toast } from 'sonner';
 import type { UpiPaymentSetting, UpiRotationSetting } from '@/app/lib/types';
 
-const emptyForm = { id: 0, upiId: '', label: '', sortOrder: 0, isPrimary: false };
+const emptyForm = { id: 0, upiId: '', qrImageUrl: '', label: '', sortOrder: 0, isPrimary: false };
 
 export default function AdminPaymentSettings() {
   const [settings, loading, , refresh]: [UpiPaymentSetting[], boolean, Error | null, () => Promise<void>] =
@@ -58,7 +59,7 @@ export default function AdminPaymentSettings() {
   };
 
   const openEdit = (s: UpiPaymentSetting) => {
-    setForm({ id: s.id, upiId: s.upi_id, label: s.label ?? '', sortOrder: s.sort_order, isPrimary: s.is_primary });
+    setForm({ id: s.id, upiId: s.upi_id, qrImageUrl: s.qr_image_url ?? '', label: s.label ?? '', sortOrder: s.sort_order, isPrimary: s.is_primary });
     setOpen(true);
   };
 
@@ -69,12 +70,12 @@ export default function AdminPaymentSettings() {
     }
     try {
       if (isEdit) {
-        await update({ id: form.id, upiId: form.upiId.trim(), label: form.label || null, sortOrder: form.sortOrder });
+        await update({ id: form.id, upiId: form.upiId.trim(), qrImageUrl: form.qrImageUrl || null, label: form.label || null, sortOrder: form.sortOrder });
         if (form.isPrimary) {
           await setPrimary({ id: form.id });
         }
       } else {
-        await create({ upiId: form.upiId.trim(), label: form.label || null, sortOrder: form.sortOrder });
+        await create({ upiId: form.upiId.trim(), qrImageUrl: form.qrImageUrl || null, label: form.label || null, sortOrder: form.sortOrder });
       }
       toast.success(isEdit ? 'UPI ID updated.' : 'UPI ID added.');
       setOpen(false);
@@ -248,6 +249,15 @@ export default function AdminPaymentSettings() {
                 placeholder="e.g. arenaleague@upi"
               />
             </div>
+            <PhotoUploadField
+              label="Upload UPI QR image (optional reference)"
+              folder="arena-payment-qr"
+              value={form.qrImageUrl}
+              onChange={qrImageUrl => setForm(f => ({ ...f, qrImageUrl }))}
+            />
+            <p className="text-xs text-muted-foreground">
+              Players receive a fresh amount-specific QR generated from the UPI ID above. This uploaded image is saved as an admin reference; it is not scanned or used as the payment QR.
+            </p>
             <div className="space-y-1.5">
               <Label>Label (optional)</Label>
               <Input

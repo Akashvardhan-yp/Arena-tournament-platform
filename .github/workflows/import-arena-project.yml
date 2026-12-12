@@ -157,6 +157,29 @@ jobs:
           npm install
           npm run typecheck
           npx cap add android
+          # Block Android screenshots and screen recording in the native app.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          candidates = list(Path("android/app/src/main").rglob("MainActivity.java"))
+          if not candidates:
+              raise SystemExit("MainActivity.java not found after Capacitor Android generation")
+          p = candidates[0]
+          s = p.read_text()
+          if "FLAG_SECURE" not in s:
+              if "import android.os.Bundle;" not in s:
+                  s = s.replace("import com.getcapacitor.BridgeActivity;", "import android.os.Bundle;\nimport android.view.WindowManager;\nimport com.getcapacitor.BridgeActivity;")
+              else:
+                  s = s.replace("import android.os.Bundle;", "import android.os.Bundle;\nimport android.view.WindowManager;")
+              s = re.sub(
+                  r"public class MainActivity extends BridgeActivity\\s*\\{\\s*\\}",
+                  "public class MainActivity extends BridgeActivity {\\n    @Override\\n    public void onCreate(Bundle savedInstanceState) {\\n        super.onCreate(savedInstanceState);\\n        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);\\n    }\\n}",
+                  s,
+              )
+              if "FLAG_SECURE" not in s:
+                  raise SystemExit("Could not safely patch MainActivity.java")
+              p.write_text(s)
+          PY
       - name: Build Android debug APK
         working-directory: arena-firebase
         env:

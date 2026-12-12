@@ -139,8 +139,8 @@ export default function AdminPaymentGateways() {
       toast.error('API key is required.');
       return;
     }
-    if (!gatewayForm.supportsDeposits && !gatewayForm.supportsPayouts) {
-      toast.error('Enable at least Deposits or Payouts for this gateway.');
+    if (!gatewayForm.supportsDeposits) {
+      toast.error('Only deposit gateway configuration is available. Automatic payout providers are not connected.');
       return;
     }
     const payload = {
@@ -152,8 +152,8 @@ export default function AdminPaymentGateways() {
       sortOrder: gatewayForm.sortOrder,
       isPrimary: gatewayForm.isPrimary,
       supportsDeposits: gatewayForm.supportsDeposits,
-      supportsPayouts: gatewayForm.supportsPayouts,
-      isPrimaryPayout: gatewayForm.supportsPayouts ? gatewayForm.isPrimaryPayout : false,
+      supportsPayouts: false,
+      isPrimaryPayout: false,
       extraConfig: ['other', 'zapupi'].includes(gatewayForm.provider) ? gatewayForm.cfg : null,
     };
     try {

@@ -137,11 +137,13 @@ export const core: Record<string, Handler> = {
         }
       }
     }
-    const [tournaments,profile,registrations,games,modes,privateRooms]=await Promise.all([
-      rows('public_tournaments'),me(c),rows('registrations'),rows('games'),rows('game_modes'),
+    const [tournaments,profile,games,modes,privateRooms]=await Promise.all([
+      rows('public_tournaments'),me(c),rows('games'),rows('game_modes'),
       c.isAdmin?rows('tournament_private_rooms'):Promise.resolve([]),
     ]);
-    const mine=profile?registrations.filter(r=>String(r.player_id)===String(profile.id)):[];
+    // Firestore rules cannot safely filter an unrestricted registrations collection for players.
+    const mine=c.isAdmin?await rows('registrations')
+      :profile?await rows('registrations',where('player_id','==',Number(profile.id))):[];
     const gameById=new Map(games.map(g=>[String(g.id),g]));
     const modeById=new Map(modes.map(m=>[String(m.id),m]));
     const roomById=new Map(privateRooms.map(room=>[String(room.tournament_id??room.id),room]));
@@ -274,7 +276,9 @@ export const core: Record<string, Handler> = {
     }
     if(!tournament)return [];
     const profile=await me(c);
-    const registrations=await rows('registrations',where('tournament_id','==',id));
+    const registrations=c.isAdmin
+      ?await rows('registrations',where('tournament_id','==',id))
+      :profile?await rows('registrations',where('tournament_id','==',id),where('player_id','==',Number(profile.id))):[];
     const registration=profile?registrations.find(r=>String(r.player_id)===String(profile.id)):null;
     let room=null;
     if(c.isAdmin)room=await one('tournament_private_rooms',id);
@@ -292,7 +296,8 @@ export const core: Record<string, Handler> = {
       room_code:room?.room_code??null,room_link:room?.room_link??null}];
   },
 
-  loadRegistrationsByTournament: async p => {
+  loadRegistrationsByTournament: async (p,c) => {
+    adminOnly(c);
     const [registrations, players, subscriptions] = await Promise.all([
       rows('registrations', where('tournament_id', '==', Number(p.tournamentId))),
       rows('player_profiles'),

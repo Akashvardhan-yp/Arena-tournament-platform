@@ -12,6 +12,26 @@ import loadSiteSettings from '@/actions/loadSiteSettings';
 import saveSiteSettings from '@/actions/saveSiteSettings';
 import type { SiteSettings } from '@/app/lib/types';
 
+const DEFAULT_SITE_SETTINGS: SiteSettings = {
+  id: 1,
+  site_name: 'Arena League',
+  hero_headline: 'Compete. Win. Rise.',
+  hero_subtext: 'Join tournaments, track your progress and compete with the community.',
+  hero_primary_cta_label: 'Download App',
+  hero_primary_cta_url: '#download',
+  hero_secondary_cta_label: 'Explore Tournaments',
+  hero_secondary_cta_url: '#tournaments',
+  trust_enabled: true,
+  games_enabled: true,
+  tournaments_enabled: true,
+  featured_enabled: true,
+  partner_enabled: true,
+  comparison_enabled: true,
+  faq_enabled: true,
+  footer_text: '© Arena League. All rights reserved.',
+  legal_notice: 'Tournament participation is subject to applicable laws and platform rules.',
+};
+
 function SiteSettingsSection() {
   const [rows, loading, , reload] = useLoadAction(loadSiteSettings, [], {});
   const [save, saving] = useMutateAction(saveSiteSettings);
@@ -20,10 +40,10 @@ function SiteSettingsSection() {
   const settings = ((rows as SiteSettings[]) ?? [])[0] ?? null;
 
   useEffect(() => {
-    if (settings && !draft) {
-      setDraft(settings);
+    if (!loading && !draft) {
+      setDraft(settings ?? DEFAULT_SITE_SETTINGS);
     }
-  }, [settings, draft]);
+  }, [settings, loading, draft]);
 
   if (loading || !draft) {
     return (
@@ -36,7 +56,8 @@ function SiteSettingsSection() {
   }
 
   const handleSave = async () => {
-    await save({
+    try {
+      await save({
       id: draft.id,
       siteName: draft.site_name,
       heroHeadline: draft.hero_headline,
@@ -55,8 +76,11 @@ function SiteSettingsSection() {
       footerText: draft.footer_text,
       legalNotice: draft.legal_notice,
     });
-    await reload();
-    toast.success('Settings saved');
+      await reload();
+      toast.success('Settings saved');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Could not save site settings.');
+    }
   };
 
   const toggles: { key: keyof SiteSettings; label: string }[] = [

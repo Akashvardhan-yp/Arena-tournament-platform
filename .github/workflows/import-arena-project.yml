@@ -216,6 +216,14 @@ jobs:
           VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
           VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
+          if [ -z "${VITE_GOOGLE_WEB_CLIENT_ID}" ]; then
+            echo "::error::Google sign-in is not configured. Add the Google Web OAuth client ID as the GOOGLE_WEB_CLIENT_ID GitHub Actions secret before building a release APK."
+            exit 1
+          fi
+          if [[ ! "${VITE_GOOGLE_WEB_CLIENT_ID}" =~ \.apps\.googleusercontent\.com$ ]]; then
+            echo "::error::GOOGLE_WEB_CLIENT_ID must be a Google OAuth Web client ID ending in .apps.googleusercontent.com."
+            exit 1
+          fi
           npm run apk:debug
           cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ArenaLeague.apk
       - name: Upload Android APK

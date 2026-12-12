@@ -147,7 +147,7 @@ export default function AppLayout() {
   }
 
   return (
-    <div className="flex h-[100dvh] min-h-screen overflow-hidden bg-background">
+    <div className="app-shell flex h-screen min-h-0 overflow-hidden bg-background">
       <aside className="hidden w-60 shrink-0 flex-col overflow-y-auto border-r border-border bg-white md:flex">
         <div className="flex items-center px-5 py-5">
           <AppLogo size="md" />

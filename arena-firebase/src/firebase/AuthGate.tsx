@@ -1,6 +1,8 @@
 // The original app relied on UI Bakery's hosted login. This is the one new screen the APK needs;
 // it reuses the app's own logo, Card/Input/Button components and brand gradient.
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useLoadAction } from '@arena/firebase-data';
+import loadMyProfile from '@/actions/loadMyProfile';
 import { GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithCredential, sendEmailVerification } from 'firebase/auth';
 import { Capacitor } from '@capacitor/core';
 import { auth } from './config';
@@ -16,12 +18,37 @@ import { toast } from 'sonner';
 export default function AuthGate({ children }: { children: ReactNode }) {
   const ready = useAuthReady();
   const user = useUser();
+  const [profiles, profileLoading] = useLoadAction(loadMyProfile, [], { userEmail: user?.email ?? '' }, { enabled: !!user });
+  const playerProfile = profiles?.[0] ?? null;
+  const [profileCheckedUid, setProfileCheckedUid] = useState<string | null>(null);
+  useEffect(() => {
+    if (!user) setProfileCheckedUid(null);
+    else if (!profileLoading) setProfileCheckedUid(user.uid);
+  }, [user?.uid, profileLoading]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<'in' | 'up'>('in');
   const [busy, setBusy] = useState(false);
 
   if (!ready) return <LoadingScreen />;
+  if (user && (profileLoading || profileCheckedUid !== user.uid)) return <LoadingScreen />;
+  if (user && playerProfile?.status === 'suspended') {
+    return (
+      <div className="relative flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="relative z-10 w-full max-w-sm rounded-3xl">
+          <CardContent className="space-y-4 p-6 text-center">
+            <div className="text-lg font-semibold">Account suspended</div>
+            <p className="text-sm text-muted-foreground">
+              Access to this Arena League account is currently suspended. Contact support for assistance.
+            </p>
+            <Button className="w-full" onClick={() => user.logout().catch(() => toast.error('Could not sign out. Please try again.'))}>
+              Sign out
+            </Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
   if (user) return <>{children}</>;
 
   const run = async (fn: () => Promise<unknown>) => {

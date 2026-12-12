@@ -2048,6 +2048,118 @@ export const core: Record<string, Handler> = {
     }
     return [];
   },
+  updateArenaPassPlan: async (p,c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    const price = Number(p.price), discountPercent = Number(p.discountPercent), discountCap = Number(p.discountCap);
+    const monthlyCouponCount = Number(p.monthlyCouponCount), monthlyCouponValue = Number(p.monthlyCouponValue);
+    const earlyAccessMinutes = Number(p.earlyAccessMinutes), discountedEntries = Number(p.discountedEntriesPerMonth);
+    const dailyWithdrawalCap = Number(p.dailyWithdrawalCap), dailyWithdrawalRequests = Number(p.dailyWithdrawalRequestCap);
+    const sundaySpecialJoinCap = Number(p.sundaySpecialJoinCap);
+    const name = String(p.name||'').trim().slice(0,100), billingPeriod = String(p.billingPeriod||'').trim().slice(0,40);
+    const badgeLabel = p.badgeLabel == null ? null : String(p.badgeLabel).trim().slice(0,60);
+    const badgeStyle = String(p.badgeStyle||'');
+    if (!Number.isInteger(id) || id <= 0 || !name || !billingPeriod
+      || ![price,discountPercent,discountCap,monthlyCouponValue,dailyWithdrawalCap].every(Number.isFinite)
+      || price < 0 || discountPercent < 0 || discountPercent > 100 || discountCap < 0 || monthlyCouponValue < 0 || dailyWithdrawalCap < 0
+      || ![monthlyCouponCount,earlyAccessMinutes,discountedEntries,dailyWithdrawalRequests,sundaySpecialJoinCap].every(Number.isInteger)
+      || [monthlyCouponCount,earlyAccessMinutes,discountedEntries,dailyWithdrawalRequests,sundaySpecialJoinCap].some(n => n < 0)
+      || !['gradient-amber-fuchsia','gradient-violet-blue','gradient-amber-rose'].includes(badgeStyle)) {
+      throw new Error('Check the Arena Pass tier values and try again.');
+    }
+    const values = {
+      name, price, billing_period: billingPeriod, discount_percent: discountPercent, discount_cap: discountCap,
+      monthly_coupon_count: monthlyCouponCount, monthly_coupon_value: monthlyCouponValue,
+      early_access_minutes: earlyAccessMinutes, discounted_entries_per_month: discountedEntries,
+      badge_label: badgeLabel, badge_style: badgeStyle, is_most_popular: !!p.isMostPopular,
+      has_exclusive_tournaments: !!p.hasExclusiveTournaments, has_leaderboard: !!p.hasLeaderboard,
+      has_partner_deals: !!p.hasPartnerDeals, has_priority_notifications: !!p.hasPriorityNotifications,
+      has_profile_customization: !!p.hasProfileCustomization, is_active: !!p.isActive,
+      daily_withdrawal_cap: dailyWithdrawalCap, daily_withdrawal_request_cap: dailyWithdrawalRequests,
+      sunday_special_join_cap: sundaySpecialJoinCap, updated_at: new Date().toISOString(),
+    };
+    const plans = await rows('arena_pass_plans');
+    const refs = plans.map(plan => doc(db,'arena_pass_plans',String(plan.id)));
+    const index = plans.findIndex(plan => String(plan.id) === String(id));
+    if (index < 0) throw new Error('Arena Pass tier not found.');
+    await runTransaction(db,async tx => {
+      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+      if (!snapshots[index]?.exists()) throw new Error('Arena Pass tier no longer exists.');
+      snapshots.forEach((snapshot,i) => {
+        if (!snapshot.exists()) return;
+        if (i === index) tx.update(refs[i],values);
+        else if (values.is_most_popular && snapshot.data().is_most_popular === true) {
+          tx.update(refs[i],{is_most_popular:false,updated_at:values.updated_at});
+        }
+      });
+    });
+    return { ok:true };
+  },
+  updateArenaPassPlanDuration: async (p,c) => {
+    adminOnly(c);
+    const id = Number(p.id), price = Number(p.price);
+    if (!Number.isInteger(id) || id <= 0 || !Number.isFinite(price) || price < 0 || typeof p.isActive !== 'boolean') {
+      throw new Error('Enter a valid duration price and active status.');
+    }
+    if (!(await one('arena_pass_plan_durations',id))) throw new Error('Arena Pass duration not found.');
+    await patch('arena_pass_plan_durations',id,{price,is_active:p.isActive});
+    return { ok:true };
+  },
+  setTournamentTierEligibility: async (p,c) => {
+    adminOnly(c);
+    const tournamentId = Number(p.tournamentId);
+    if (!Number.isInteger(tournamentId) || tournamentId <= 0) throw new Error('Choose a valid tournament.');
+    let tierRows: any[];
+    try { tierRows = typeof p.tiers === 'string' ? JSON.parse(p.tiers) : p.tiers; }
+    catch { throw new Error('Tier eligibility data is invalid.'); }
+    if (!Array.isArray(tierRows) || tierRows.length > 30) throw new Error('Choose a valid set of Arena Pass tiers.');
+    const clean = tierRows.map(item => ({
+      planId:Number(item?.planId), earlyAccessMinutes:Number(item?.earlyAccessMinutes||0),
+    }));
+    if (clean.some(item => !Number.isInteger(item.planId) || item.planId <= 0
+      || !Number.isInteger(item.earlyAccessMinutes) || item.earlyAccessMinutes < 0 || item.earlyAccessMinutes > 10080)
+      || new Set(clean.map(item=>item.planId)).size !== clean.length) {
+      throw new Error('Each tier must be unique and have a valid early-access window.');
+    }
+    const [plans,existing] = await Promise.all([
+      rows('arena_pass_plans',where('is_active','==',true)),
+      rows('tournament_tier_eligibility',where('tournament_id','==',tournamentId)),
+    ]);
+    const activePlanIds = new Set(plans.map(plan=>String(plan.id)));
+    if (clean.some(item=>!activePlanIds.has(String(item.planId)))) throw new Error('One or more selected Arena Pass tiers are no longer active.');
+    const nowAt = new Date().toISOString();
+    const existingRefs = existing.map(item=>doc(db,'tournament_tier_eligibility',String(item.id)));
+    const planRefs = clean.map(item=>doc(db,'arena_pass_plans',String(item.planId)));
+    const legacyRef = doc(db,'tournaments',String(tournamentId));
+    const publicRef = doc(db,'public_tournaments',String(tournamentId));
+    await runTransaction(db,async tx => {
+      const [legacySnapshot,publicSnapshot,...snapshots] = await Promise.all([
+        tx.get(legacyRef),tx.get(publicRef),...existingRefs.map(ref=>tx.get(ref)),...planRefs.map(ref=>tx.get(ref)),
+      ]);
+      if (!legacySnapshot.exists() && !publicSnapshot.exists()) throw new Error('Tournament not found.');
+      const eligibilitySnapshots = snapshots.slice(0,existingRefs.length);
+      const currentPlanSnapshots = snapshots.slice(existingRefs.length);
+      if (currentPlanSnapshots.some(snapshot=>!snapshot.exists() || snapshot.data().is_active !== true)) {
+        throw new Error('A selected Arena Pass tier is no longer available.');
+      }
+      eligibilitySnapshots.forEach((snapshot,index)=>{ if(snapshot.exists()) tx.delete(existingRefs[index]); });
+      clean.forEach(item=>{
+        const newRecordId = newId();
+        tx.set(doc(db,'tournament_tier_eligibility',String(newRecordId)),{
+          id:newRecordId,tournament_id:tournamentId,plan_id:item.planId,
+          early_access_minutes:item.earlyAccessMinutes,updated_at:nowAt,
+        });
+      });
+      const fields = {
+        arena_pass_eligible: clean.length > 0,
+        arena_pass_early_access: clean.some(item=>item.earlyAccessMinutes > 0),
+        updated_at: nowAt,
+      };
+      if (legacySnapshot.exists()) tx.update(legacyRef,fields);
+      if (publicSnapshot.exists()) tx.update(publicRef,fields);
+    });
+    return { ok:true };
+  },
   loadTournamentTierEligibility: async p => {
     const [plans, eligibility] = await Promise.all([
       rows('arena_pass_plans', where('is_active', '==', true)),
@@ -2117,6 +2229,20 @@ export const core: Record<string, Handler> = {
     return all.slice(p.offset ?? 0, (p.offset ?? 0) + (p.limit ?? 20)).map(r => ({ ...r, total_count: all.length }));
   },
 
+  updatePlayerStatus: async (p,c) => {
+    adminOnly(c);
+    const id = Number(p.id), status = String(p.status||'');
+    if (!Number.isInteger(id) || id <= 0 || !['active','suspended'].includes(status)) {
+      throw new Error('Choose a valid player status.');
+    }
+    const profile = await one('player_profiles',id);
+    if (!profile) throw new Error('Player profile not found.');
+    if (String(profile.user_email||'').toLowerCase() === c.email.toLowerCase()) {
+      throw new Error('You cannot suspend your own administrator account.');
+    }
+    await patch('player_profiles',id,{status});
+    return { ok:true };
+  },
   // ---------------- wallet (3 buckets) ----------------
   loadWalletByPlayer: async (p, c) => {
     const pr = await me(c); if (!pr) return [];

@@ -63,7 +63,7 @@ export default function DepositDialog({
   onSuccess: () => void;
 }) {
   const [modeRows] = useLoadAction(loadDepositModeSetting, [], {});
-  const depositMode = ((modeRows as DepositModeSetting[] | undefined)?.[0]?.deposit_mode) ?? 'gateway';
+  const depositMode = ((modeRows as DepositModeSetting[] | undefined)?.[0]?.deposit_mode) ?? 'manual_upi';
   const isManualUpi = depositMode === 'manual_upi';
 
   const [open, setOpen] = useState(false);

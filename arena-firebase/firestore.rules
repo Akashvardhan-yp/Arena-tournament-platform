@@ -278,6 +278,12 @@ service cloud.firestore {
           && !('uid' in resource.data)
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'updated_at'])
+        ) || (
+          isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['total_matches', 'total_wins', 'points', 'updated_at'])
+          && request.resource.data.total_matches is int && request.resource.data.total_matches >= 0
+          && request.resource.data.total_wins is int && request.resource.data.total_wins >= 0
+          && request.resource.data.points is int && request.resource.data.points >= 0
         );
       allow delete: if isAdmin();
     }

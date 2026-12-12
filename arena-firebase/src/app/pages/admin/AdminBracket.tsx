@@ -7,7 +7,6 @@ import loadMatchesByTournament from '@/actions/loadMatchesByTournament';
 import createMatch from '@/actions/createMatch';
 import updateMatchResult from '@/actions/updateMatchResult';
 import deleteMatch from '@/actions/deleteMatch';
-import UploadMatchResultsDialog from '@/app/components/admin/UploadMatchResultsDialog';
 import AdminSlotManager from '@/app/components/admin/AdminSlotManager';
 import PageHeader from '@/app/components/PageHeader';
 import StatusBadge from '@/app/components/StatusBadge';
@@ -225,13 +224,9 @@ export default function AdminBracket() {
                   <Button size="sm" onClick={() => handleSaveResult(m)}>
                     Save Result
                   </Button>
-                  <UploadMatchResultsDialog
-                    matchId={m.id}
-                    tournamentId={id ?? ''}
-                    registrations={registrations ?? []}
-                    defaultPerKillAmount={tournament?.per_kill_amount ?? 0}
-                    onSaved={refresh}
-                  />
+                  <span className="max-w-[220px] text-xs text-muted-foreground">
+                    Prize payouts are locked until secure server-side payout processing is configured.
+                  </span>
                   <Button variant="ghost" size="icon" onClick={() => handleDeleteMatch(m.id)}>
                     <Trash2 className="h-4 w-4 text-destructive" />
                   </Button>

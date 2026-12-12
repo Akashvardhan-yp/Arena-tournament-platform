@@ -17,6 +17,71 @@ const stablePlayerId = (uid: string) => {
 };
 const singleton = (id: string, dflt: any = {}) => async () => [{ ...dflt, ...((await one('settings', id)) ?? {}) }];
 
+const updateMatchStatsInTransaction = async (tx: any, match: any, nextStatus: string, nextWinnerId: number | null) => {
+  const playerIds = [...new Set([Number(match.player_a_id), Number(match.player_b_id)]
+    .filter(id => Number.isFinite(id) && id > 0))];
+  const refs = playerIds.map(id => doc(db, 'player_profiles', String(id)));
+  const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
+  const wasCompleted = match.status === 'completed';
+  const willBeCompleted = nextStatus === 'completed';
+
+  snapshots.forEach((snapshot, index) => {
+    if (!snapshot.exists()) throw new Error('A player in this match no longer exists.');
+    const playerId = playerIds[index];
+    const data = snapshot.data();
+    const matchDelta = Number(willBeCompleted) - Number(wasCompleted);
+    const winDelta = (nextWinnerId === playerId ? 1 : 0) - (wasCompleted && match.winner_id === playerId ? 1 : 0);
+    if (matchDelta !== 0 || winDelta !== 0) {
+      tx.update(refs[index], {
+        total_matches: Math.max(0, Number(data.total_matches || 0) + matchDelta),
+        total_wins: Math.max(0, Number(data.total_wins || 0) + winDelta),
+        points: Math.max(0, Number(data.points || 0) + winDelta * 10),
+        updated_at: new Date().toISOString(),
+      });
+    }
+  });
+};
+
+const monthDepositData = async (p: any, c: Ctx) => {
+  adminOnly(c);
+  const rawMonth = String(p.monthStart || new Date().toISOString()).slice(0, 7);
+  const parts = rawMonth.split('-').map(Number);
+  const year = parts[0], month = parts[1];
+  if (!Number.isInteger(year) || !Number.isInteger(month) || month < 1 || month > 12) {
+    throw new Error('Choose a valid report month.');
+  }
+  const start = new Date(Date.UTC(year, month - 1, 1));
+  const end = new Date(Date.UTC(year, month, 1));
+  const [transactions, players] = await Promise.all([
+    rows('wallet_transactions', where('type', '==', 'deposit'), limit(5000)),
+    rows('player_profiles'),
+  ]);
+  const playerById = new Map(players.map(player => [String(player.id), player]));
+  const grouped = new Map<string, any>();
+  for (const tx of transactions) {
+    if (tx.status !== 'approved') continue;
+    const date = tx.created_at?.toDate ? tx.created_at.toDate() : new Date(tx.created_at);
+    if (!Number.isFinite(date.getTime()) || date < start || date >= end) continue;
+    const key = String(tx.player_id);
+    const player = playerById.get(key);
+    if (!player) continue;
+    const row = grouped.get(key) || {
+      player_id: player.id, username: player.username, user_email: player.user_email,
+      deposit_count: 0, total_deposited: 0, total_manual_upi: 0, total_gateway: 0, last_deposit_at: null,
+    };
+    const amount = Number(tx.amount) || 0;
+    row.deposit_count += 1;
+    row.total_deposited += amount;
+    if (tx.deposit_method === 'manual_upi') row.total_manual_upi += amount;
+    else row.total_gateway += amount;
+    const createdAt = date.toISOString();
+    if (!row.last_deposit_at || createdAt > row.last_deposit_at) row.last_deposit_at = createdAt;
+    grouped.set(key, row);
+  }
+  const rowsOut = [...grouped.values()].sort((a,b) => b.total_deposited - a.total_deposited || String(a.username).localeCompare(String(b.username)));
+  return { rows: rowsOut, start, end };
+};
+
 export const core: Record<string, Handler> = {
   // ---------------- profile ----------------
   loadMyProfile: async (p, c) => {
@@ -2269,6 +2334,260 @@ export const core: Record<string, Handler> = {
         ...t, username: byId.get(String(t.player_id))?.username,
         user_email: byId.get(String(t.player_id))?.user_email,
       }));
+  },
+
+  // ---------------- Arena Pass perks and partner deals ----------------
+  loadAllArenaPassPerks: async (_p, c) => {
+    adminOnly(c);
+    const [perks, plans] = await Promise.all([rows('arena_pass_perks'), rows('arena_pass_plans')]);
+    const planById = new Map(plans.map(plan => [String(plan.id), plan]));
+    return perks
+      .map(perk => ({ ...perk, plan_name: planById.get(String(perk.plan_id))?.name ?? null,
+        tier_key: planById.get(String(perk.plan_id))?.tier_key ?? null }))
+      .sort((a,b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || Number(a.id) - Number(b.id));
+  },
+  createArenaPassPerk: async (p, c) => {
+    adminOnly(c);
+    const planId = Number(p.planId), title = String(p.title || '').trim().slice(0,120);
+    if (!planId || !title || !(await one('arena_pass_plans', planId))) throw new Error('Choose a valid Arena Pass tier and enter a title.');
+    const id = newId();
+    await put('arena_pass_perks', { id, plan_id: planId, icon_key: String(p.iconKey || 'sparkles').slice(0,60),
+      title, description: String(p.description || '').slice(0,500), sort_order: Number(p.sortOrder) || 0, is_active: true });
+    return { id };
+  },
+  updateArenaPassPerk: async (p, c) => {
+    adminOnly(c);
+    const old = await one('arena_pass_perks', p.id);
+    if (!old) throw new Error('Arena Pass perk not found.');
+    const title = String(p.title || '').trim().slice(0,120);
+    if (!title) throw new Error('Perk title is required.');
+    await patch('arena_pass_perks', p.id, { icon_key: String(p.iconKey || 'sparkles').slice(0,60), title,
+      description: String(p.description || '').slice(0,500), is_active: !!p.isActive, sort_order: Number(p.sortOrder) || 0 });
+    return { ok: true };
+  },
+  deleteArenaPassPerk: async (p, c) => {
+    adminOnly(c);
+    const old = await one('arena_pass_perks', p.id);
+    if (!old) throw new Error('Arena Pass perk not found.');
+    await remove('arena_pass_perks', p.id);
+    return { ok: true };
+  },
+  createArenaPassPartnerDeal: async (p, c) => {
+    adminOnly(c);
+    const title = String(p.title || '').trim().slice(0,140);
+    const planIds = [...new Set((Array.isArray(p.eligiblePlanIds) ? p.eligiblePlanIds : []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+    if (!title || !planIds.length) throw new Error('Enter a deal title and choose at least one eligible tier.');
+    const plans = await Promise.all(planIds.map(id => one('arena_pass_plans', id)));
+    if (plans.some(plan => !plan)) throw new Error('One or more selected Arena Pass tiers do not exist.');
+    const id = newId();
+    await put('arena_pass_partner_deals', { id, title, description: String(p.description || '').slice(0,1000),
+      category: String(p.category || '').slice(0,80), logo_url: p.logoUrl || null, cta_label: p.ctaLabel || null,
+      cta_url: p.ctaUrl || null, sort_order: Number(p.sortOrder) || 0, is_active: true });
+    await Promise.all(planIds.map(planId => put('arena_pass_partner_deal_tiers', {
+      id: `${id}_${planId}`, deal_id: id, plan_id: planId,
+    })));
+    return { id };
+  },
+  updateArenaPassPartnerDeal: async (p, c) => {
+    adminOnly(c);
+    const old = await one('arena_pass_partner_deals', p.id);
+    if (!old) throw new Error('Arena Pass partner deal not found.');
+    const title = String(p.title || '').trim().slice(0,140);
+    const planIds = [...new Set((Array.isArray(p.eligiblePlanIds) ? p.eligiblePlanIds : []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+    if (!title || !planIds.length) throw new Error('Enter a deal title and choose at least one eligible tier.');
+    const plans = await Promise.all(planIds.map(id => one('arena_pass_plans', id)));
+    if (plans.some(plan => !plan)) throw new Error('One or more selected Arena Pass tiers do not exist.');
+    await patch('arena_pass_partner_deals', p.id, { title, description: String(p.description || '').slice(0,1000),
+      category: String(p.category || '').slice(0,80), logo_url: p.logoUrl || null, cta_label: p.ctaLabel || null,
+      cta_url: p.ctaUrl || null, is_active: !!p.isActive, sort_order: Number(p.sortOrder) || 0 });
+    const previous = await rows('arena_pass_partner_deal_tiers', where('deal_id', '==', Number(p.id)));
+    await Promise.all(previous.map(item => remove('arena_pass_partner_deal_tiers', item.id)));
+    await Promise.all(planIds.map(planId => put('arena_pass_partner_deal_tiers', {
+      id: `${p.id}_${planId}`, deal_id: Number(p.id), plan_id: planId,
+    })));
+    return { ok: true };
+  },
+  deleteArenaPassPartnerDeal: async (p, c) => {
+    adminOnly(c);
+    const old = await one('arena_pass_partner_deals', p.id);
+    if (!old) throw new Error('Arena Pass partner deal not found.');
+    const links = await rows('arena_pass_partner_deal_tiers', where('deal_id', '==', Number(p.id)));
+    await Promise.all(links.map(item => remove('arena_pass_partner_deal_tiers', item.id)));
+    await remove('arena_pass_partner_deals', p.id);
+    return { ok: true };
+  },
+
+  // ---------------- coupon catalogue (not purchase or wallet-credit actions) ----------------
+  loadCouponBrands: async () => (await rows('coupon_brands'))
+    .sort((a,b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || Number(a.id) - Number(b.id)),
+  createCouponBrand: async (p, c) => {
+    adminOnly(c);
+    const name = String(p.name || '').trim().slice(0,100);
+    const discount = Number(p.discountPercent), coins = Number(p.coinsPerTenRupees);
+    const min = Number(p.minAmount), max = Number(p.maxAmount);
+    if (!name || !Number.isFinite(discount) || discount < 0 || discount > 100 || !Number.isFinite(coins) || coins < 0
+      || !Number.isFinite(min) || min < 0 || !Number.isFinite(max) || max < min) throw new Error('Check the coupon brand details and amount limits.');
+    const id = newId();
+    await put('coupon_brands', { id, name, logo_url: p.logoUrl || null, discount_percent: discount,
+      coins_per_ten_rupees: Math.floor(coins), min_amount: min, max_amount: max,
+      sort_order: Number(p.sortOrder) || 0, is_active: true, in_stock: true });
+    return { id };
+  },
+  updateCouponBrand: async (p, c) => {
+    adminOnly(c);
+    const old = await one('coupon_brands', p.id);
+    if (!old) throw new Error('Coupon brand not found.');
+    const name = String(p.name || '').trim().slice(0,100);
+    const discount = Number(p.discountPercent), coins = Number(p.coinsPerTenRupees);
+    const min = Number(p.minAmount), max = Number(p.maxAmount);
+    if (!name || !Number.isFinite(discount) || discount < 0 || discount > 100 || !Number.isFinite(coins) || coins < 0
+      || !Number.isFinite(min) || min < 0 || !Number.isFinite(max) || max < min) throw new Error('Check the coupon brand details and amount limits.');
+    await patch('coupon_brands', p.id, { name, logo_url: p.logoUrl || null, discount_percent: discount,
+      coins_per_ten_rupees: Math.floor(coins), min_amount: min, max_amount: max, sort_order: Number(p.sortOrder) || 0 });
+    return { ok: true };
+  },
+  setCouponBrandActive: async (p, c) => {
+    adminOnly(c); if (!(await one('coupon_brands', p.id))) throw new Error('Coupon brand not found.');
+    await patch('coupon_brands', p.id, { is_active: !!p.isActive }); return { ok: true };
+  },
+  setCouponBrandStock: async (p, c) => {
+    adminOnly(c); if (!(await one('coupon_brands', p.id))) throw new Error('Coupon brand not found.');
+    await patch('coupon_brands', p.id, { in_stock: !!p.inStock }); return { ok: true };
+  },
+  deleteCouponBrand: async (p, c) => {
+    adminOnly(c);
+    const old = await one('coupon_brands', p.id);
+    if (!old) throw new Error('Coupon brand not found.');
+    const orders = await rows('coupon_orders', limit(5000));
+    if (orders.some(order => String(order.brand_id ?? order.coupon_brand_id) === String(p.id))) {
+      throw new Error('This brand has existing coupon orders and cannot be deleted.');
+    }
+    await remove('coupon_brands', p.id); return { ok: true };
+  },
+
+  // ---------------- partner benefits and ordering ----------------
+  insertPartnerBenefit: async (p, c) => {
+    adminOnly(c);
+    const title = String(p.title || '').trim().slice(0,120);
+    if (!title) throw new Error('Benefit title is required.');
+    const id = newId();
+    await put('partner_benefits', { id, icon: String(p.icon || 'star').slice(0,60), title,
+      description: String(p.description || '').slice(0,500), sort_order: Number(p.sortOrder) || 0, is_active: p.isActive !== false });
+    return { id };
+  },
+  updatePartnerBenefit: async (p, c) => {
+    adminOnly(c);
+    const old = await one('partner_benefits', p.id);
+    if (!old) throw new Error('Partner benefit not found.');
+    const title = String(p.title || '').trim().slice(0,120);
+    if (!title) throw new Error('Benefit title is required.');
+    await patch('partner_benefits', p.id, { icon: String(p.icon || 'star').slice(0,60), title,
+      description: String(p.description || '').slice(0,500), sort_order: Number(p.sortOrder) || 0, is_active: !!p.isActive });
+    return { ok: true };
+  },
+  deletePartnerBenefit: async (p, c) => {
+    adminOnly(c); if (!(await one('partner_benefits', p.id))) throw new Error('Partner benefit not found.');
+    await remove('partner_benefits', p.id); return { ok: true };
+  },
+  reorderPartner: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), old = await one('partners', id);
+    if (!old) throw new Error('Partner not found.');
+    await patch('partners', id, { sort_order: Number(p.sortOrder) || 0 });
+    return { ok: true };
+  },
+
+  // ---------------- tournament bracket and match score management ----------------
+  createMatch: async (p, c) => {
+    adminOnly(c);
+    const tournamentId = Number(p.tournamentId), roundNumber = Number(p.roundNumber), matchNumber = Number(p.matchNumber);
+    const playerAId = Number(p.playerAId), playerBId = p.playerBId == null || p.playerBId === '' ? null : Number(p.playerBId);
+    if (!Number.isInteger(tournamentId) || tournamentId <= 0 || !Number.isInteger(roundNumber) || roundNumber <= 0
+      || !Number.isInteger(matchNumber) || matchNumber <= 0 || !Number.isInteger(playerAId) || playerAId <= 0
+      || (playerBId !== null && (!Number.isInteger(playerBId) || playerBId <= 0 || playerBId === playerAId))) {
+      throw new Error('Enter a valid tournament, round, match number, and distinct registered players.');
+    }
+    const [tournament, registrations] = await Promise.all([
+      one('tournaments', tournamentId) ?? one('public_tournaments', tournamentId),
+      rows('registrations', where('tournament_id', '==', tournamentId)),
+    ]);
+    if (!tournament) throw new Error('Tournament not found.');
+    const registered = new Set(registrations.map(r => Number(r.player_id)));
+    if (!registered.has(playerAId) || (playerBId !== null && !registered.has(playerBId))) {
+      throw new Error('Both players must be registered for this tournament.');
+    }
+    const id = newId();
+    await put('matches', { id, tournament_id: tournamentId, round_number: roundNumber, match_number: matchNumber,
+      player_a_id: playerAId, player_b_id: playerBId, scheduled_at: p.scheduledAt || null, status: 'pending',
+      player_a_score: null, player_b_score: null, winner_id: null });
+    return { id };
+  },
+  updateMatchResult: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid match.');
+    const score = (value: any) => {
+      if (value === null || value === undefined || value === '') return null;
+      const n = Number(value);
+      if (!Number.isInteger(n) || n < 0) throw new Error('Scores must be non-negative whole numbers.');
+      return n;
+    };
+    const playerAScore = score(p.playerAScore), playerBScore = score(p.playerBScore);
+    const status = String(p.status || 'completed');
+    if (!['pending','live','completed'].includes(status)) throw new Error('Invalid match status.');
+    const matchRef = doc(db, 'matches', String(id));
+    await runTransaction(db, async tx => {
+      const snapshot = await tx.get(matchRef);
+      if (!snapshot.exists()) throw new Error('Match not found.');
+      const match = snapshot.data();
+      const winnerId = status === 'completed' && playerAScore !== null && playerBScore !== null && playerAScore !== playerBScore
+        ? (playerAScore > playerBScore ? Number(match.player_a_id) : Number(match.player_b_id))
+        : null;
+      if (winnerId !== null && ![Number(match.player_a_id), Number(match.player_b_id)].includes(winnerId)) {
+        throw new Error('Winner must be one of the players in this match.');
+      }
+      await updateMatchStatsInTransaction(tx, match, status, winnerId);
+      tx.update(matchRef, { player_a_score: playerAScore, player_b_score: playerBScore, winner_id: winnerId,
+        status, updated_at: new Date().toISOString() });
+    });
+    return { ok: true };
+  },
+  deleteMatch: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    const match = await one('matches', id);
+    if (!match) throw new Error('Match not found.');
+    const prizes = await rows('wallet_transactions', where('match_id', '==', id), where('type', '==', 'prize'), limit(1));
+    if (prizes.length) throw new Error('This match has prize transactions. Keep the match record to preserve the wallet audit trail.');
+    const matchRef = doc(db, 'matches', String(id));
+    await runTransaction(db, async tx => {
+      const snapshot = await tx.get(matchRef);
+      if (!snapshot.exists()) return;
+      await updateMatchStatsInTransaction(tx, snapshot.data(), 'deleted', null);
+      tx.delete(matchRef);
+    });
+    const results = await rows('match_results', where('match_id', '==', id));
+    await Promise.all(results.map(result => remove('match_results', result.id)));
+    return { ok: true };
+  },
+
+  // ---------------- monthly approved-deposit reporting (read-only) ----------------
+  loadMonthlyDepositReport: async (p, c) => {
+    const report = await monthDepositData(p, c);
+    const limitRows = Math.max(1, Math.min(500, Number(p.limit) || 100));
+    const offset = Math.max(0, Number(p.offset) || 0);
+    return report.rows.slice(offset, offset + limitRows).map(row => ({ ...row, total_count: report.rows.length }));
+  },
+  loadMonthlyDepositReportExport: async (p, c) => (await monthDepositData(p, c)).rows,
+  loadMonthlyDepositReportSummary: async (p, c) => {
+    const rowsOut = (await monthDepositData(p, c)).rows;
+    return [{
+      depositor_count: rowsOut.length,
+      deposit_count: rowsOut.reduce((sum,row) => sum + row.deposit_count, 0),
+      total_deposited: rowsOut.reduce((sum,row) => sum + row.total_deposited, 0),
+      total_manual_upi: rowsOut.reduce((sum,row) => sum + row.total_manual_upi, 0),
+      total_gateway: rowsOut.reduce((sum,row) => sum + row.total_gateway, 0),
+    }];
   },
 };
 

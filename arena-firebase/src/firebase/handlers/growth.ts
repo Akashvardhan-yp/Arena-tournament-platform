@@ -1,6 +1,6 @@
 import { where, orderBy, limit } from 'firebase/firestore';
 import { call } from '../config';
-import { rows, one, put } from '../db';
+import { rows, one, put, remove } from '../db';
 import type { Ctx, Handler } from './index';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Admins only'); };

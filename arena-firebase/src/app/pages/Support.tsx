@@ -114,8 +114,8 @@ export default function Support() {
     await escalate({ conversationId: conversation.id });
     await sendMessage({
       conversationId: conversation.id,
-      senderType: 'system',
-      senderLabel: null,
+      senderType: 'bot',
+      senderLabel: 'Support Bot',
       body: 'Your request was sent to our support team. An agent will reply here shortly.',
     });
     refreshMessages();

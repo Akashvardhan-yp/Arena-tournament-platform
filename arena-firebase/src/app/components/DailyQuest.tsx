@@ -77,8 +77,12 @@ export default function DailyQuest({
 
   const handleCheckIn = async () => {
     try {
-      await checkIn({ playerId });
-      toast.success(`Checked in! +${CHECKIN_REWARD} coins.`);
+      const result = await checkIn({ playerId });
+      if (result?.alreadyCheckedIn) {
+        toast.info('You have already checked in today.');
+      } else {
+        toast.success(`Checked in! +${Number(result?.coinsAwarded ?? CHECKIN_REWARD)} coins.`);
+      }
       onRefresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Check-in could not be completed. Please try again.');

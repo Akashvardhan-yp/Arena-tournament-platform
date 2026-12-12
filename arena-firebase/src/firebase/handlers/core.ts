@@ -1503,10 +1503,15 @@ export const core: Record<string, Handler> = {
       if (!c.isAdmin && String(current.player_id) !== String(profile!.id)) {
         throw new Error('You do not have access to this conversation');
       }
-      const senderType = c.isAdmin ? 'admin' : 'player';
+      // Player-generated FAQ replies are labelled as bot messages; system messages
+      // can only be emitted by an authenticated administrator.
+      const requestedType = String(p.senderType || 'player');
+      const senderType = c.isAdmin
+        ? (requestedType === 'system' ? 'system' : 'admin')
+        : (requestedType === 'bot' ? 'bot' : 'player');
       const senderLabel = c.isAdmin
-        ? String(p.senderLabel || 'Arena Support').slice(0, 60)
-        : String(profile!.username || 'Player').slice(0, 60);
+        ? String(p.senderLabel || (senderType === 'system' ? 'Arena System' : 'Arena Support')).slice(0, 60)
+        : (senderType === 'bot' ? 'Support Bot' : String(profile!.username || 'Player').slice(0, 60));
       const now = new Date().toISOString();
       tx.set(messageRef, {
         id: messageId, conversation_id: conversationId, sender_type: senderType,

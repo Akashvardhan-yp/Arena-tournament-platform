@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useLoadAction } from '@arena/firebase-data';
 import loadMyProfile from '@/actions/loadMyProfile';
 import { GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithCredential, sendEmailVerification } from 'firebase/auth';
+import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { Capacitor } from '@capacitor/core';
 import { auth } from './config';
 import { useAuthReady, useUser } from './shim';
@@ -72,10 +73,19 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   };
   const google = () => run(async () => {
     if (Capacitor.isNativePlatform()) {
-      const { GoogleAuth } = await import('@codetrix-studio/capacitor-google-auth');
-      const r = await GoogleAuth.signIn();
-      await signInWithCredential(auth, GoogleAuthProvider.credential(r.authentication.idToken));
-    } else await signInWithPopup(auth, new GoogleAuthProvider());
+      const clientId = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID?.trim();
+      if (!clientId) {
+        throw new Error('Google sign-in is not configured for this APK. Add the Google Web OAuth client ID as the GOOGLE_WEB_CLIENT_ID GitHub Actions secret, then rebuild.');
+      }
+      // This plugin requires initialize() before signIn() on Android.
+      await GoogleAuth.initialize({ clientId, scopes: ['profile', 'email'] });
+      const result = await GoogleAuth.signIn();
+      const idToken = result?.authentication?.idToken;
+      if (!idToken) throw new Error('Google did not return an ID token. Check the Android OAuth client and SHA-1 fingerprint in Firebase.');
+      await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
+    } else {
+      await signInWithPopup(auth, new GoogleAuthProvider());
+    }
   });
 
   return (

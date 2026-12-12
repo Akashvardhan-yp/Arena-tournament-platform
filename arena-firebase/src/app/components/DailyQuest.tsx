@@ -80,8 +80,8 @@ export default function DailyQuest({
       await checkIn({ playerId });
       toast.success(`Checked in! +${CHECKIN_REWARD} coins.`);
       onRefresh();
-    } catch {
-      toast.error('Check-in failed.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Check-in could not be completed. Please try again.');
     }
   };
 
@@ -90,8 +90,8 @@ export default function DailyQuest({
       await claimReward({ playerId });
       toast.success(`Claimed ${TOTAL_CLAIM_REWARD} coins!`);
       onRefresh();
-    } catch {
-      toast.error('Unable to claim reward.');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Reward could not be claimed. Please try again.');
     }
   };
 

@@ -395,7 +395,7 @@ export interface UpiRotationSetting {
   updated_at: string;
 }
 
-export type DepositMode = 'manual_upi' | 'gateway';
+export type DepositMode = 'manual_upi' | 'gateway' | 'both';
 
 export interface DepositModeSetting {
   id: number;

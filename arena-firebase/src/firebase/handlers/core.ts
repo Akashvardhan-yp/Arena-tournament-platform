@@ -105,7 +105,7 @@ export const core: Record<string, Handler> = {
       .map(m => ({ ...m, game_name: null }));
   },
   loadTournaments: async (p,c) => {
-    // Admin migration: create public tournament records without exposing room credentials.
+    // Keep legacy records available to the admin while publishing only safe fields.
     if(c.isAdmin){
       const [legacy,registrations,profiles]=await Promise.all([
         rows('tournaments'),rows('registrations'),rows('player_profiles'),
@@ -113,7 +113,8 @@ export const core: Record<string, Handler> = {
       const profileById=new Map(profiles.map(player=>[String(player.id),player]));
       const fields=['id','game_id','mode_id','title','description','status','entry_fee','entry_coins',
         'prize_pool','max_participants','rules','banner_url','start_time','end_time','is_featured',
-        'is_sunday_special','team_size_override','category','created_at','updated_at'];
+        'is_sunday_special','team_size_override','category','created_at','updated_at',
+        'arena_pass_eligible','arena_pass_early_access'];
       for(const tournament of legacy){
         const safe=Object.fromEntries(fields.filter(field=>tournament[field]!==undefined)
           .map(field=>[field,tournament[field]]));
@@ -136,10 +137,14 @@ export const core: Record<string, Handler> = {
         }
       }
     }
-    const [tournaments,profile,registrations]=await Promise.all([
-      rows('public_tournaments'),me(c),rows('registrations'),
+    const [tournaments,profile,registrations,games,modes,privateRooms]=await Promise.all([
+      rows('public_tournaments'),me(c),rows('registrations'),rows('games'),rows('game_modes'),
+      c.isAdmin?rows('tournament_private_rooms'):Promise.resolve([]),
     ]);
     const mine=profile?registrations.filter(r=>String(r.player_id)===String(profile.id)):[];
+    const gameById=new Map(games.map(g=>[String(g.id),g]));
+    const modeById=new Map(modes.map(m=>[String(m.id),m]));
+    const roomById=new Map(privateRooms.map(room=>[String(room.tournament_id??room.id),room]));
     return tournaments
       .filter(t=>!p.gameId||String(t.game_id)===String(p.gameId))
       .filter(t=>!p.status||String(t.status)===String(p.status))
@@ -147,11 +152,102 @@ export const core: Record<string, Handler> = {
       .sort((a,b)=>String(a.start_time||'').localeCompare(String(b.start_time||'')))
       .map(t=>{
         const registration=mine.find(r=>String(r.tournament_id)===String(t.id));
-        return {...t,room_id:null,room_password:null,is_registered:!!registration,
-          my_slot_number:registration?.slot_number??null};
+        const game=gameById.get(String(t.game_id));
+        const mode=modeById.get(String(t.mode_id));
+        const room=roomById.get(String(t.id));
+        const registeredCount=registrations.filter(r=>String(r.tournament_id)===String(t.id)).length;
+        return {...t,game_name:game?.name??null,game_slug:game?.slug??null,
+          game_icon_url:game?.icon_url??null,mode_name:mode?.name??null,
+          mode_type:mode?.mode_type??null,team_size:mode?.team_size??null,
+          registered_count:registeredCount,room_id:c.isAdmin?(room?.room_id??null):null,
+          room_password:c.isAdmin?(room?.room_password??null):null,
+          is_registered:!!registration,my_slot_number:registration?.slot_number??null};
       });
   },
-
+  loadAnalyticsOverview: async (_p,c) => {
+    adminOnly(c);
+    const [legacyTournaments,publicTournaments,players,wallet,registrations,posts,polls,giveaways]=await Promise.all([
+      rows('tournaments'),rows('public_tournaments'),rows('player_profiles'),rows('wallet_transactions'),
+      rows('registrations'),rows('community_posts'),rows('polls'),rows('giveaways'),
+    ]);
+    const tournamentRows=legacyTournaments.length?legacyTournaments:publicTournaments;
+    return [{
+      active_tournaments:tournamentRows.filter(t=>['live','upcoming'].includes(String(t.status))).length,
+      total_players:players.length,
+      pending_wallet_requests:wallet.filter(w=>w.status==='pending').length,
+      total_deposits:wallet.filter(w=>w.status==='approved'&&w.type==='deposit')
+        .reduce((sum,w)=>sum+Number(w.amount||0),0),
+      total_registrations:registrations.length,
+      total_community_posts:posts.length,
+      active_polls:polls.filter(p=>p.status==='active').length,
+      active_giveaways:giveaways.filter(g=>g.status==='active').length,
+    }];
+  },
+  createTournament: async (p,c) => {
+    adminOnly(c);
+    const gameId=Number(p.gameId), modeId=p.modeId==null||p.modeId===''?null:Number(p.modeId);
+    const title=String(p.title||'').trim().slice(0,120);
+    const status=String(p.status||'upcoming');
+    const entryFee=Number(p.entryFee||0), prizePool=Number(p.prizePool||0);
+    const maxParticipants=Number(p.maxParticipants||0), entryCoins=Number(p.entryCoins||0);
+    if(!Number.isInteger(gameId)||gameId<=0||title.length<2)throw new Error('Choose a game and enter a valid tournament title');
+    if(modeId!==null&&(!Number.isInteger(modeId)||modeId<=0))throw new Error('Select a valid game mode');
+    if(!['upcoming','live','completed','cancelled'].includes(status))throw new Error('Invalid tournament status');
+    if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
+      ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
+      throw new Error('Enter valid fee, prize, capacity and coin values');
+    const id=newId(), now=new Date().toISOString();
+    const data={id,game_id:gameId,title,mode_id:modeId,status,entry_fee:entryFee,prize_pool:prizePool,
+      max_participants:maxParticipants,rules:p.rules??null,banner_url:p.bannerUrl??null,
+      start_time:p.startTime??null,end_time:p.endTime??null,is_featured:!!p.isFeatured,
+      is_sunday_special:!!p.isSundaySpecial,entry_coins:entryCoins,
+      arena_pass_eligible:!!p.arenaPassEligible,arena_pass_early_access:!!p.arenaPassEarlyAccess,
+      created_at:now,updated_at:now,registered_count:0};
+    await put('tournaments',{...data,room_id:p.roomId||null,room_password:p.roomPassword||null});
+    await put('public_tournaments',data);
+    if(p.roomId||p.roomPassword)await put('tournament_private_rooms',{
+      id,tournament_id:id,room_id:p.roomId||null,room_password:p.roomPassword||null,
+    });
+    return {id};
+  },
+  updateTournament: async (p,c) => {
+    adminOnly(c);
+    const id=Number(p.id);
+    if(!Number.isInteger(id)||id<=0)throw new Error('Invalid tournament');
+    const previous=await one('tournaments',id)??await one('public_tournaments',id);
+    if(!previous)throw new Error('Tournament not found');
+    const gameId=Number(p.gameId), modeId=p.modeId==null||p.modeId===''?null:Number(p.modeId);
+    const title=String(p.title||'').trim().slice(0,120),status=String(p.status||'upcoming');
+    const entryFee=Number(p.entryFee||0),prizePool=Number(p.prizePool||0);
+    const maxParticipants=Number(p.maxParticipants||0),entryCoins=Number(p.entryCoins||0);
+    if(!Number.isInteger(gameId)||gameId<=0||title.length<2)throw new Error('Choose a game and enter a valid tournament title');
+    if(modeId!==null&&(!Number.isInteger(modeId)||modeId<=0))throw new Error('Select a valid game mode');
+    if(!['upcoming','live','completed','cancelled'].includes(status))throw new Error('Invalid tournament status');
+    if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
+      ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
+      throw new Error('Enter valid fee, prize, capacity and coin values');
+    const data={id,game_id:gameId,title,mode_id:modeId,status,entry_fee:entryFee,prize_pool:prizePool,
+      max_participants:maxParticipants,rules:p.rules??null,banner_url:p.bannerUrl??null,
+      start_time:p.startTime??null,end_time:p.endTime??null,is_featured:!!p.isFeatured,
+      is_sunday_special:!!p.isSundaySpecial,entry_coins:entryCoins,
+      arena_pass_eligible:!!p.arenaPassEligible,arena_pass_early_access:!!p.arenaPassEarlyAccess,
+      created_at:previous.created_at??new Date().toISOString(),updated_at:new Date().toISOString(),
+      registered_count:previous.registered_count??0};
+    await put('tournaments',{...previous,...data,room_id:p.roomId||null,room_password:p.roomPassword||null});
+    await put('public_tournaments',data);
+    await put('tournament_private_rooms',{id,tournament_id:id,room_id:p.roomId||null,room_password:p.roomPassword||null});
+    return {ok:true};
+  },
+  deleteTournament: async (p,c) => {
+    adminOnly(c);
+    const id=Number(p.id);
+    if(!Number.isInteger(id)||id<=0)throw new Error('Invalid tournament');
+    if(!(await one('tournaments',id))&&!(await one('public_tournaments',id)))throw new Error('Tournament not found');
+    await Promise.all([
+      remove('tournaments',id),remove('public_tournaments',id),remove('tournament_private_rooms',id),
+    ]);
+    return {ok:true};
+  },
   loadTournamentById: async (p,c) => {
     const id=Number(p.id??p.tournamentId);
     if(!Number.isFinite(id)||id<=0)return [];

@@ -117,9 +117,9 @@ export default function AdminPaymentGateways() {
       id: g.id,
       gatewayName: g.gateway_name,
       provider: g.provider ?? 'other',
-      apiKey: g.api_key,
+      apiKey: '',
       apiSecret: g.api_secret ?? '',
-      mode: 'test',
+      mode: g.mode === 'live' ? 'live' : 'test',
       sortOrder: g.sort_order,
       isPrimary: g.is_primary,
       supportsDeposits: g.supports_deposits,
@@ -135,7 +135,7 @@ export default function AdminPaymentGateways() {
       toast.error('Gateway name is required.');
       return;
     }
-    if (!gatewayForm.apiKey.trim()) {
+    if (!gatewayForm.apiKey.trim() && !isGatewayEdit) {
       toast.error('API key is required.');
       return;
     }
@@ -146,15 +146,15 @@ export default function AdminPaymentGateways() {
     const payload = {
       gatewayName: gatewayForm.gatewayName.trim(),
       provider: gatewayForm.provider,
-      apiKey: gatewayForm.apiKey.trim(),
-      apiSecret: gatewayForm.apiSecret.trim() || null,
-      mode: 'test',
+      ...(gatewayForm.apiKey.trim() ? { apiKey: gatewayForm.apiKey.trim() } : {}),
+      apiSecret: gatewayForm.provider === 'zapupi' ? null : (gatewayForm.apiSecret.trim() || null),
+      mode: gatewayForm.provider === 'zapupi' ? gatewayForm.mode : 'test',
       sortOrder: gatewayForm.sortOrder,
       isPrimary: gatewayForm.isPrimary,
       supportsDeposits: gatewayForm.supportsDeposits,
       supportsPayouts: false,
       isPrimaryPayout: false,
-      extraConfig: ['other', 'zapupi'].includes(gatewayForm.provider) ? gatewayForm.cfg : null,
+      extraConfig: gatewayForm.provider === 'other' ? gatewayForm.cfg : null,
     };
     try {
       if (isGatewayEdit) {
@@ -249,8 +249,7 @@ export default function AdminPaymentGateways() {
         <div>
           <h2 className="text-lg font-semibold">Payment Gateways</h2>
           <p className="text-sm text-muted-foreground">
-            Save provider configuration for Razorpay, Cashfree, Stripe, ZapUPI and custom gateways. These settings do not activate checkout by themselves:
-            wallet credit remains disabled until a provider-specific checkout and signed webhook have been deployed and tested.
+            Configure ZapUPI for player deposits. Manual UPI remains available as a fallback, and player withdrawals are always handled manually by an admin.
           </p>
         </div>
         <Button onClick={openGatewayCreate}>
@@ -259,9 +258,9 @@ export default function AdminPaymentGateways() {
       </div>
 
       <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
-        <p className="font-semibold">Gateway status: not ready for live money</p>
+        <p className="font-semibold">ZapUPI deposits only · Manual withdrawals</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Gateway records are configuration only. Player checkout, provider-specific payment verification and automatic withdrawal transfers are not deployed. Cashfree, Stripe and ZapUPI have no completed provider adapters in this project. Do not activate Live deposits or automatic payouts.
+          Add your ZapUPI API key, activate the account, and set it as Primary Deposit. The ZapUPI account itself must also be switched to Live in its merchant dashboard. Arena ignores test-environment webhooks and credits wallets only after server-side Order Status verification. Withdrawals are never sent automatically.
         </p>
       </div>
       <div className="mb-4 grid gap-4 sm:grid-cols-2">
@@ -325,7 +324,7 @@ export default function AdminPaymentGateways() {
                   )}
                 </p>
                 <p className="truncate text-xs text-muted-foreground">
-                  Key: {g.api_key.length > 6 ? `${g.api_key.slice(0, 4)}••••${g.api_key.slice(-2)}` : '••••'}
+                  Key: {g.api_key_present ? '•••••••• (saved on server)' : 'Not configured'}
                   &middot; Updated {formatDateTime(g.updated_at)}
                   {g.updated_by ? ` by ${g.updated_by}` : ''}
                 </p>
@@ -345,8 +344,8 @@ export default function AdminPaymentGateways() {
               <Badge variant="outline" className="bg-primary/10 text-primary">
                 {g.usage_count} used
               </Badge>
-              <Badge variant="outline" className="bg-amber-500/10 text-amber-600">
-                Test config only
+              <Badge variant="outline" className={g.provider === 'zapupi' && g.mode === 'live' ? 'bg-emerald-500/10 text-emerald-600' : 'bg-amber-500/10 text-amber-600'}>
+                {g.provider === 'zapupi' ? (g.mode === 'live' ? 'Live selected' : 'Test selected') : 'Test only'}
               </Badge>
               <div className="flex items-center gap-2">
                 <Switch checked={g.is_active} onCheckedChange={() => toggleGatewayActive(g)} />
@@ -407,14 +406,17 @@ export default function AdminPaymentGateways() {
               />
             </div>
             <div className="space-y-1.5">
-              <Label>API Key *</Label>
+              <Label>{gatewayForm.provider === 'zapupi' ? 'ZapUPI API Key *' : 'API Key *'}</Label>
               <Input
+                type="password"
                 value={gatewayForm.apiKey}
                 onChange={e => setGatewayForm(f => ({ ...f, apiKey: e.target.value }))}
-                placeholder="Public/API key"
+                placeholder={isGatewayEdit ? 'Leave blank to keep the saved key' : 'Enter API key'}
+                autoComplete="new-password"
               />
+              {gatewayForm.provider === 'zapupi' && <p className="text-xs text-muted-foreground">Get this from your ZapUPI merchant dashboard. The key is stored server-side and is not returned to player apps.</p>}
             </div>
-            <div className="space-y-1.5">
+            {gatewayForm.provider !== 'zapupi' && <div className="space-y-1.5">
               <Label>API Secret / Token</Label>
               <Input
                 type="password"
@@ -422,10 +424,10 @@ export default function AdminPaymentGateways() {
                 onChange={e => setGatewayForm(f => ({ ...f, apiSecret: e.target.value }))}
                 placeholder="Secret key or access token"
               />
-            </div>
+            </div>}
             <div className="space-y-1.5">
-              <Label>Mode — test configuration only</Label>
-              <p className="text-xs text-muted-foreground">Live checkout is locked until the provider-specific checkout, signed payment verification, deployment and launch checks are complete.</p>
+              <Label>{gatewayForm.provider === 'zapupi' ? 'Arena expected mode' : 'Mode'}</Label>
+              {gatewayForm.provider === 'zapupi' && <p className="text-xs text-muted-foreground">This is a safety lock only. Set the same mode separately in your ZapUPI merchant dashboard. Test webhooks never credit wallets.</p>}
               <Select
                 value={gatewayForm.mode}
                 onValueChange={v => setGatewayForm(f => ({ ...f, mode: v as 'test' | 'live' }))}
@@ -435,16 +437,15 @@ export default function AdminPaymentGateways() {
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value="test">Test</SelectItem>
+                  {gatewayForm.provider === 'zapupi' && <SelectItem value="live">Live</SelectItem>}
                 </SelectContent>
               </Select>
             </div>
 
-            {['other', 'zapupi'].includes(gatewayForm.provider) && (
+            {gatewayForm.provider === 'other' && (
               <div className="space-y-3 rounded-lg border border-border p-3">
                 <p className="text-xs text-muted-foreground">
-                  {gatewayForm.provider === 'zapupi'
-                    ? 'ZapUPI connection settings. Enter the API endpoint, authentication, response paths and webhook signature details supplied in your ZapUPI merchant dashboard. Do not enable Live until a real test payment and verified webhook have succeeded.'
-                    : 'Any gateway with a REST "create order" API. Placeholders:'}  {'{{amount}} {{amount_paise}} {{order_ref}} {{email}} {{callback_url}} {{api_key}} {{api_secret}}'}
+                  {'Custom REST gateway settings. ZapUPI uses its built-in verified adapter and does not need these fields. Placeholders:'}  {'{{amount}} {{amount_paise}} {{order_ref}} {{email}} {{callback_url}} {{api_key}} {{api_secret}}'}
                 </p>
                 {([
                   ['create_order_url', 'Create-order URL', 'https://api.example.com/v1/orders'],

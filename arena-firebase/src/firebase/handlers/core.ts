@@ -106,10 +106,12 @@ export const core: Record<string, Handler> = {
   },
   loadTournaments: async (p,c) => {
     // Keep legacy records available to the admin while publishing only safe fields.
+    let registrations: any[] = [];
     if(c.isAdmin){
-      const [legacy,registrations,profiles]=await Promise.all([
+      const [legacy,adminRegistrations,profiles]=await Promise.all([
         rows('tournaments'),rows('registrations'),rows('player_profiles'),
       ]);
+      registrations = adminRegistrations;
       const profileById=new Map(profiles.map(player=>[String(player.id),player]));
       const fields=['id','game_id','mode_id','title','description','status','entry_fee','entry_coins',
         'prize_pool','max_participants','rules','banner_url','start_time','end_time','is_featured',
@@ -195,8 +197,6 @@ export const core: Record<string, Handler> = {
     if(!Number.isInteger(gameId)||gameId<=0||title.length<2)throw new Error('Choose a game and enter a valid tournament title');
     if(modeId!==null&&(!Number.isInteger(modeId)||modeId<=0))throw new Error('Select a valid game mode');
     if(!['upcoming','live','completed','cancelled'].includes(status))throw new Error('Invalid tournament status');
-    if(status==='cancelled'&&previous.status!=='cancelled'&&(Number(previous.entry_fee||0)>0||Number(previous.entry_coins||0)>0))
-      throw new Error('Cancellation of paid or coin-entry tournaments is paused until secure automatic refunds are available. No refund has been issued.');
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
@@ -227,6 +227,8 @@ export const core: Record<string, Handler> = {
     if(!Number.isInteger(gameId)||gameId<=0||title.length<2)throw new Error('Choose a game and enter a valid tournament title');
     if(modeId!==null&&(!Number.isInteger(modeId)||modeId<=0))throw new Error('Select a valid game mode');
     if(!['upcoming','live','completed','cancelled'].includes(status))throw new Error('Invalid tournament status');
+    if(status==='cancelled'&&previous.status!=='cancelled'&&(Number(previous.entry_fee||0)>0||Number(previous.entry_coins||0)>0))
+      throw new Error('Cancellation of paid or coin-entry tournaments is paused until secure automatic refunds are available. No refund has been issued.');
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');

@@ -172,7 +172,7 @@ jobs:
               else:
                   s = s.replace("import android.os.Bundle;", "import android.os.Bundle;\nimport android.view.WindowManager;")
               s = re.sub(
-                  r"public class MainActivity extends BridgeActivity\\s*\\{\\s*\\}",
+                  r"public class MainActivity extends BridgeActivity\s*\{\s*\}",
                   "public class MainActivity extends BridgeActivity {\\n    @Override\\n    public void onCreate(Bundle savedInstanceState) {\\n        super.onCreate(savedInstanceState);\\n        getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);\\n    }\\n}",
                   s,
               )

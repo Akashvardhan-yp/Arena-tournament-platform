@@ -47,4 +47,54 @@ export const growth: Record<string, Handler> = {
   syncAffiliateViews: async (p, c) => { adminOnly(c); return call('adminSyncAffiliate'); },
   saveYoutubeApiKey: async (p, c) => { adminOnly(c); await put('settings_private', { id: 'youtube', api_key: p.apiKey }); },
   loadYoutubeKeyStatus: async (p, c) => { adminOnly(c); const k = await one('settings_private', 'youtube'); return [{ configured: !!k?.api_key }]; },
+
+  // ---------------- partner and public social content management ----------------
+  loadAllPartners: async (_p,c) => { adminOnly(c); return rows('partners', orderBy('sort_order','asc')); },
+  loadAllSocialMediaAccounts: async (_p,c) => { adminOnly(c); return rows('social_media_accounts', orderBy('sort_order','asc')); },
+  loadActiveSocialMediaAccounts: async () => rows('social_media_accounts', where('is_active','==',true), orderBy('sort_order','asc')),
+  createPartner: async (p,c) => {
+    adminOnly(c); const name=String(p.name||'').trim().slice(0,100);
+    if(!name) throw new Error('Partner name is required');
+    const id=Date.now()*1000+Math.floor(Math.random()*1000);
+    await put('partners',{id,name,description:String(p.description||'').slice(0,1000),website_url:p.websiteUrl||null,logo_url:p.logoUrl||null,sort_order:Number(p.sortOrder)||0,is_active:true});
+    return {id};
+  },
+  updatePartner: async (p,c) => {
+    adminOnly(c); const id=Number(p.id), previous=await one('partners',id);
+    if(!previous) throw new Error('Partner not found');
+    const name=String(p.name||'').trim().slice(0,100); if(!name) throw new Error('Partner name is required');
+    await put('partners',{...previous,id,name,description:String(p.description||'').slice(0,1000),website_url:p.websiteUrl||null,logo_url:p.logoUrl||null,updated_at:new Date().toISOString()});
+    return {ok:true};
+  },
+  deletePartner: async (p,c) => { adminOnly(c); await remove('partners',Number(p.id)); return {ok:true}; },
+  setPartnerActive: async (p,c) => { adminOnly(c); const id=Number(p.id), old=await one('partners',id); if(!old) throw new Error('Partner not found'); await put('partners',{...old,is_active:!!p.isActive}); return {ok:true}; },
+  createSocialMediaAccount: async (p,c) => {
+    adminOnly(c); const platform=String(p.platform||'').trim().slice(0,60); if(!platform) throw new Error('Platform name is required');
+    const id=Date.now()*1000+Math.floor(Math.random()*1000);
+    await put('social_media_accounts',{id,platform,description:String(p.description||'').slice(0,500),profile_url:p.profileUrl||null,website_url:p.websiteUrl||null,logo_url:p.logoUrl||null,sort_order:Number(p.sortOrder)||0,is_active:true});
+    return {id};
+  },
+  updateSocialMediaAccount: async (p,c) => {
+    adminOnly(c); const id=Number(p.id), old=await one('social_media_accounts',id); if(!old) throw new Error('Social account not found');
+    const platform=String(p.platform||'').trim().slice(0,60); if(!platform) throw new Error('Platform name is required');
+    await put('social_media_accounts',{...old,id,platform,description:String(p.description||'').slice(0,500),profile_url:p.profileUrl||null,website_url:p.websiteUrl||null,logo_url:p.logoUrl||null});
+    return {ok:true};
+  },
+  deleteSocialMediaAccount: async (p,c) => { adminOnly(c); await remove('social_media_accounts',Number(p.id)); return {ok:true}; },
+  setSocialMediaAccountActive: async (p,c) => { adminOnly(c); const id=Number(p.id), old=await one('social_media_accounts',id); if(!old) throw new Error('Social account not found'); await put('social_media_accounts',{...old,is_active:!!p.isActive}); return {ok:true}; },
+  loadAllPlatformTerms: async (_p,c) => { adminOnly(c); return rows('platform_terms',orderBy('version','desc')); },
+  publishPlatformTerms: async (p,c) => {
+    adminOnly(c); const content=String(p.content||'').trim(); if(!content) throw new Error('Terms content cannot be empty');
+    const versions=await rows('platform_terms'), version=Math.max(0,...versions.map(v=>Number(v.version)||0))+1;
+    for(const old of versions.filter(v=>v.is_active)) await put('platform_terms',{...old,is_active:false});
+    const id=Date.now()*1000+Math.floor(Math.random()*1000);
+    await put('platform_terms',{id,version,content,is_active:true,created_by:c.email,created_at:new Date().toISOString()});
+    return {id,version};
+  },
+  loadPartnerProgram: async () => rows('partner_program',orderBy('id','asc'),limit(1)),
+  savePartnerProgram: async (p,c) => {
+    adminOnly(c); const id=Number(p.id), old=await one('partner_program',id); if(!old) throw new Error('Partner program settings not found');
+    await put('partner_program',{...old,id,headline:String(p.headline||'').slice(0,160),description:String(p.description||'').slice(0,2000),cta_label:String(p.ctaLabel||'').slice(0,60),cta_url:p.ctaUrl||null});
+    return {ok:true};
+  },
 };

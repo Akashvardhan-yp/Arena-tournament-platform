@@ -60,7 +60,7 @@ export default function AdminEconomy() {
         <Card><CardContent className="space-y-3 p-5 text-sm">
           <p className="font-medium">{loading ? 'Loading economy settings…' : 'Economy settings could not be loaded.'}</p>
           {!loading && <p className="text-muted-foreground">{loadError?.message || 'Check your admin access and Firebase connection, then retry.'}</p>}
-          <Button variant="outline" onClick={refresh} disabled={loading}>Retry</Button>
+          <Button variant="outline" onClick={() => refresh()} disabled={loading}>Retry</Button>
         </CardContent></Card>
       </div>
     );

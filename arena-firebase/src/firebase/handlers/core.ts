@@ -2335,7 +2335,7 @@ export const core: Record<string, Handler> = {
       .map(t => ({ ...t, username: by.get(t.player_id)?.username, user_email: by.get(t.player_id)?.user_email, matches_since_deposit: 0 }));
   },
   reviewWalletRequest: async (p, c) => { adminOnly(c); await call('reviewWithdrawal', { id: p.id, status: p.status, redeemCode: p.redeemCode }); },
-  loadAllPaymentGatewaySettings: async (p, c) => { adminOnly(c); return (await rows('payment_gateway_settings')).sort((a, b) => a.sort_order - b.sort_order); },
+  loadAllPaymentGatewaySettings: async (p, c) => { adminOnly(c); return (await rows('payment_gateway_settings')).sort((a, b) => a.sort_order - b.sort_order).map(g => ({ ...g, api_key: '', api_key_present: !!g.api_key })); },
   createPaymentGatewaySetting: async (p, c) => {
     adminOnly(c);
     await demote(p);
@@ -3341,7 +3341,7 @@ export const core: Record<string, Handler> = {
 };
 
 const gw = (p: any, c: Ctx, extra: any) => ({
-  ...(p.id ? {} : {}), gateway_name: p.gatewayName, provider: p.provider, api_key: p.apiKey, api_secret: p.apiSecret ?? null, mode: p.mode,
+  ...(p.id ? {} : {}), gateway_name: p.gatewayName, provider: p.provider, ...(typeof p.apiKey === 'string' && p.apiKey.trim() ? { api_key: p.apiKey.trim() } : {}), api_secret: p.apiSecret ?? null, mode: p.mode,
   is_primary: !!p.isPrimary, sort_order: p.sortOrder ?? 0, supports_deposits: !!p.supportsDeposits, supports_payouts: !!p.supportsPayouts,
   is_primary_payout: !!p.isPrimaryPayout, extra_config: p.extraConfig ?? null, updated_by: c.email, ...extra,
 });

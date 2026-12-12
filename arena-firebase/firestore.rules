@@ -18,7 +18,8 @@ service cloud.firestore {
         'arena_pass_subscriptions', 'arena_pass_discounted_entries', 'pass_coupons', 'arena_pass_referral_rewards',
         'tournaments','tournament_private_rooms','tournament_room_access', 'slot_locks', 'payment_gateway_settings', 'settings_private',
         'support_conversations', 'support_messages', 'poll_votes', 'giveaway_entries', 'store_addresses', 'player_wishlists',
-        'store_orders', 'coupon_orders', 'store_order_items', 'coupon_order_items'
+        'store_orders', 'coupon_orders', 'store_order_items', 'coupon_order_items',
+        'partner_program_applications', 'partner_program_status_events'
       ].hasAny([col]);
     }
 
@@ -180,8 +181,29 @@ service cloud.firestore {
       allow update: if false;
       allow delete: if isAdmin() || owns(resource.data.player_id);
     }
-    match /store_orders/{id} { allow read: if isAdmin() || owns(resource.data.player_id); allow write: if false; }
-    match /coupon_orders/{id} { allow read: if isAdmin() || owns(resource.data.player_id); allow write: if false; }
+    match /store_orders/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow update: if isAdmin()
+        && resource.data.status in ['processing', 'shipped']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'tracking_number', 'updated_at'])
+        && (
+          (resource.data.status == 'processing' && request.resource.data.status in ['shipped', 'cancelled'])
+          || (resource.data.status == 'shipped' && request.resource.data.status in ['delivered', 'cancelled'])
+        );
+      allow create, delete: if false;
+    }
+    match /coupon_orders/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow update: if isAdmin()
+        && resource.data.status == 'processing'
+        && request.resource.data.status in ['delivered', 'failed']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'redeem_code', 'fulfilled_by', 'fulfilled_at', 'updated_at'])
+        && (request.resource.data.status != 'delivered'
+          || (request.resource.data.redeem_code is string && request.resource.data.redeem_code.size() >= 2
+            && request.resource.data.fulfilled_by == request.auth.token.email
+            && request.resource.data.fulfilled_at is string));
+      allow create, delete: if false;
+    }
     match /store_order_items/{id} {
       allow read: if isAdmin() || owns(get(/databases/$(database)/documents/store_orders/$(string(resource.data.order_id))).data.player_id);
       allow write: if false;
@@ -280,6 +302,11 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'updated_at'])
         ) || (
           isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_program_partner', 'partner_status', 'updated_at'])
+          && request.resource.data.is_program_partner is bool
+          && request.resource.data.partner_status in ['none', 'active', 'suspended']
+        ) || (
+          isAdmin()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['total_matches', 'total_wins', 'points', 'updated_at'])
           && request.resource.data.total_matches is int && request.resource.data.total_matches >= 0
           && request.resource.data.total_wins is int && request.resource.data.total_wins >= 0
@@ -316,6 +343,30 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/registrations/$(request.resource.data.registration_id)).data.tournament_id == request.resource.data.tournament_id
       );
       allow update, delete: if isAdmin();
+    }
+    match /partner_program_applications/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && id == string(request.resource.data.id)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.terms_version_accepted is int
+        && request.resource.data.keys().hasOnly([
+          'id','player_id','channel_name','platform_links','audience_size','pitch','status',
+          'terms_version_accepted','terms_accepted_at','reviewed_by','review_note','reviewed_at',
+          'created_at','updated_at'
+        ])
+        && request.resource.data.channel_name is string
+        && request.resource.data.pitch is string;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status','review_note','reviewed_by','reviewed_at','updated_at'
+        ])
+        && request.resource.data.status in ['approved','rejected'];
+      allow delete: if isAdmin();
+    }
+    match /partner_program_status_events/{id} {
+      allow read, write: if isAdmin();
     }
     match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
     match /{col}/{id} {

@@ -16,6 +16,18 @@ const stablePlayerId = (uid: string) => {
   return Number(hash || 1n);
 };
 const singleton = (id: string, dflt: any = {}) => async () => [{ ...dflt, ...((await one('settings', id)) ?? {}) }];
+const mapStoreItem = (item: any) => ({
+  id: Number(item.id), productId: item.product_id ?? item.productId ?? null,
+  productName: item.product_name ?? item.productName ?? 'Item',
+  productImageUrl: item.product_image_url ?? item.productImageUrl ?? null,
+  unitPrice: Number(item.unit_price ?? item.unitPrice ?? 0),
+  quantity: Number(item.quantity ?? 0), lineTotal: Number(item.line_total ?? item.lineTotal ?? 0),
+  variantId: item.variant_id ?? item.variantId ?? null, variantName: item.variant_name ?? item.variantName ?? null,
+  variantOptions: item.variant_options ?? item.variantOptions ?? null,
+});
+const storeItemsForOrder = (items: any[], orderId: number) =>
+  items.filter(item => String(item.order_id) === String(orderId))
+    .sort((a,b) => Number(a.id) - Number(b.id)).map(mapStoreItem);
 
 const updateMatchStatsInTransaction = async (tx: any, match: any, nextStatus: string, nextWinnerId: number | null) => {
   const playerIds = [...new Set([Number(match.player_a_id), Number(match.player_b_id)]
@@ -2562,6 +2574,309 @@ export const core: Record<string, Handler> = {
     });
     const results = await rows('match_results', where('match_id', '==', id));
     await Promise.all(results.map(result => remove('match_results', result.id)));
+    return { ok: true };
+  },
+
+  // ---------------- store orders (owner-scoped reads; admin fulfilment only) ----------------
+  loadMyStoreOrders: async (_p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const orders = await rows('store_orders', where('player_id', '==', Number(profile.id)));
+    const sorted = orders.sort((a,b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const itemsByOrder = await Promise.all(sorted.map(order =>
+      rows('store_order_items', where('order_id', '==', Number(order.id)))
+    ));
+    return sorted.map((order,index) => ({ ...order, items: storeItemsForOrder(itemsByOrder[index], Number(order.id)) }));
+  },
+  loadAllStoreOrders: async (_p, c) => {
+    adminOnly(c);
+    const [orders, players, items] = await Promise.all([
+      rows('store_orders', orderBy('created_at','desc'), limit(300)),
+      rows('player_profiles'),
+      rows('store_order_items', limit(5000)),
+    ]);
+    const playerById = new Map(players.map(player => [String(player.id), player]));
+    return orders.map(order => ({
+      ...order, username: playerById.get(String(order.player_id))?.username ?? null,
+      user_email: playerById.get(String(order.player_id))?.user_email ?? null,
+      items: storeItemsForOrder(items, Number(order.id)),
+    }));
+  },
+  loadStoreOrderById: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isInteger(id) || id <= 0) return [];
+    const order = await one('store_orders', id);
+    if (!order) return [];
+    const [player, items] = await Promise.all([
+      one('player_profiles', Number(order.player_id)),
+      rows('store_order_items', where('order_id', '==', id)),
+    ]);
+    return [{ ...order, username: player?.username ?? null, user_email: player?.user_email ?? null,
+      items: storeItemsForOrder(items, id) }];
+  },
+  updateStoreOrderStatus: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), status = String(p.status || '');
+    if (!Number.isInteger(id) || id <= 0 || !['shipped','delivered','cancelled'].includes(status)) {
+      throw new Error('Choose a valid order status.');
+    }
+    const tracking = p.trackingNumber == null ? null : String(p.trackingNumber).trim().slice(0,100);
+    const orderRef = doc(db, 'store_orders', String(id));
+    const notificationId = newId();
+    await runTransaction(db, async tx => {
+      const snapshot = await tx.get(orderRef);
+      if (!snapshot.exists()) throw new Error('Store order not found.');
+      const order = snapshot.data();
+      const valid = (order.status === 'processing' && ['shipped','cancelled'].includes(status))
+        || (order.status === 'shipped' && ['delivered','cancelled'].includes(status));
+      if (!valid) throw new Error('This store order can no longer be moved to that status.');
+      const trackingNumber = status === 'cancelled' ? null : (tracking || order.tracking_number || null);
+      tx.update(orderRef, { status, tracking_number: trackingNumber, updated_at: new Date().toISOString() });
+      tx.set(doc(db, 'notifications', String(notificationId)), {
+        id: notificationId, player_id: Number(order.player_id),
+        title: status === 'cancelled' ? 'Store order cancelled' : 'Store order update',
+        message: status === 'shipped'
+          ? `Your Arena League order #${id} has been shipped.${trackingNumber ? ` Tracking: ${trackingNumber}` : ''}`
+          : status === 'delivered' ? `Your Arena League order #${id} has been marked as delivered.`
+          : `Your Arena League order #${id} has been cancelled. Contact support if you need help.`,
+        type: status === 'cancelled' ? 'warning' : 'info', is_read: false, created_at: new Date().toISOString(),
+      });
+    });
+    return { ok: true };
+  },
+
+  // ---------------- coupon order history and manual fulfilment ----------------
+  loadMyCouponOrders: async (_p, c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const orders = (await rows('coupon_orders', where('player_id','==',Number(profile.id))))
+      .sort((a,b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const brands = await rows('coupon_brands');
+    const brandById = new Map(brands.map(brand => [String(brand.id), brand]));
+    return orders.map(order => ({
+      ...order, brand_name: brandById.get(String(order.brand_id))?.name ?? 'Coupon',
+      brand_logo_url: brandById.get(String(order.brand_id))?.logo_url ?? null,
+    }));
+  },
+  loadAllCouponOrders: async (_p, c) => {
+    adminOnly(c);
+    const [orders, brands, players] = await Promise.all([
+      rows('coupon_orders', orderBy('created_at','desc'), limit(300)),
+      rows('coupon_brands'), rows('player_profiles'),
+    ]);
+    const brandById = new Map(brands.map(brand => [String(brand.id), brand]));
+    const playerById = new Map(players.map(player => [String(player.id), player]));
+    return orders.map(order => ({
+      ...order, brand_name: brandById.get(String(order.brand_id))?.name ?? 'Coupon',
+      brand_logo_url: brandById.get(String(order.brand_id))?.logo_url ?? null,
+      username: playerById.get(String(order.player_id))?.username ?? null,
+      user_email: playerById.get(String(order.player_id))?.user_email ?? null,
+    }));
+  },
+  fulfillCouponOrder: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id), redeemCode = String(p.redeemCode || '').trim().slice(0,200);
+    if (!Number.isInteger(id) || id <= 0 || redeemCode.length < 2) throw new Error('Enter a valid coupon redeem code.');
+    const orderRef = doc(db, 'coupon_orders', String(id));
+    const notificationId = newId();
+    await runTransaction(db, async tx => {
+      const snapshot = await tx.get(orderRef);
+      if (!snapshot.exists()) throw new Error('Coupon order not found.');
+      const order = snapshot.data();
+      if (order.status !== 'processing') throw new Error('Only processing coupon orders can be fulfilled.');
+      const nowAt = new Date().toISOString();
+      tx.update(orderRef, { status: 'delivered', redeem_code: redeemCode, fulfilled_by: c.email,
+        fulfilled_at: nowAt, updated_at: nowAt });
+      tx.set(doc(db, 'notifications', String(notificationId)), {
+        id: notificationId, player_id: Number(order.player_id), title: 'Your coupon is ready',
+        message: 'Your coupon order has been fulfilled. Open My Coupons to view the redeem code.',
+        type: 'success', is_read: false, created_at: nowAt,
+      });
+    });
+    return { ok: true };
+  },
+  markCouponOrderFailed: async (p, c) => {
+    adminOnly(c);
+    const id = Number(p.id);
+    if (!Number.isInteger(id) || id <= 0) throw new Error('Invalid coupon order.');
+    const orderRef = doc(db, 'coupon_orders', String(id));
+    const notificationId = newId();
+    await runTransaction(db, async tx => {
+      const snapshot = await tx.get(orderRef);
+      if (!snapshot.exists()) throw new Error('Coupon order not found.');
+      const order = snapshot.data();
+      if (order.status !== 'processing') throw new Error('Only processing coupon orders can be marked failed.');
+      const nowAt = new Date().toISOString();
+      tx.update(orderRef, { status: 'failed', updated_at: nowAt });
+      tx.set(doc(db, 'notifications', String(notificationId)), {
+        id: notificationId, player_id: Number(order.player_id), title: 'Coupon order update',
+        message: 'Your coupon order could not be fulfilled. Contact Arena League support for assistance.',
+        type: 'warning', is_read: false, created_at: nowAt,
+      });
+    });
+    return { ok: true };
+  },
+
+  // ---------------- Partner Program applications and moderation ----------------
+  loadAllPartnerProgramTerms: async (_p,c) => {
+    adminOnly(c);
+    return (await rows('partner_program_terms')).sort((a,b) => Number(b.version || 0) - Number(a.version || 0));
+  },
+  loadMyPartnerProgramApplication: async (_p,c) => {
+    const profile = await me(c);
+    if (!profile) return [];
+    const applications = await rows('partner_program_applications', where('player_id','==',Number(profile.id)));
+    return applications.sort((a,b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0,1);
+  },
+  loadPartnerProgramApplications: async (p,c) => {
+    adminOnly(c);
+    const [applications, players] = await Promise.all([rows('partner_program_applications'), rows('player_profiles')]);
+    const playerById = new Map(players.map(player => [String(player.id), player]));
+    const status = p.status && p.status !== 'all' ? String(p.status) : '';
+    const search = String(p.search || '').trim().toLowerCase();
+    const filtered = applications.filter(application => {
+      const player = playerById.get(String(application.player_id));
+      return (!status || application.status === status)
+        && (!search || String(player?.username || '').toLowerCase().includes(search));
+    }).sort((a,b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+    const offset = Math.max(0, Number(p.offset) || 0), take = Math.max(1, Math.min(300, Number(p.limit) || 100));
+    return filtered.slice(offset, offset + take).map(application => ({
+      ...application, username: playerById.get(String(application.player_id))?.username ?? null,
+      user_email: playerById.get(String(application.player_id))?.user_email ?? null,
+      total_count: filtered.length,
+    }));
+  },
+  loadActivePartnerProgramMembers: async (p,c) => {
+    adminOnly(c);
+    const [players] = await Promise.all([rows('player_profiles')]);
+    const status = p.status && p.status !== 'all' ? String(p.status) : '';
+    const search = String(p.search || '').trim().toLowerCase();
+    const filtered = players.filter(player => ['active','suspended'].includes(String(player.partner_status || ''))
+      && (!status || player.partner_status === status)
+      && (!search || String(player.username || '').toLowerCase().includes(search)))
+      .sort((a,b) => String(a.username || '').localeCompare(String(b.username || '')));
+    const offset = Math.max(0, Number(p.offset) || 0), take = Math.max(1, Math.min(300, Number(p.limit) || 100));
+    return filtered.slice(offset, offset + take).map(player => ({
+      player_id: player.id, username: player.username, user_email: player.user_email,
+      avatar_url: player.avatar_url ?? null, partner_status: player.partner_status, total_count: filtered.length,
+    }));
+  },
+  loadPartnerStatusEvents: async (p,c) => {
+    adminOnly(c);
+    const events = await rows('partner_program_status_events', where('player_id','==',Number(p.playerId)));
+    return events.sort((a,b) => String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  },
+  publishPartnerProgramTerms: async (p,c) => {
+    adminOnly(c);
+    const content = String(p.content || '').trim().slice(0,20000);
+    if (!content) throw new Error('Terms content cannot be empty.');
+    const previous = await rows('partner_program_terms');
+    const version = Math.max(0, ...previous.map(item => Number(item.version) || 0)) + 1;
+    await Promise.all(previous.filter(item => item.is_active).map(item =>
+      patch('partner_program_terms', item.id, { is_active: false })
+    ));
+    const id = newId(), nowAt = new Date().toISOString();
+    await put('partner_program_terms', { id, version, content, is_active: true, created_by: c.email, created_at: nowAt });
+    return { id, version };
+  },
+  submitPartnerProgramApplication: async (p,c) => {
+    const profile = await me(c);
+    if (!profile) throw new Error('Create your player profile before applying.');
+    if (p.termsAccepted !== true) throw new Error('Accept the current Partner Program terms to continue.');
+    const channelName = String(p.channelName || '').trim().slice(0,120);
+    const pitch = String(p.pitch || '').trim().slice(0,3000);
+    if (!channelName || !pitch) throw new Error('Channel name and application pitch are required.');
+    const activeTerms = (await rows('partner_program_terms', where('is_active','==',true), limit(1)))[0];
+    if (!activeTerms) throw new Error('Partner Program terms have not been published yet.');
+    const applications = await rows('partner_program_applications', where('player_id','==',Number(profile.id)));
+    if (applications.some(application => ['pending','approved'].includes(String(application.status)))) {
+      throw new Error('You already have a pending or approved Partner Program application.');
+    }
+    const id = newId(), nowAt = new Date().toISOString();
+    await put('partner_program_applications', {
+      id, player_id: Number(profile.id), channel_name: channelName,
+      platform_links: String(p.platformLinks || '').trim().slice(0,2000) || null,
+      audience_size: String(p.audienceSize || '').trim().slice(0,80) || null,
+      pitch, status: 'pending', terms_version_accepted: Number(activeTerms.version),
+      terms_accepted_at: nowAt, reviewed_by: null, review_note: null, reviewed_at: null,
+      created_at: nowAt, updated_at: nowAt,
+    });
+    return { id, status: 'pending' };
+  },
+  reviewPartnerProgramApplication: async (p,c) => {
+    adminOnly(c);
+    const id = Number(p.id), status = String(p.status || '');
+    if (!Number.isInteger(id) || id <= 0 || !['approved','rejected'].includes(status)) throw new Error('Choose a valid application decision.');
+    const applicationRef = doc(db, 'partner_program_applications', String(id));
+    const notificationId = newId(), nowAt = new Date().toISOString();
+    await runTransaction(db, async tx => {
+      const applicationSnapshot = await tx.get(applicationRef);
+      if (!applicationSnapshot.exists()) throw new Error('Partner Program application not found.');
+      const application = applicationSnapshot.data();
+      if (application.status !== 'pending') throw new Error('This application has already been reviewed.');
+      const playerRef = doc(db, 'player_profiles', String(application.player_id));
+      const playerSnapshot = await tx.get(playerRef);
+      if (!playerSnapshot.exists()) throw new Error('Applicant profile not found.');
+      tx.update(applicationRef, { status, review_note: String(p.reviewNote || '').trim().slice(0,1000) || null,
+        reviewed_by: c.email, reviewed_at: nowAt, updated_at: nowAt });
+      tx.update(playerRef, { is_program_partner: status === 'approved',
+        partner_status: status === 'approved' ? 'active' : 'none', updated_at: nowAt });
+      tx.set(doc(db, 'notifications', String(notificationId)), {
+        id: notificationId, player_id: Number(application.player_id),
+        title: status === 'approved' ? 'Partner Program application approved' : 'Partner Program application update',
+        message: status === 'approved'
+          ? 'Congratulations! Your Partner Program application was approved. Partner video uploads are now available.'
+          : 'Your Partner Program application was not approved. You can review feedback and re-apply.',
+        type: status === 'approved' ? 'success' : 'info', is_read: false, created_at: nowAt,
+      });
+    });
+    return { ok: true };
+  },
+  suspendPartner: async (p,c) => {
+    adminOnly(c);
+    const playerId = Number(p.playerId);
+    if (!Number.isInteger(playerId) || playerId <= 0) throw new Error('Invalid player.');
+    const playerRef = doc(db, 'player_profiles', String(playerId));
+    const eventId = newId(), notificationId = newId(), nowAt = new Date().toISOString();
+    await runTransaction(db, async tx => {
+      const snapshot = await tx.get(playerRef);
+      if (!snapshot.exists() || snapshot.data().partner_status !== 'active') throw new Error('Only active partners can be suspended.');
+      tx.update(playerRef, { partner_status: 'suspended', is_program_partner: false, updated_at: nowAt });
+      tx.set(doc(db, 'partner_program_status_events', String(eventId)), {
+        id: eventId, player_id: playerId, action: 'suspended', reason: String(p.reason || '').trim().slice(0,1000) || null,
+        performed_by: c.email, created_at: nowAt,
+      });
+      tx.set(doc(db, 'notifications', String(notificationId)), {
+        id: notificationId, player_id: playerId, title: 'Partner Program access suspended',
+        message: String(p.reason || '').trim()
+          ? `Your Partner Program access was suspended. Reason: ${String(p.reason).trim().slice(0,500)}`
+          : 'Your Partner Program access was suspended by an administrator.',
+        type: 'warning', is_read: false, created_at: nowAt,
+      });
+    });
+    return { ok: true };
+  },
+  reactivatePartner: async (p,c) => {
+    adminOnly(c);
+    const playerId = Number(p.playerId);
+    if (!Number.isInteger(playerId) || playerId <= 0) throw new Error('Invalid player.');
+    const playerRef = doc(db, 'player_profiles', String(playerId));
+    const eventId = newId(), notificationId = newId(), nowAt = new Date().toISOString();
+    await runTransaction(db, async tx => {
+      const snapshot = await tx.get(playerRef);
+      if (!snapshot.exists() || snapshot.data().partner_status !== 'suspended') throw new Error('Only suspended partners can be reactivated.');
+      tx.update(playerRef, { partner_status: 'active', is_program_partner: true, updated_at: nowAt });
+      tx.set(doc(db, 'partner_program_status_events', String(eventId)), {
+        id: eventId, player_id: playerId, action: 'reactivated', reason: String(p.reason || '').trim().slice(0,1000) || null,
+        performed_by: c.email, created_at: nowAt,
+      });
+      tx.set(doc(db, 'notifications', String(notificationId)), {
+        id: notificationId, player_id: playerId, title: 'Partner Program access restored',
+        message: 'Your Partner Program access has been restored. You can upload videos again.',
+        type: 'success', is_read: false, created_at: nowAt,
+      });
+    });
     return { ok: true };
   },
 

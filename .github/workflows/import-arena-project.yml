@@ -6,6 +6,7 @@ on:
       - '.github/workflows/import-arena-project.yml'
       - 'website/**'
       - 'arena-firebase/**'
+      - 'arena-firebase/functions/**'
   workflow_dispatch:
 
 permissions:
@@ -97,6 +98,21 @@ jobs:
           cp -R ../website/dist/. ./dist/
           test -s ./dist/index.html
           npx --yes firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive
+
+  firebase-functions-validation:
+    name: Type-check secure Firebase backend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Install backend dependencies
+        working-directory: arena-firebase/functions
+        run: npm install
+      - name: Compile Firebase Functions (no deployment)
+        working-directory: arena-firebase/functions
+        run: npm run build
 
   android-apk:
     name: Build Android APK

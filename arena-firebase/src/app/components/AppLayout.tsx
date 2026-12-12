@@ -294,11 +294,17 @@ export default function AppLayout() {
       </div>
 
       <Sheet open={moreOpen} onOpenChange={setMoreOpen}>
-        <SheetContent side="bottom" className="rounded-t-2xl">
-          <SheetHeader>
+        <SheetContent
+          side="bottom"
+          className="flex max-h-[85dvh] flex-col overflow-hidden rounded-t-2xl pb-[max(1.5rem,env(safe-area-inset-bottom))]"
+        >
+          <SheetHeader className="shrink-0">
             <SheetTitle>More</SheetTitle>
           </SheetHeader>
-          <div className="mt-2 space-y-1">
+          <div
+            className="mt-2 min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain touch-pan-y pb-2"
+            style={{ WebkitOverflowScrolling: 'touch' }}
+          >
             {moreMobileNav.map(item => (
               <button
                 key={item.to}

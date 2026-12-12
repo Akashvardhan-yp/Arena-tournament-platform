@@ -173,6 +173,8 @@ jobs:
           npm install
           npm run typecheck
           npx cap add android
+          # Apply the same purple-gradient trophy mark used by the website as the Android launcher icon.
+          cp -R android-res/. android/app/src/main/res/
           # Block Android screenshots and screen recording in the native app.
           python3 - <<'PY'
           from pathlib import Path
@@ -214,43 +216,7 @@ jobs:
           VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
           VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
-          if [ -z "${VITE_GOOGLE_WEB_CLIENT_ID}" ]; then
-            echo "::error::Google sign-in is not configured. Add the Google Web OAuth client ID as the GOOGLE_WEB_CLIENT_ID GitHub Actions secret before building a release APK."
-            exit 1
-          fi
-          if [[ ! "${VITE_GOOGLE_WEB_CLIENT_ID}" =~ \.apps\.googleusercontent\.com$ ]]; then
-            echo "::error::GOOGLE_WEB_CLIENT_ID must be a Google OAuth Web client ID ending in .apps.googleusercontent.com."
-            exit 1
-          fi
-          # Build and sync web assets first; then apply launcher icons so Capacitor sync cannot replace them.
-          npm run cap:sync
-          cp -R android-res/. android/app/src/main/res/
-          # Explicitly bind both standard Android launcher icon slots to the Arena League artwork.
-          python3 - <<'PY'
-          from pathlib import Path
-          import re
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          if not manifest.exists():
-              raise SystemExit("AndroidManifest.xml missing after Capacitor sync")
-          source = manifest.read_text()
-          source, icon_count = re.subn(r'android:icon="[^"]+"', 'android:icon="@mipmap/ic_launcher"', source, count=1)
-          if not icon_count:
-              source = source.replace('<application', '<application android:icon="@mipmap/ic_launcher"', 1)
-          source, round_count = re.subn(r'android:roundIcon="[^"]+"', 'android:roundIcon="@mipmap/ic_launcher_round"', source, count=1)
-          if not round_count:
-              source = source.replace('android:icon="@mipmap/ic_launcher"', 'android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher_round"', 1)
-          manifest.write_text(source)
-          for resource in [
-              Path("android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml"),
-              Path("android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml"),
-              Path("android/app/src/main/res/mipmap-anydpi/ic_launcher.xml"),
-              Path("android/app/src/main/res/mipmap-anydpi/ic_launcher_round.xml"),
-          ]:
-              if not resource.exists():
-                  raise SystemExit(f"Required launcher icon resource missing: {resource}")
-          PY
-          cd android && chmod +x gradlew && ./gradlew assembleDebug
-          cd ..
+          npm run apk:debug
           cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ArenaLeague.apk
       - name: Upload Android APK
         uses: actions/upload-artifact@v4

@@ -1633,6 +1633,9 @@ export const core: Record<string, Handler> = {
       return { released };
     });
   },
+  confirmPaidSlotBooking: async () => {
+    throw new Error('Paid tournament entries are temporarily disabled. Confirm the tournament prize and payout model is legally compliant in India and deploy secure server-side wallet settlement before accepting money.');
+  },
   confirmFreeSlotBooking: async (p, c) => {
     const profile = await me(c);
     if (!profile || profile.status !== 'active') throw new Error('Active player profile required');

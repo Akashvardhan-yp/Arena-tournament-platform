@@ -26,7 +26,7 @@ export default function DepositModeCard() {
             </p>
           </div>
         </div>
-        <Switch checked={setting?.deposit_mode === 'manual_upi' || !setting} disabled={loading || true} />
+        <Switch checked={setting?.deposit_mode === 'manual_upi' || !setting} disabled />
       </CardContent>
     </Card>
   );

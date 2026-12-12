@@ -375,6 +375,7 @@ export interface AppVersion {
 export interface UpiPaymentSetting {
   id: number;
   upi_id: string;
+  qr_image_url?: string | null;
   label: string | null;
   is_active: boolean;
   is_primary: boolean;

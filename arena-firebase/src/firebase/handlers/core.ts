@@ -2306,12 +2306,14 @@ export const core: Record<string, Handler> = {
   // ---------------- deposits: manual UPI + any gateway ----------------
   loadDepositModeSetting: async () => {
     const setting = await one('settings', 'deposit_mode');
-    return [{ id: 'deposit_mode', deposit_mode: setting?.deposit_mode === 'gateway' ? 'gateway' : 'manual_upi' }];
+    const mode = setting?.deposit_mode === 'both' ? 'both' : setting?.deposit_mode === 'gateway' ? 'gateway' : 'manual_upi';
+    return [{ id: 'deposit_mode', deposit_mode: mode }];
   },
   updateDepositModeSetting: async (p, c) => {
     adminOnly(c);
-    const mode = (p.depositMode ?? p.mode) === 'gateway' ? 'gateway' : 'manual_upi';
-    if (mode === 'gateway') {
+    const requestedMode = p.depositMode ?? p.mode;
+    const mode = ['gateway', 'both'].includes(requestedMode) ? requestedMode : 'manual_upi';
+    if (mode === 'gateway' || mode === 'both') {
       const [gateways, rotation] = await Promise.all([rows('payment_gateway_settings'), one('settings', 'gateway_rotation')]);
       const activeZap = gateways.find(g =>
         String(g.provider || '').toLowerCase() === 'zapupi' && g.is_active === true

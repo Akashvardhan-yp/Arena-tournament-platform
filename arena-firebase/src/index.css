@@ -122,8 +122,43 @@
   --tracking-widest: calc(var(--tracking-normal) + 0.1em);
 }
 
+html,
+body,
+#root {
+  width: 100%;
+  min-height: 100%;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
 body {
+  min-width: 320px;
+  overflow-x: hidden;
   letter-spacing: var(--tracking-normal);
+}
+
+#root {
+  overflow-x: clip;
+}
+
+@media (max-width: 767px) {
+  button,
+  a,
+  input,
+  select,
+  textarea {
+    touch-action: manipulation;
+  }
+
+  img,
+  video,
+  canvas,
+  svg {
+    max-width: 100%;
+  }
 }
 
 .bg-brand-gradient {

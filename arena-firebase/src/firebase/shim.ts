@@ -17,9 +17,24 @@ let ready = false;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach(l => l());
 
+// Short-lived, account-scoped cache prevents repeated screen mounts from issuing
+// identical Firestore reads. Mutations and account changes invalidate it immediately.
+const LOAD_CACHE_TTL_MS = 5_000;
+const loadCache = new Map<string, { value: unknown; expiresAt: number }>();
+const pendingLoads = new Map<string, Promise<unknown>>();
+let loadCacheRevision = 0;
+const clearLoadCache = () => {
+  loadCacheRevision += 1;
+  loadCache.clear();
+  pendingLoads.clear();
+};
+const loadKey = (name: string, params: unknown) =>
+  `${current?.uid ?? 'anonymous'}:${name}:${JSON.stringify(params ?? {})}`;
+
 let authRevision = 0;
 onAuthStateChanged(auth, async fb => {
   const revision = ++authRevision;
+  clearLoadCache();
   ready = false;
   emit();
   if (!fb) { current = null; ready = true; return emit(); }
@@ -63,6 +78,31 @@ async function run(fn: () => { name: string }, params: any) {
   return h(params ?? {}, ctx());
 }
 
+async function runLoad(fn: () => { name: string }, params: any, force: boolean) {
+  const name = fn().name;
+  const key = loadKey(name, params);
+  if (!force) {
+    const cached = loadCache.get(key);
+    if (cached && cached.expiresAt > Date.now()) return cached.value;
+    if (cached) loadCache.delete(key);
+    const pending = pendingLoads.get(key);
+    if (pending) return pending;
+  }
+
+  const revision = loadCacheRevision;
+  let request: Promise<unknown>;
+  request = run(fn, params).then(value => {
+    if (revision === loadCacheRevision) {
+      loadCache.set(key, { value, expiresAt: Date.now() + LOAD_CACHE_TTL_MS });
+    }
+    return value;
+  }).finally(() => {
+    if (pendingLoads.get(key) === request) pendingLoads.delete(key);
+  });
+  if (!force) pendingLoads.set(key, request);
+  return request;
+}
+
 // ---------------- hooks (same signatures the UI already uses) ----------------
 export function useLoadAction<T = any>(fn: () => { name: string }, initial: T, params?: any, opts?: { enabled?: boolean }) {
   const [data, setData] = useState<T>(initial);
@@ -73,12 +113,21 @@ export function useLoadAction<T = any>(fn: () => { name: string }, initial: T, p
   const seq = useRef(0);
   const paramsRef = useRef(params); paramsRef.current = params;
 
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (force = true) => {
     if (!enabled) return;
     const my = ++seq.current;
+    const cacheKey = loadKey(fn().name, paramsRef.current);
+    const cached = !force ? loadCache.get(cacheKey) : undefined;
+    if (cached && cached.expiresAt > Date.now()) {
+      setData((cached.value ?? initial) as T);
+      setError(null);
+      setLoading(false);
+      return;
+    }
+
     setLoading(true);
     try {
-      const out = await run(fn, paramsRef.current);
+      const out = await runLoad(fn, paramsRef.current, force);
       if (my === seq.current) { setData((out ?? initial) as T); setError(null); }
     } catch (e: any) {
       if (my === seq.current) { console.error(fn().name, e); setError(e); }
@@ -86,8 +135,9 @@ export function useLoadAction<T = any>(fn: () => { name: string }, initial: T, p
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, key, fn]);
 
-  useEffect(() => { refresh(); }, [refresh]);
-  return [data, loading, error, refresh] as [T, boolean, Error | null, () => Promise<void>];
+  // Initial navigation may reuse a very recent request; an explicit refresh stays fresh.
+  useEffect(() => { void refresh(false); }, [refresh]);
+  return [data, loading, error, refresh] as [T, boolean, Error | null, (force?: boolean) => Promise<void>];
 }
 
 export function useMutateAction<A = any, R = any>(fn: () => { name: string }) {
@@ -95,7 +145,12 @@ export function useMutateAction<A = any, R = any>(fn: () => { name: string }) {
   const [error, setError] = useState<Error | null>(null);
   const mutate = useCallback(async (params?: A): Promise<R> => {
     setLoading(true);
-    try { const r = await run(fn, params); setError(null); return r as R; }
+    try {
+      const r = await run(fn, params);
+      clearLoadCache();
+      setError(null);
+      return r as R;
+    }
     catch (e: any) { setError(e); throw e; }
     finally { setLoading(false); }
     // eslint-disable-next-line react-hooks/exhaustive-deps

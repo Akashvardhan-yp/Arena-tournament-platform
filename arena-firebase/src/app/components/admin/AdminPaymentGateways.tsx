@@ -259,9 +259,9 @@ export default function AdminPaymentGateways() {
       </div>
 
       <div className="mb-4 rounded-lg border border-amber-500/30 bg-amber-500/5 p-3 text-sm">
-        <p className="font-semibold">Gateway status: configuration only</p>
+        <p className="font-semibold">Gateway status: not ready for live money</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          Do not switch to Live or tell players to pay through these gateways yet. Razorpay, Cashfree, Stripe and ZapUPI each need a tested checkout flow and verified webhook before any wallet can be credited.
+          Gateway records are configuration only. Player checkout, provider-specific payment verification and automatic withdrawal transfers are not deployed. Cashfree, Stripe and ZapUPI have no completed provider adapters in this project. Do not activate Live deposits or automatic payouts.
         </p>
       </div>
       <div className="mb-4 grid gap-4 sm:grid-cols-2">
@@ -290,19 +290,13 @@ export default function AdminPaymentGateways() {
             <div className="flex items-start gap-3 text-sm text-muted-foreground">
               <ArrowUpFromLine className="mt-0.5 h-5 w-5 shrink-0" />
               <div>
-                <p className="font-medium text-foreground">Payout rotation</p>
+                <p className="font-medium text-foreground">Automatic withdrawals</p>
                 <p className="text-xs">
-                  {payoutRotation?.rotate_usage
-                    ? 'ON - payout-capable gateways rotate automatically.'
-                    : `OFF - only the Primary Payout gateway is used${primaryPayoutGateway ? ` (${primaryPayoutGateway.gateway_name})` : ' (none set yet)'}.`}
+                  Not connected. Provider payout APIs and verified payout callbacks are not implemented. Player withdrawals remain manual UPI / redeem-code requests.
                 </p>
               </div>
             </div>
-            <Switch
-              checked={!!payoutRotation?.rotate_usage}
-              disabled={payoutRotationLoading || updatingPayoutRotation || !payoutRotation}
-              onCheckedChange={togglePayoutRotation}
-            />
+            <Switch checked={false} disabled />
           </CardContent>
         </Card>
       </div>
@@ -325,8 +319,8 @@ export default function AdminPaymentGateways() {
                     </Badge>
                   )}
                   {g.is_primary_payout && (
-                    <Badge variant="outline" className="gap-1 bg-violet-500/10 text-violet-600">
-                      <Star className="h-3 w-3 fill-current" /> Primary Payout
+                    <Badge variant="outline" className="gap-1 bg-muted text-muted-foreground">
+                      Primary payout setting (unused)
                     </Badge>
                   )}
                 </p>
@@ -342,8 +336,8 @@ export default function AdminPaymentGateways() {
                     </Badge>
                   )}
                   {g.supports_payouts && (
-                    <Badge variant="outline" className="bg-violet-500/10 text-violet-600">
-                      Payouts
+                    <Badge variant="outline" className="bg-muted text-muted-foreground">
+                      Payout config only (not connected)
                     </Badge>
                   )}
                 </div>
@@ -363,11 +357,7 @@ export default function AdminPaymentGateways() {
                   <Star className="mr-1.5 h-3.5 w-3.5" /> Primary Deposit
                 </Button>
               )}
-              {g.supports_payouts && !g.is_primary_payout && (
-                <Button size="sm" variant="outline" disabled={!g.is_active} onClick={() => makePrimaryPayout(g)}>
-                  <Star className="mr-1.5 h-3.5 w-3.5" /> Primary Payout
-                </Button>
-              )}
+
               <Button size="icon" variant="outline" onClick={() => openGatewayEdit(g)}>
                 <Pencil className="h-4 w-4" />
               </Button>
@@ -378,7 +368,7 @@ export default function AdminPaymentGateways() {
           ))}
           {sortedGateways.length === 0 && !gatewaysLoading && (
             <p className="p-6 text-sm text-muted-foreground">
-              No payment gateways configured yet. Add one to start routing deposits and/or payouts through it.
+              No gateway configurations saved. Saving a gateway does not enable checkout or automatic payouts.
             </p>
           )}
         </CardContent>
@@ -496,14 +486,12 @@ export default function AdminPaymentGateways() {
               </div>
               <div className="flex items-center justify-between rounded-lg border border-border p-3">
                 <div>
-                  <Label className="text-sm">Supports payouts</Label>
-                  <p className="text-xs text-muted-foreground">Available for withdrawal payouts.</p>
+                  <Label className="text-sm">Automatic payouts</Label>
+                  <p className="text-xs text-muted-foreground">Not available: provider payout API integration is not deployed.</p>
                 </div>
                 <Switch
-                  checked={gatewayForm.supportsPayouts}
-                  onCheckedChange={v =>
-                    setGatewayForm(f => ({ ...f, supportsPayouts: v, isPrimaryPayout: v ? f.isPrimaryPayout : false }))
-                  }
+                  checked={false}
+                  disabled
                 />
               </div>
             </div>
@@ -524,12 +512,9 @@ export default function AdminPaymentGateways() {
               <div className="flex items-center justify-between rounded-lg border border-border p-3">
                 <div>
                   <Label className="text-sm">Primary payout gateway</Label>
-                  <p className="text-xs text-muted-foreground">Used for payouts while payout rotation is off.</p>
+                  <p className="text-xs text-muted-foreground">Unavailable until provider payout integration is built and approved.</p>
                 </div>
-                <Switch
-                  checked={gatewayForm.isPrimaryPayout}
-                  onCheckedChange={v => setGatewayForm(f => ({ ...f, isPrimaryPayout: v }))}
-                />
+                <Switch checked={false} disabled />
               </div>
             )}
           </div>

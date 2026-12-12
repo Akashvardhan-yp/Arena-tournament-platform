@@ -64,7 +64,8 @@ export default function DepositDialog({
 }) {
   const [modeRows] = useLoadAction(loadDepositModeSetting, [], {});
   const depositMode = ((modeRows as DepositModeSetting[] | undefined)?.[0]?.deposit_mode) ?? 'manual_upi';
-  const isManualUpi = depositMode === 'manual_upi';
+  const [selectedMethod, setSelectedMethod] = useState<'manual_upi' | 'gateway'>('manual_upi');
+  const isManualUpi = depositMode === 'manual_upi' || (depositMode === 'both' && selectedMethod === 'manual_upi');
 
   const [open, setOpen] = useState(false);
   const [step, setStep] = useState<Step>('amount');
@@ -98,6 +99,7 @@ export default function DepositDialog({
   const reset = () => {
     setStep('amount');
     setAmount('');
+    setSelectedMethod('manual_upi');
     setNote('');
     setUtrNumber('');
     setPayerUpiId('');
@@ -291,6 +293,19 @@ export default function DepositDialog({
                   </p>
                 )}
               </div>
+              {depositMode === 'both' && (
+                <div className="space-y-2">
+                  <Label>Choose payment method</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <Button type="button" variant={selectedMethod === 'manual_upi' ? 'default' : 'outline'} onClick={() => setSelectedMethod('manual_upi')}>
+                      Manual UPI
+                    </Button>
+                    <Button type="button" variant={selectedMethod === 'gateway' ? 'default' : 'outline'} onClick={() => setSelectedMethod('gateway')}>
+                      ZapUPI Gateway
+                    </Button>
+                  </div>
+                </div>
+              )}
               <div className="space-y-1.5">
                 <Label>Note (optional)</Label>
                 <Input value={note} onChange={e => setNote(e.target.value)} placeholder="e.g. tournament entry" />

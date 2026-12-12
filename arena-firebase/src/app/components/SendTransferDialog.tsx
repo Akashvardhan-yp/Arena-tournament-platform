@@ -123,7 +123,7 @@ export default function SendTransferDialog({
           <Send className="mr-1.5 h-4 w-4" /> Send to Player
         </Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="w-[calc(100vw-1.5rem)] p-4 sm:p-6">
         <DialogHeader>
           <DialogTitle>Send to Player</DialogTitle>
         </DialogHeader>
@@ -135,7 +135,7 @@ export default function SendTransferDialog({
 
           <div className="space-y-1.5">
             <Label>Recipient username</Label>
-            <div className="flex gap-2">
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
               <Input
                 value={username}
                 onChange={e => {
@@ -144,8 +144,9 @@ export default function SendTransferDialog({
                   setCheckError('');
                 }}
                 placeholder="e.g. proGamer99"
+                className="min-w-0 w-full"
               />
-              <Button type="button" variant="secondary" disabled={checking || !username.trim()} onClick={handleCheckUsername}>
+              <Button type="button" className="w-full shrink-0 sm:w-auto" variant="secondary" disabled={checking || !username.trim()} onClick={handleCheckUsername}>
                 {checking ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Check'}
               </Button>
             </div>
@@ -179,7 +180,7 @@ export default function SendTransferDialog({
 
           {amountValue > 0 && (
             <div className="space-y-1 rounded-lg border border-border bg-muted/40 p-3 text-sm">
-              <div className="flex justify-between text-muted-foreground">
+              <div className="flex min-w-0 justify-between gap-3 text-muted-foreground">
                 <span>Amount</span>
                 <span>{formatCurrency(amountValue)}</span>
               </div>
@@ -187,7 +188,7 @@ export default function SendTransferDialog({
                 <span>Platform fee (0.5%)</span>
                 <span>{formatCurrency(displayFeeAmount)}</span>
               </div>
-              <div className="flex justify-between font-semibold">
+              <div className="flex min-w-0 justify-between gap-3 font-semibold">
                 <span>Total deducted</span>
                 <span>{formatCurrency(totalDebit)}</span>
               </div>

@@ -244,7 +244,7 @@ export default function DepositDialog({
       <DialogTrigger asChild>
         <Button>Add Money</Button>
       </DialogTrigger>
-      <DialogContent>
+      <DialogContent className="w-[calc(100vw-1.5rem)] p-4 sm:p-6">
         {step === 'amount' && (
           <>
             <DialogHeader>
@@ -343,7 +343,7 @@ export default function DepositDialog({
               </div>
               <div className="w-full space-y-1.5 text-left">
                 <Label>UTR / Reference Number *</Label>
-                <div className="flex gap-2">
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
                   <Input
                     value={utrNumber}
                     onChange={e => {
@@ -351,11 +351,13 @@ export default function DepositDialog({
                       setUtrVerified(false);
                     }}
                     placeholder="12-digit UTR from your payment app"
+                    className="min-w-0 w-full"
                     disabled={sessionExpired}
                   />
                   <Button
                     type="button"
                     variant="secondary"
+                    className="w-full shrink-0 sm:w-auto"
                     onClick={verifyUtr}
                     disabled={verifying || missingUtr || utrVerified || sessionExpired}
                   >

@@ -193,12 +193,12 @@ export default function WalletPage() {
   };
 
   return (
-    <div className="mx-auto max-w-3xl p-4 md:p-8">
+    <div className="mx-auto w-full min-w-0 max-w-3xl overflow-x-hidden p-3 sm:p-4 md:p-8">
       <PageHeader
         title="Wallet"
         description="Track your balance, add money instantly, or request a withdrawal."
         action={
-          <div className="flex items-center gap-2">
+          <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
             {profile && <DepositDialog playerId={profile.id} onSuccess={() => { refresh(); refreshBalance(); }} />}
             {profile && (
               <SendTransferDialog
@@ -215,7 +215,7 @@ export default function WalletPage() {
               }}
             >
               <DialogTrigger asChild>
-                <Button variant="outline">Withdraw</Button>
+                <Button variant="outline" className="min-w-0 flex-1 sm:flex-none">Withdraw</Button>
               </DialogTrigger>
               <DialogContent>
                 <DialogHeader>
@@ -339,7 +339,7 @@ export default function WalletPage() {
         <CardContent className="divide-y divide-border p-0">
           {loading && <p className="p-6 text-sm text-muted-foreground">Loading transactions...</p>}
           {(transactions ?? []).map(t => (
-            <div key={t.id} className="flex items-center gap-3 p-4">
+            <div key={t.id} className="flex min-w-0 flex-wrap items-center gap-3 p-3 sm:flex-nowrap sm:p-4">
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-muted">
                 {['deposit', 'prize', 'refund', 'transfer_in', 'bonus', 'affiliate_reward'].includes(t.type) ? (
                   <ArrowDownCircle className="h-5 w-5 text-emerald-600" />
@@ -377,7 +377,7 @@ export default function WalletPage() {
                   </p>
                 )}
               </div>
-              <div className="text-right">
+              <div className="ml-auto min-w-[5.5rem] shrink-0 text-right">
                 <p className="text-sm font-semibold">{formatCurrency(t.amount)}</p>
                 <StatusBadge status={t.status} />
                 {t.type === 'withdrawal' && t.status === 'pending' && t.cancellable_until && new Date(t.cancellable_until) > new Date() && (

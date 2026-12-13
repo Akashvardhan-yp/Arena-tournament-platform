@@ -67,9 +67,9 @@ export default function AdminWallet() {
 
   const handleReviewQuestClaim = async (id: string, newStatus: 'approved' | 'rejected') => {
     try {
-      const result = await reviewQuestClaimAction({ id, status: newStatus });
+      await reviewQuestClaimAction({ id, status: newStatus });
       toast.success(newStatus === 'approved'
-        ? `Verified and awarded ${result?.coinsAwarded ?? 100} coins.`
+        ? 'Verified and awarded 100 coins.'
         : 'Daily quest claim rejected.');
       refreshQuestClaims();
     } catch (error) {

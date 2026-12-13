@@ -1,4 +1,4 @@
-import { orderBy, where, limit, runTransaction, collection, query, Timestamp } from 'firebase/firestore';
+import { orderBy, where, limit, runTransaction, collection, query, Timestamp, getDocs, serverTimestamp } from 'firebase/firestore';
 import { rows, one, put, patch, remove, newId, db, doc, setDoc } from '../db';
 import type { Ctx, Handler } from './index';
 
@@ -91,6 +91,294 @@ const monthDepositData = async (p: any, c: Ctx) => {
   }
   const rowsOut = [...grouped.values()].sort((a,b) => b.total_deposited - a.total_deposited || String(a.username).localeCompare(String(b.username)));
   return { rows: rowsOut, start, end };
+};
+
+
+const indiaCalendarDay = (offsetDays = 0) => {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(new Date());
+  const part = (name: string) => parts.find(x => x.type === name)?.value || '';
+  const year = Number(part('year')), month = Number(part('month')), day = Number(part('day'));
+  const midnightMs = Date.UTC(year, month - 1, day) + offsetDays * 86400000;
+  const date = new Date(midnightMs);
+  return { key: date.toISOString().slice(0, 10), midnightMs };
+};
+const money2 = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
+
+/**
+ * Spark-compatible cancellation settlement.
+ * Each player's wallet restoration, refund ledger row, registration status and notification
+ * are committed in one Firestore transaction. Deterministic refund IDs make retries safe.
+ * The overall tournament is processed per registration, so an interrupted admin session
+ * can resume by saving the tournament as cancelled again.
+ */
+const cancelTournamentAndRefundSpark = async (tournamentId: number, c: Ctx) => {
+  adminOnly(c);
+  const legacyRef = doc(db, 'tournaments', String(tournamentId));
+  const publicRef = doc(db, 'public_tournaments', String(tournamentId));
+  let tournamentData: any = null;
+  let hasLegacy = false;
+
+  await runTransaction(db, async tx => {
+    const [legacy, published] = await Promise.all([tx.get(legacyRef), tx.get(publicRef)]);
+    if (!legacy.exists() && !published.exists()) throw new Error('Tournament not found.');
+    hasLegacy = legacy.exists();
+    tournamentData = (published.data() || legacy.data()) as any;
+    const stamp = new Date().toISOString();
+    if (legacy.exists()) {
+      tx.set(legacyRef, {
+        status: 'cancelled', cancellation_refund_status: 'processing', updated_at: stamp,
+      }, { merge: true });
+    }
+    if (published.exists()) {
+      tx.set(publicRef, {
+        status: 'cancelled', cancellation_refund_status: 'processing', updated_at: stamp,
+      }, { merge: true });
+    } else {
+      const source = (legacy.data() || {}) as any;
+      const publicFields = [
+        'id', 'game_id', 'mode_id', 'title', 'description', 'entry_fee', 'entry_coins',
+        'prize_pool', 'max_participants', 'rules', 'banner_url', 'start_time', 'end_time',
+        'is_featured', 'is_sunday_special', 'team_size_override', 'category', 'created_at',
+        'arena_pass_eligible', 'arena_pass_early_access', 'registered_count',
+      ];
+      const safe = Object.fromEntries(publicFields
+        .filter(key => source[key] !== undefined).map(key => [key, source[key]]));
+      tx.set(publicRef, {
+        ...safe, id: tournamentId, status: 'cancelled',
+        cancellation_refund_status: 'processing', updated_at: stamp,
+      });
+    }
+  });
+
+  const registrationsSnap = await getDocs(query(
+    collection(db, 'registrations'), where('tournament_id', '==', tournamentId),
+  ));
+  const [walletLedger, coinLedger] = await Promise.all([
+    getDocs(query(collection(db, 'wallet_transactions'), where('tournament_id', '==', tournamentId))),
+    getDocs(query(collection(db, 'coin_transactions'), where('tournament_id', '==', tournamentId))),
+  ]);
+
+  const usedWalletEntries = new Set<string>();
+  const usedCoinEntries = new Set<string>();
+  const expectedCoins = Math.max(0, Number(tournamentData?.entry_coins || 0));
+  let refunded = 0;
+  let skipped = 0;
+  const failures: Array<{ registrationId: string; reason: string }> = [];
+
+  for (const row of registrationsSnap.docs) {
+    const registration = row.data() as any;
+    const playerId = Number(registration.player_id);
+    const cashAmount = money2(registration.amount_paid);
+
+    if (!Number.isSafeInteger(playerId) || playerId <= 0) {
+      failures.push({ registrationId: row.id, reason: 'Invalid player reference.' });
+      continue;
+    }
+    if (registration.refund_status === 'refunded') {
+      skipped++;
+      continue;
+    }
+    if (cashAmount <= 0 && expectedCoins <= 0) {
+      skipped++;
+      continue;
+    }
+
+    const walletCandidates = walletLedger.docs.filter(s => {
+      const d = s.data() as any;
+      return d.type === 'entry_fee' && Number(d.player_id) === playerId && !usedWalletEntries.has(s.id);
+    });
+    let walletEntry: any = null;
+    if (cashAmount > 0) {
+      const exact = walletCandidates.filter(s => String((s.data() as any).registration_id || '') === row.id);
+      if (exact.length === 1) walletEntry = exact[0];
+      else if (exact.length > 1) {
+        failures.push({ registrationId: row.id, reason: 'Multiple original wallet entries match this registration.' });
+        continue;
+      } else {
+        const matches = walletCandidates.filter(s =>
+          Math.abs(money2((s.data() as any).amount) - cashAmount) <= 0.01);
+        if (matches.length === 1) walletEntry = matches[0];
+        else {
+          failures.push({
+            registrationId: row.id,
+            reason: matches.length > 1
+              ? 'Original wallet entry is ambiguous; admin review is required.'
+              : 'Original wallet entry is missing; admin review is required.',
+          });
+          continue;
+        }
+      }
+    }
+
+    const coinCandidates = coinLedger.docs.filter(s => {
+      const d = s.data() as any;
+      return d.type === 'entry_spend' && Number(d.player_id) === playerId
+        && Number(d.amount) < 0 && !usedCoinEntries.has(s.id);
+    });
+    let coinEntry: any = null;
+    if (expectedCoins > 0) {
+      const exact = coinCandidates.filter(s => String((s.data() as any).registration_id || '') === row.id);
+      if (exact.length === 1) coinEntry = exact[0];
+      else if (exact.length > 1) {
+        failures.push({ registrationId: row.id, reason: 'Multiple original coin entries match this registration.' });
+        continue;
+      } else {
+        const matches = coinCandidates.filter(s =>
+          Math.abs(Math.abs(Number((s.data() as any).amount)) - expectedCoins) <= 0.001);
+        if (matches.length === 1) coinEntry = matches[0];
+        else {
+          failures.push({
+            registrationId: row.id,
+            reason: matches.length > 1
+              ? 'Original coin entry is ambiguous; admin review is required.'
+              : 'Original coin entry is missing; admin review is required.',
+          });
+          continue;
+        }
+      }
+    }
+
+    const refundId = 'cancel_refund_' + tournamentId + '_' + row.id;
+    const coinRefundId = 'cancel_coin_refund_' + tournamentId + '_' + row.id;
+    const walletDocRef = doc(db, 'wallets', String(playerId));
+    const refundRef = doc(db, 'wallet_transactions', refundId);
+    const coinRefundRef = doc(db, 'coin_transactions', coinRefundId);
+    const registrationRef = row.ref;
+
+    try {
+      const didRefund = await runTransaction(db, async tx => {
+        const reads = [
+          tx.get(publicRef), tx.get(registrationRef), tx.get(walletDocRef),
+          tx.get(refundRef), tx.get(coinRefundRef),
+        ];
+        if (walletEntry) reads.push(tx.get(walletEntry.ref));
+        if (coinEntry) reads.push(tx.get(coinEntry.ref));
+        const snapshots = await Promise.all(reads);
+        const tournamentSnap = snapshots[0];
+        const registrationSnap = snapshots[1];
+        const walletSnap = snapshots[2];
+        const refundSnap = snapshots[3];
+        const coinRefundSnap = snapshots[4];
+        const entrySnap = walletEntry ? snapshots[5] : null;
+        const coinEntrySnap = coinEntry ? snapshots[walletEntry ? 6 : 5] : null;
+
+        if (!tournamentSnap.exists() || tournamentSnap.data()?.status !== 'cancelled') {
+          throw new Error('Tournament cancellation has not been confirmed.');
+        }
+        if (!registrationSnap.exists()) return false;
+        const currentReg = registrationSnap.data() as any;
+        if (currentReg.refund_status === 'refunded') return false;
+        if (refundSnap.exists() || coinRefundSnap.exists()) {
+          throw new Error('A refund record already exists without a completed registration marker. Admin review is required.');
+        }
+
+        const stamp = new Date().toISOString();
+        let coinsRefunded = 0;
+        if (cashAmount > 0) {
+          if (!entrySnap?.exists()) throw new Error('Original wallet entry is missing.');
+          const entry = entrySnap.data() as any;
+          const split = entry.split;
+          const splitDeposit = Number(split?.deposit), splitBonus = Number(split?.bonus), splitWinnings = Number(split?.winnings);
+          if (![splitDeposit, splitBonus, splitWinnings].every(Number.isFinite)
+            || [splitDeposit, splitBonus, splitWinnings].some(v => v < 0)
+            || Math.abs(money2(splitDeposit + splitBonus + splitWinnings) - cashAmount) > 0.01
+            || Math.abs(money2(entry.amount) - cashAmount) > 0.01) {
+            throw new Error('Original wallet split does not match the amount paid; admin review is required.');
+          }
+          const current = walletSnap.exists() ? walletSnap.data() as any : {};
+          const restored = {
+            deposit: money2(current.deposit + splitDeposit),
+            bonus: money2(current.bonus + splitBonus),
+            winnings: money2(current.winnings + splitWinnings),
+            updated_at: stamp,
+          };
+          tx.set(walletDocRef, restored, { merge: true });
+          tx.set(refundRef, {
+            id: refundId, player_id: playerId, type: 'entry_fee_refund', amount: cashAmount,
+            status: 'approved', bucket: null,
+            split: { deposit: splitDeposit, bonus: splitBonus, winnings: splitWinnings },
+            tournament_id: tournamentId, registration_id: row.id,
+            reference_note: 'Automatic wallet refund: admin cancelled tournament',
+            original_entry_transaction_id: entry.id, created_at: stamp, updated_at: stamp,
+          });
+        }
+
+        if (expectedCoins > 0) {
+          if (!coinEntrySnap?.exists()) throw new Error('Original coin entry is missing.');
+          const originalCoin = coinEntrySnap.data() as any;
+          coinsRefunded = Math.abs(Number(originalCoin.amount));
+          if (!Number.isFinite(coinsRefunded) || coinsRefunded <= 0
+            || Math.abs(coinsRefunded - expectedCoins) > 0.001) {
+            throw new Error('Original coin amount does not match the tournament entry fee.');
+          }
+          tx.set(coinRefundRef, {
+            id: coinRefundId, player_id: playerId, type: 'entry_spend_refund',
+            amount: coinsRefunded, tournament_id: tournamentId, registration_id: row.id,
+            reference_note: 'Automatic coin refund: admin cancelled tournament',
+            original_entry_transaction_id: originalCoin.id,
+            expires_at: originalCoin.expires_at || null, created_at: stamp, updated_at: stamp,
+          });
+        }
+
+        tx.update(registrationRef, {
+          refund_status: 'refunded',
+          refund_transaction_id: cashAmount > 0 ? refundId : null,
+          coin_refund_transaction_id: coinsRefunded > 0 ? coinRefundId : null,
+          refunded_at: stamp, updated_at: stamp,
+        });
+        const notificationId = String(newId());
+        const refundText = [
+          cashAmount > 0 ? '₹' + cashAmount : '',
+          coinsRefunded > 0 ? coinsRefunded + ' coins' : '',
+        ].filter(Boolean).join(' and ');
+        tx.set(doc(db, 'notifications', notificationId), {
+          id: notificationId, player_id: playerId, title: 'Tournament cancelled — entry refunded',
+          message: refundText + ' has been returned to your Arena League account.',
+          type: 'success', is_read: false, created_at: stamp,
+        });
+        return true;
+      });
+      if (didRefund) {
+        refunded++;
+        if (walletEntry) usedWalletEntries.add(walletEntry.id);
+        if (coinEntry) usedCoinEntries.add(coinEntry.id);
+      } else {
+        skipped++;
+      }
+    } catch (error: any) {
+      failures.push({
+        registrationId: row.id,
+        reason: String(error?.message || 'Refund failed; retry from the admin tournament screen.').slice(0, 240),
+      });
+    }
+  }
+
+  const totalRefundable = registrationsSnap.docs.filter(s => {
+    const r = s.data() as any;
+    return money2(r.amount_paid) > 0 || expectedCoins > 0;
+  }).length;
+  const completed = failures.length === 0;
+  const finalStatus = completed ? 'completed' : 'needs_review';
+  const finalStamp = new Date().toISOString();
+  await Promise.all([
+    setDoc(publicRef, {
+      cancellation_refund_status: finalStatus, cancellation_refunds_total: totalRefundable,
+      cancellation_refunds_completed: refunded + skipped, cancellation_refunds_failed: failures.length,
+      cancellation_refund_updated_at: finalStamp, updated_at: finalStamp,
+    }, { merge: true }),
+    ...(hasLegacy ? [setDoc(legacyRef, {
+      cancellation_refund_status: finalStatus, cancellation_refunds_total: totalRefundable,
+      cancellation_refunds_completed: refunded + skipped, cancellation_refunds_failed: failures.length,
+      cancellation_refund_updated_at: finalStamp, updated_at: finalStamp,
+    }, { merge: true })] : []),
+  ]);
+
+  return {
+    success: completed, tournament_id: tournamentId, refunded, skipped,
+    failed: failures.length, failures: failures.slice(0, 20), refund_status: finalStatus,
+  };
 };
 
 export const core: Record<string, Handler> = {
@@ -305,17 +593,25 @@ export const core: Record<string, Handler> = {
     if(!Number.isInteger(gameId)||gameId<=0||title.length<2)throw new Error('Choose a game and enter a valid tournament title');
     if(modeId!==null&&(!Number.isInteger(modeId)||modeId<=0))throw new Error('Select a valid game mode');
     if(!['upcoming','live','completed','cancelled'].includes(status))throw new Error('Invalid tournament status');
-    if(status==='cancelled'&&previous.status!=='cancelled'&&(Number(previous.entry_fee||0)>0||Number(previous.entry_coins||0)>0))
-      throw new Error('This paid or coin-entry tournament cannot be cancelled on Firebase Spark because automatic refunds are unavailable. Do not delete it; contact the administrator.');
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
+    // On Spark, an admin starts (or resumes) deterministic per-player refunds when cancelling.
+    // Entry terms are never changed as part of the cancellation operation.
+    if(status==='cancelled'){
+      if(entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)
+        || (!!p.isSundaySpecial)!==(previous.is_sunday_special===true))
+        throw new Error('Keep the original entry fee and entry type unchanged when cancelling this tournament.');
+      const settlement = await cancelTournamentAndRefundSpark(id,c);
+      return {ok:settlement.success, refund_status:settlement.refund_status,
+        refunded:settlement.refunded, skipped:settlement.skipped, failed:settlement.failed};
+    }
     if(entryFee>0||entryCoins>0||p.isSundaySpecial===true)
       throw new Error('The Firebase Spark edition can publish free standard tournaments only. Paid and coin-entry tournaments are paused.');
     const registeredPlayers = await rows('registrations', where('tournament_id', '==', id));
     if(registeredPlayers.length && (Number(previous.entry_fee||0)>0 || Number(previous.entry_coins||0)>0 || previous.is_sunday_special===true)
-      && (status==='cancelled' || entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)))
-      throw new Error('This tournament already has registered players with an entry cost. Its entry terms cannot be changed or cancelled on Firebase Spark because refunds need a trusted backend.');
+      && (entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)))
+      throw new Error('This tournament already has registered players with an entry cost. Its entry terms cannot be changed on Firebase Spark.');
     const data={id,game_id:gameId,title,mode_id:modeId,status,entry_fee:entryFee,prize_pool:prizePool,
       max_participants:maxParticipants,rules:p.rules??null,banner_url:p.bannerUrl??null,
       start_time:p.startTime??null,end_time:p.endTime??null,is_featured:!!p.isFeatured,
@@ -2058,8 +2354,40 @@ export const core: Record<string, Handler> = {
     }];
   },
   claimDailyCheckIn: async (_p, c) => {
-    if (!(await me(c))) throw new Error('Player profile not found.');
-    throw new Error('Coin-earning check-in is paused on Firebase Spark. Rewards need trusted server verification, so no coins can be safely added by the app alone.');
+    const profile = await me(c);
+    if (!profile) throw new Error('Player profile not found.');
+    const today = indiaCalendarDay(0);
+    const yesterday = indiaCalendarDay(-1);
+    const dayId = String(profile.id) + '_' + today.midnightMs;
+    const questRef = doc(db, 'daily_quests', dayId);
+    const coinRef = doc(db, 'coin_transactions', dayId + '_checkin');
+    const yesterdayRef = doc(db, 'daily_quests', String(profile.id) + '_' + yesterday.midnightMs);
+    return runTransaction(db, async tx => {
+      const [todayQuest, todayCoin, previousQuest] = await Promise.all([
+        tx.get(questRef), tx.get(coinRef), tx.get(yesterdayRef),
+      ]);
+      if (todayQuest.exists() && todayQuest.data()?.checked_in === true && todayCoin.exists()) {
+        return { success: true, alreadyCheckedIn: true, streak: Number(todayQuest.data()?.checkin_streak || 1), coinsAwarded: 0 };
+      }
+      if (todayQuest.exists() || todayCoin.exists()) {
+        throw new Error('Your check-in record needs administrator review. Please contact support; no extra coins were added.');
+      }
+      const streak = previousQuest.exists() && previousQuest.data()?.checked_in === true
+        ? Number(previousQuest.data()?.checkin_streak || 0) + 1 : 1;
+      const stamp = serverTimestamp();
+      tx.set(questRef, {
+        id: dayId, player_id: Number(profile.id), quest_date: today.key, checked_in: true,
+        checkin_streak: streak, join_count: 0, win_count: 0, kill_count: 0,
+        claimed: false, claimed_at: null, created_at: stamp, updated_at: stamp,
+      });
+      tx.set(coinRef, {
+        id: dayId + '_checkin', player_id: Number(profile.id), type: 'checkin', amount: 10,
+        reference_note: 'Daily check-in',
+        expires_at: new Date(Date.now() + 28 * 86400000).toISOString(),
+        created_at: stamp,
+      });
+      return { success: true, alreadyCheckedIn: false, streak, coinsAwarded: 10 };
+    });
   },
   claimDailyQuestReward: async (_p, c) => {
     if (!(await me(c))) throw new Error('Player profile not found.');

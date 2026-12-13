@@ -47,24 +47,30 @@ export const holdPaidTournamentSlots = onCall(async req => {
     const capacity = Number(tournament.max_participants || 0);
     const registrationSnaps = slotSnaps.slice(0, slots.length);
     const lockSnaps = slotSnaps.slice(slots.length);
-    const expiresAt = Timestamp.fromMillis(Date.now() + 5 * 60 * 1000);
-    const held: number[] = [];
+    // Multi-slot holds are all-or-nothing, so failed selections do not leave
+    // some slots reserved while the dialog reports that booking failed.
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i], registration = registrationSnaps[i], lock = lockSnaps[i];
-      if (capacity < 1 || slot > capacity) continue;
-      if (registration.exists) continue;
+      if (capacity < 1 || slot > capacity || registration.exists) {
+        return { handled: true, slots: [] };
+      }
       if (lock.exists) {
         const old = lock.data() as any;
         const oldExpiry = old.expires_at?.toDate ? old.expires_at.toDate().getTime() : new Date(old.expires_at || 0).getTime();
-        if (String(old.locked_by_player_id) !== String(player.id) && oldExpiry > Date.now()) continue;
+        if (String(old.locked_by_player_id) !== String(player.id) && oldExpiry > Date.now()) {
+          return { handled: true, slots: [] };
+        }
       }
+    }
+    const expiresAt = Timestamp.fromMillis(Date.now() + 5 * 60 * 1000);
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i];
       tx.set(lockRefs[i], {
         id: `${tournamentId}_${slot}`, tournament_id: tournamentId, slot_number: slot,
         locked_by_player_id: player.id, expires_at: expiresAt, created_at: now(), updated_at: now(),
       });
-      held.push(slot);
     }
-    return { handled: true, slots: held.map(slot_number => ({ slot_number })) };
+    return { handled: true, slots: slots.map(slot_number => ({ slot_number })) };
   });
 });
 
@@ -303,7 +309,19 @@ export const cancelTournamentAndRefund = onCall(async req => {
     if (tournamentData.status !== 'cancelled') {
       const stamp = now();
       if (legacy.exists) tx.update(legacyRef, { status: 'cancelled', updated_at: stamp });
-      if (published.exists) tx.update(publicRef, { status: 'cancelled', updated_at: stamp });
+      if (published.exists) {
+        tx.update(publicRef, { status: 'cancelled', updated_at: stamp });
+      } else if (legacy.exists) {
+        const source = legacy.data() as any;
+        const fields = [
+          'id', 'game_id', 'mode_id', 'title', 'description', 'entry_fee', 'entry_coins',
+          'prize_pool', 'max_participants', 'rules', 'banner_url', 'start_time', 'end_time',
+          'is_featured', 'is_sunday_special', 'team_size_override', 'category', 'created_at',
+          'updated_at', 'arena_pass_eligible', 'arena_pass_early_access', 'registered_count',
+        ];
+        const safe = Object.fromEntries(fields.filter(key => source[key] !== undefined).map(key => [key, source[key]]));
+        tx.set(publicRef, { ...safe, id: tournamentId, status: 'cancelled', updated_at: stamp });
+      }
     }
   });
 

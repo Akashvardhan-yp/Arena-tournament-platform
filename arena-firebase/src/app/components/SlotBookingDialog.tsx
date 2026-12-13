@@ -84,7 +84,7 @@ export default function SlotBookingDialog({
     setLockError(null);
     if (tournament.is_sunday_special) {
       setLocked(false);
-      setLockError('Sunday Special booking is not yet supported by the secure Firebase booking service. Please contact the administrator.');
+      setLockError('Sunday Special coin and wallet booking is paused on Firebase Spark. No money or coins will be deducted.');
       return () => { cancelled = true; };
     }
     lockSlotsAction({ tournamentId: tournament.id, playerId, slotNumbers })
@@ -109,7 +109,7 @@ export default function SlotBookingDialog({
           const message = error instanceof Error ? error.message : '';
           setLockError(message || (isFree
             ? 'Could not reserve the selected slots. Please try again.'
-            : 'Secure paid booking is unavailable. The administrator must deploy the Firebase booking functions before accepting wallet entry fees.'));
+            : 'Secure paid booking is unavailable. Paid tournament booking is paused on Firebase Spark. Free tournament booking remains available.'));
         }
       });
     return () => {

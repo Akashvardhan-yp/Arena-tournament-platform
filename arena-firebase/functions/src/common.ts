@@ -106,7 +106,10 @@ export function notifyInTx(tx: FirebaseFirestore.Transaction, playerId: number, 
 }
 
 /** Spend for a tournament entry. Order: bonus (capped %) -> deposit -> winnings. Throws when short. */
-export function debitForEntryInTx(tx: FirebaseFirestore.Transaction, playerId: number, fee: number, b: Buckets, eco: Economy, tournamentId: number | null) {
+export function debitForEntryInTx(
+  tx: FirebaseFirestore.Transaction, playerId: number, fee: number, b: Buckets,
+  eco: Economy, tournamentId: number | null, registrationId?: string,
+) {
   fee = round2(fee);
   const bonusCap = round2(fee * (eco.bonus.max_bonus_percent_per_entry / 100));
   const useBonus = Math.min(b.bonus, bonusCap, fee);
@@ -119,7 +122,7 @@ export function debitForEntryInTx(tx: FirebaseFirestore.Transaction, playerId: n
   tx.set(db.doc(`wallet_transactions/${id}`), {
     id, player_id: playerId, type: 'entry_fee', amount: fee, status: 'approved', bucket: null,
     split: { bonus: useBonus, deposit: useDeposit, winnings: useWin }, tournament_id: tournamentId,
-    created_at: now(), updated_at: now(),
+    registration_id: registrationId ?? null, created_at: now(), updated_at: now(),
   });
   tx.set(walletRef(playerId), { ...next, updated_at: now() }, { merge: true });
   return next;

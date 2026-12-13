@@ -92,7 +92,7 @@ export default function DepositDialog({
 
   const amountValue = Number(amount) || 0;
   const validAmount = amountValue >= MIN_DEPOSIT && amountValue <= MAX_DEPOSIT;
-  const displayFee = calcDisplayFee(amountValue);
+  const displayFee = isManualUpi ? 0 : calcDisplayFee(amountValue);
   const missingUtr = isManualUpi && utrNumber.trim().length < 4;
   const missingPayerUpiId = isManualUpi && !/^[\w.\-]{2,256}@[\w]{2,64}$/.test(payerUpiId.trim());
 
@@ -287,7 +287,7 @@ export default function DepositDialog({
                 <p className="text-xs text-muted-foreground">
                   Min {formatCurrency(MIN_DEPOSIT)} · Max {formatCurrency(MAX_DEPOSIT)} per deposit
                 </p>
-                {validAmount && (
+                {validAmount && displayFee > 0 && (
                   <p className="text-xs text-muted-foreground">
                     Includes a {formatCurrency(displayFee)} processing fee (0.5%)
                   </p>

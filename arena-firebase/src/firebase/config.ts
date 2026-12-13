@@ -1,9 +1,8 @@
-// Paste your Firebase web config here (Firebase console → Project settings → Your apps → Web app).
-// These values are NOT secrets; security comes from firestore.rules + Cloud Functions.
+// Firebase Spark build: app features use Auth, Firestore, Hosting and Storage only.
+// No Cloud Functions endpoint is initialised or called from this client.
 import { initializeApp } from 'firebase/app';
 import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
-import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getStorage } from 'firebase/storage';
 
 const firebaseConfig = {
@@ -18,5 +17,15 @@ export const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 export const db = getFirestore(app);
 export const storage = getStorage(app);
-export const fns = getFunctions(app, 'us-central1'); // set to your functions region
-export const call = async <T = any>(name: string, data?: any): Promise<T> => (await httpsCallable(fns, name)(data)).data as T;
+export class SparkPlanFeatureUnavailableError extends Error {
+  readonly code = 'spark/unsupported';
+  constructor(feature: string) {
+    super(`${feature} is unavailable in the Firebase Spark edition because it needs a trusted server function. No wallet balance was changed.`);
+    this.name = 'SparkPlanFeatureUnavailableError';
+  }
+}
+
+// Compatibility guard for legacy handlers. Never attempts a network call to Cloud Functions.
+export const call = async <T = any>(name: string, _data?: any): Promise<T> => {
+  throw new SparkPlanFeatureUnavailableError(name);
+};

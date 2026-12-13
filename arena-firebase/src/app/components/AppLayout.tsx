@@ -250,7 +250,7 @@ export default function AppLayout() {
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <header className="flex items-center justify-between border-b border-border bg-white px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:hidden">
-          <AppLogo size="sm" />
+          <AppLogo size="md" className="max-w-[190px]" />
           <div className="flex items-center gap-2">
             {profile && (
               <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">

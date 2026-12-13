@@ -14,7 +14,6 @@ import PlatformTermsDialog from '@/app/components/PlatformTermsDialog';
 import StatusBadge from '@/app/components/StatusBadge';
 import WalletActivityChart from '@/app/components/WalletActivityChart';
 import DepositDialog from '@/app/components/DepositDialog';
-import SendTransferDialog from '@/app/components/SendTransferDialog';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -48,6 +47,7 @@ export default function WalletPage() {
   const [upiId, setUpiId] = useState('');
   const [payoutMethod, setPayoutMethod] = useState<WalletPayoutMethod>('upi');
   const [gmail, setGmail] = useState('');
+  const [recipientName, setRecipientName] = useState('');
 
   const [transactions, loading, , refresh]: [WalletTransaction[], boolean, Error | null, () => Promise<void>] =
     useLoadAction(loadWalletByPlayer, [], { playerId: profile?.id ?? null }, { enabled: !!profile });
@@ -104,6 +104,7 @@ export default function WalletPage() {
   const requiresUpi = payoutMethod === 'upi';
   const missingUpi = requiresUpi && !upiId.trim();
   const missingGmail = isRedeemCode && !gmail.trim();
+  const missingRecipientName = recipientName.trim().length < 2;
   const canSubmit =
     !!amount &&
     amountValue > 0 &&
@@ -112,6 +113,7 @@ export default function WalletPage() {
     !exceedsDailyAmountCap &&
     !missingUpi &&
     !missingGmail &&
+    !missingRecipientName &&
     !dailyLimitReached;
 
   const resetForm = () => {
@@ -119,6 +121,7 @@ export default function WalletPage() {
     setNote('');
     setUpiId('');
     setGmail('');
+    setRecipientName(profile?.username ?? user?.name ?? '');
     setPayoutMethod('upi');
   };
 
@@ -157,6 +160,8 @@ export default function WalletPage() {
         upiId: requiresUpi ? upiId.trim() : null,
         payoutMethod,
         gmail: isRedeemCode ? gmail.trim() : null,
+        name: recipientName.trim(),
+        email: user?.email ?? '',
       });
       toast.success('Withdrawal request submitted for admin approval.');
       setOpen(false);
@@ -200,13 +205,9 @@ export default function WalletPage() {
         action={
           <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:w-auto">
             {profile && <DepositDialog playerId={profile.id} onSuccess={() => { refresh(); refreshBalance(); }} />}
-            {profile && (
-              <SendTransferDialog
-                playerId={profile.id}
-                balance={balance}
-                onSuccess={() => { refresh(); refreshBalance(); }}
-              />
-            )}
+            <span className="rounded-lg border border-border px-3 py-2 text-xs text-muted-foreground">
+              Player transfers are paused on Firebase Spark to protect wallet balances.
+            </span>
             <Dialog
               open={open}
               onOpenChange={o => {
@@ -238,9 +239,18 @@ export default function WalletPage() {
                     </span>
                   </div>
                   <p className="text-xs text-muted-foreground">
-                    Pending requests can be cancelled within 2h30m of submitting. Only your winnings can be withdrawn
+                    Pending requests reserve your winnings and can be cancelled within 2h30m. Only your winnings can be withdrawn
                     (available: {formatCurrency(winningsBalance)}); deposits and bonus can be used for tournament entries.
                   </p>
+                  <div className="space-y-1.5">
+                    <Label>Name as on payout account *</Label>
+                    <Input
+                      value={recipientName}
+                      onChange={e => setRecipientName(e.target.value.slice(0, 100))}
+                      placeholder="Enter your full name"
+                    />
+                    <p className="text-xs text-muted-foreground">Account email: {user?.email ?? 'Not available'}</p>
+                  </div>
                   <div className="space-y-1.5">
                     <Label>Amount</Label>
                     <div className="relative">

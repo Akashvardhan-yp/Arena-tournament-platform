@@ -2451,13 +2451,10 @@ export const core: Record<string, Handler> = {
     const profile = await me(c);
     if (!profile) return [];
     const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    const end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
-    const isToday = (value: any) => {
-      if (!value) return false;
-      const date = new Date(value);
-      return !Number.isNaN(date.getTime()) && date >= start && date < end;
-    };
+    const today = indiaCalendarDay(0);
+    const start = new Date(today.midnightMs - 330 * 60000);
+    const end = new Date(start.getTime() + 86400000);
+    const isToday = (value: any) => indiaDateKeyForValue(value) === today.key;
     const [quests, registrations, results, matches, coinTransactions, claimRequests] = await Promise.all([
       rows('daily_quests', where('player_id', '==', profile.id)),
       rows('registrations', where('player_id', '==', profile.id)),
@@ -2466,7 +2463,7 @@ export const core: Record<string, Handler> = {
       rows('coin_transactions', where('player_id', '==', profile.id)),
       rows('daily_quest_claim_requests', where('player_id', '==', profile.id)),
     ]);
-    const todayKey = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
+    const todayKey = today.key;
     const todayQuest = quests.find(q => String(q.quest_date).slice(0, 10) === todayKey);
     const lastCheckin = quests.filter(q => q.checked_in === true)
       .sort((a, b) => String(b.quest_date || '').localeCompare(String(a.quest_date || '')))[0];

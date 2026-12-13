@@ -173,8 +173,44 @@ jobs:
           npm install
           npm run typecheck
           npx cap add android
-          # Apply the same purple-gradient trophy mark used by the website as the Android launcher icon.
+          # Install the Arena League trophy icon in adaptive and density-specific Android resources.
           cp -R android-res/. android/app/src/main/res/
+          # Explicitly point Android's package/launcher metadata at our app icon, not Capacitor's default.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          if not manifest.is_file():
+              raise SystemExit("AndroidManifest.xml missing after Capacitor generation")
+          source = manifest.read_text()
+          def set_launcher_icon(match):
+              attrs = match.group(1)
+              for name in ("icon", "roundIcon"):
+                  pattern = rf'android:{name}="[^"]*"'
+                  value = f'android:{name}="@mipmap/ic_launcher"'
+                  if re.search(pattern, attrs):
+                      attrs = re.sub(pattern, value, attrs)
+                  else:
+                      attrs += " " + value
+              return "<application" + attrs + ">"
+          source, count = re.subn(r"<application\\b([^>]*)>", set_launcher_icon, source, count=1)
+          if count != 1 or '@mipmap/ic_launcher' not in source:
+              raise SystemExit("Could not set the Arena League launcher icon in AndroidManifest.xml")
+          manifest.write_text(source)
+          required = [
+              "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
+              "android/app/src/main/res/drawable/ic_launcher_foreground.xml",
+              "android/app/src/main/res/mipmap-mdpi/ic_launcher.xml",
+              "android/app/src/main/res/mipmap-hdpi/ic_launcher.xml",
+              "android/app/src/main/res/mipmap-xhdpi/ic_launcher.xml",
+              "android/app/src/main/res/mipmap-xxhdpi/ic_launcher.xml",
+              "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.xml",
+          ]
+          missing = [p for p in required if not Path(p).is_file()]
+          if missing:
+              raise SystemExit("Missing launcher icon resources: " + ", ".join(missing))
+          print("Arena League adaptive and fallback launcher icons verified.")
+          PY
           # Block Android screenshots and screen recording in the native app.
           python3 - <<'PY'
           from pathlib import Path

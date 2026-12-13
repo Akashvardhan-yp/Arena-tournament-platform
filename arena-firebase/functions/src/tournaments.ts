@@ -105,13 +105,13 @@ export const bookPaidTournamentSlot = onCall(async req => {
     throw new HttpsError('invalid-argument', 'Select valid slots and enter an in-game name for each slot.');
   }
 
-  const tournamentRef = db.doc(\`public_tournaments/\${tournamentId}\`);
-  const profileRef = db.doc(\`player_profiles/\${player.id}\`);
+  const tournamentRef = db.doc(`public_tournaments/${tournamentId}`);
+  const profileRef = db.doc(`player_profiles/${player.id}`);
   const wallet = walletRef(player.id);
-  const registrationRefs = slots.map(slot => db.doc(\`registrations/\${tournamentId}_\${slot}\`));
-  const lockRefs = slots.map(slot => db.doc(\`slot_locks/\${tournamentId}_\${slot}\`));
-  const membershipRef = db.doc(\`tournament_player_entries/\${tournamentId}_\${player.id}\`);
-  const couponRef = couponId === null ? null : db.doc(\`pass_coupons/\${couponId}\`);
+  const registrationRefs = slots.map(slot => db.doc(`registrations/${tournamentId}_${slot}`));
+  const lockRefs = slots.map(slot => db.doc(`slot_locks/${tournamentId}_${slot}`));
+  const membershipRef = db.doc(`tournament_player_entries/${tournamentId}_${player.id}`);
+  const couponRef = couponId === null ? null : db.doc(`pass_coupons/${couponId}`);
   const activeSubsQuery = db.collection('arena_pass_subscriptions').where('player_id', '==', player.id);
   const eco = await getEconomy();
 
@@ -156,9 +156,9 @@ export const bookPaidTournamentSlot = onCall(async req => {
         && (!item.data.current_period_end || new Date(item.data.current_period_end).getTime() > Date.now()))
       .sort((a, b) => String(b.data.created_at || '').localeCompare(String(a.data.created_at || '')))[0] ?? null;
     const modeId = Number(tournament.mode_id || 0);
-    const modeSnap = modeId > 0 ? await tx.get(db.doc(\`game_modes/\${modeId}\`)) : null;
+    const modeSnap = modeId > 0 ? await tx.get(db.doc(`game_modes/${modeId}`)) : null;
     const planSnap = activeSubscription
-      ? await tx.get(db.doc(\`arena_pass_plans/\${activeSubscription.data.plan_id}\`)) : null;
+      ? await tx.get(db.doc(`arena_pass_plans/${activeSubscription.data.plan_id}`)) : null;
     const plan = planSnap?.exists ? planSnap.data() as any : null;
     const tierKey = activeSubscription ? String(plan?.tier_key || 'normal') : 'normal';
     const category = String(tournament.category || 'open').toLowerCase();
@@ -248,7 +248,7 @@ export const bookPaidTournamentSlot = onCall(async req => {
       const registrationId = newId();
       registrationIds.push(registrationId);
       if (amounts[i] > 0) {
-        buckets = debitForEntryInTx(tx, player.id, amounts[i], buckets, eco, tournamentId, \`\${tournamentId}_\${slot}\`);
+        buckets = debitForEntryInTx(tx, player.id, amounts[i], buckets, eco, tournamentId, `${tournamentId}_${slot}`);
       }
       tx.create(registrationRefs[i], {
         id: registrationId, tournament_id: tournamentId, player_id: player.id, slot_number: slot,
@@ -259,31 +259,31 @@ export const bookPaidTournamentSlot = onCall(async req => {
       tx.delete(lockRefs[i]);
     }
     tx.create(membershipRef, {
-      id: \`\${tournamentId}_\${player.id}\`, tournament_id: tournamentId,
+      id: `${tournamentId}_${player.id}`, tournament_id: tournamentId,
       player_id: player.id, registration_ids: registrationIds,
-      registration_refs: slots.map(slot => \`\${tournamentId}_\${slot}\`), slot_numbers: slots, created_at: timestamp,
+      registration_refs: slots.map(slot => `${tournamentId}_${slot}`), slot_numbers: slots, created_at: timestamp,
     });
-    tx.set(db.doc(\`tournament_room_access/\${tournamentId}_\${uid}\`), {
-      id: \`\${tournamentId}_\${uid}\`, tournament_id: tournamentId, player_id: player.id,
-      player_uid: uid, registration_id: \`\${tournamentId}_\${slots[0]}\`,
+    tx.set(db.doc(`tournament_room_access/${tournamentId}_${uid}`), {
+      id: `${tournamentId}_${uid}`, tournament_id: tournamentId, player_id: player.id,
+      player_uid: uid, registration_id: `${tournamentId}_${slots[0]}`,
     });
     if (couponRef && couponSnap && activeSubscription) {
       tx.update(couponRef, { status: 'used', used_at: timestamp, used_tournament_id: tournamentId });
       const redemptionId = newId();
-      tx.create(db.doc(\`coupon_redemptions/\${redemptionId}\`), {
+      tx.create(db.doc(`coupon_redemptions/${redemptionId}`), {
         id: redemptionId, coupon_id: couponId, player_id: player.id,
         tournament_id: tournamentId, discount_amount: discount, created_at: timestamp,
       });
       const usageId = newId();
-      tx.create(db.doc(\`arena_pass_discounted_entries/\${usageId}\`), {
+      tx.create(db.doc(`arena_pass_discounted_entries/${usageId}`), {
         id: usageId, player_id: player.id, subscription_id: activeSubscription.data.id,
         tournament_id: tournamentId, registration_id: registrationIds[0], used_at: timestamp, created_at: timestamp,
       });
     }
     notifyInTx(tx, player.id, 'Tournament booking confirmed',
       totalAmount > 0
-        ? \`₹\${totalAmount} entry fee deducted from your wallet for \${slots.length} slot(s).\`
-        : \`Your \${slots.length} slot(s) were booked using your Arena Pass coupon.\`,
+        ? `₹${totalAmount} entry fee deducted from your wallet for ${slots.length} slot(s).`
+        : `Your ${slots.length} slot(s) were booked using your Arena Pass coupon.`,
       'success');
     return { success: true, registration_ids: registrationIds, amount_deducted: totalAmount, coupon_discount: discount };
   });
@@ -298,8 +298,8 @@ export const cancelTournamentAndRefund = onCall(async req => {
   if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0) {
     throw new HttpsError('invalid-argument', 'Invalid tournament.');
   }
-  const legacyRef = db.doc(\`tournaments/\${tournamentId}\`);
-  const publicRef = db.doc(\`public_tournaments/\${tournamentId}\`);
+  const legacyRef = db.doc(`tournaments/${tournamentId}`);
+  const publicRef = db.doc(`public_tournaments/${tournamentId}`);
   let tournamentData: any = null;
 
   await db.runTransaction(async tx => {
@@ -343,7 +343,7 @@ export const cancelTournamentAndRefund = onCall(async req => {
     const playerId = Number(registration.player_id);
     const cashAmount = round2(Number(registration.amount_paid || 0));
     if (!Number.isSafeInteger(playerId) || playerId <= 0) {
-      throw new HttpsError('failed-precondition', \`Registration \${row.id} has an invalid player reference; refund requires admin review.\`);
+      throw new HttpsError('failed-precondition', `Registration ${row.id} has an invalid player reference; refund requires admin review.`);
     }
     if (cashAmount <= 0 && expectedCoins <= 0) { skipped++; continue; }
 
@@ -357,7 +357,7 @@ export const cancelTournamentAndRefund = onCall(async req => {
       : null;
     if (cashAmount > 0 && !walletEntry) {
       throw new HttpsError('failed-precondition',
-        \`Cannot safely refund registration \${row.id}: matching wallet entry record is missing.\`);
+        `Cannot safely refund registration ${row.id}: matching wallet entry record is missing.`);
     }
 
     const coinCandidates = coinLedger.docs.filter(doc => {
@@ -371,15 +371,15 @@ export const cancelTournamentAndRefund = onCall(async req => {
       : null;
     if (expectedCoins > 0 && !coinEntry) {
       throw new HttpsError('failed-precondition',
-        \`Cannot safely refund registration \${row.id}: matching coin-entry record is missing.\`);
+        `Cannot safely refund registration ${row.id}: matching coin-entry record is missing.`);
     }
     if (walletEntry) usedWalletEntries.add(walletEntry.id);
     if (coinEntry) usedCoinEntries.add(coinEntry.id);
 
-    const refundId = \`cancel_refund_\${tournamentId}_\${row.id}\`;
-    const refundRef = db.doc(\`wallet_transactions/\${refundId}\`);
-    const coinRefundId = \`cancel_coin_refund_\${tournamentId}_\${row.id}\`;
-    const coinRefundRef = db.doc(\`coin_transactions/\${coinRefundId}\`);
+    const refundId = `cancel_refund_${tournamentId}_${row.id}`;
+    const refundRef = db.doc(`wallet_transactions/${refundId}`);
+    const coinRefundId = `cancel_coin_refund_${tournamentId}_${row.id}`;
+    const coinRefundRef = db.doc(`coin_transactions/${coinRefundId}`);
     const wallet = walletRef(playerId);
     const didRefund = await db.runTransaction(async tx => {
       const [tournamentSnap, registrationSnap, walletSnap, refundSnap, coinRefundSnap,
@@ -455,11 +455,11 @@ export const cancelTournamentAndRefund = onCall(async req => {
         refunded_at: timestamp, updated_at: timestamp,
       });
       const refundText = [
-        cashAmount > 0 ? \`₹\${cashAmount}\` : '',
-        coinsRefunded > 0 ? \`\${coinsRefunded} coins\` : '',
+        cashAmount > 0 ? `₹${cashAmount}` : '',
+        coinsRefunded > 0 ? `${coinsRefunded} coins` : '',
       ].filter(Boolean).join(' and ');
       notifyInTx(tx, playerId, 'Tournament cancelled — entry refunded',
-        \`\${refundText} has been returned to your Arena League account.\`, 'success');
+        `${refundText} has been returned to your Arena League account.`, 'success');
       return true;
     });
     if (didRefund) refunded++; else skipped++;

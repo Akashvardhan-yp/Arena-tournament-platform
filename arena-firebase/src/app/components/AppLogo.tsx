@@ -7,16 +7,19 @@ interface AppLogoProps {
 }
 
 const sizes: Record<NonNullable<AppLogoProps['size']>, string> = {
-  sm: 'h-9 w-9',
-  md: 'h-12 w-12',
-  lg: 'h-20 w-20',
+  sm: 'h-8',
+  md: 'h-10',
+  lg: 'h-14',
 };
 
 export default function AppLogo({ size = 'md', showWordmark = true, className }: AppLogoProps) {
   return (
-    <div className={cn('flex items-center gap-2', className)}>
-      <img src="/arena-league-logo.png" alt="Arena League Tournament" className={cn('shrink-0 rounded-xl object-contain', sizes[size])} />
-      {showWordmark && <span className="font-bold tracking-tight text-brand-gradient">Arena League Tournament</span>}
+    <div className={cn('flex items-center', className)}>
+      <img
+        src={showWordmark ? '/arena-league-logo.svg' : '/arena-league-icon.svg'}
+        alt="Arena League"
+        className={cn('h-auto max-w-full object-contain', sizes[size], showWordmark ? 'w-auto' : 'aspect-square')}
+      />
     </div>
   );
 }

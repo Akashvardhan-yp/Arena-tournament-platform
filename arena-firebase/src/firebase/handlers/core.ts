@@ -834,8 +834,7 @@ export const core: Record<string, Handler> = {
     }
     if (new Set(playerIds).size !== count || playerIds.some(id => !Number.isSafeInteger(id) || id <= 0)
       || ranks.some(n => !Number.isInteger(n) || n <= 0)
-      || new Set(ranks).size !== count
-      || kills.some(n => !Number.isInteger(n) || n < 0)
+            || kills.some(n => !Number.isInteger(n) || n < 0)
       || killAmounts.some(n => !Number.isFinite(n) || n < 0)
       || rankPrizes.some(n => !Number.isFinite(n) || n < 0)) {
       throw new Error('Enter a unique rank and valid non-negative kills and prize amounts for each player.');

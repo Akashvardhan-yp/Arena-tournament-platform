@@ -2532,8 +2532,14 @@ export const core: Record<string, Handler> = {
       if (!questSnap.exists() || questSnap.data()?.checked_in !== true) throw new Error('Daily check-in not found.');
       if (questSnap.data()?.claimed === true) throw new Error('The 100-coin reward has already been claimed today.');
       if (requestSnap.exists()) {
-        if (requestSnap.data()?.status === 'pending') return { success: true, alreadyPending: true };
-        throw new Error('A daily reward request already exists for today. Please contact an administrator.');
+        const previousStatus = requestSnap.data()?.status;
+        if (previousStatus === 'pending') return { success: true, alreadyPending: true };
+        if (previousStatus !== 'rejected') throw new Error('This daily reward has already been reviewed.');
+        tx.update(requestRef, {
+          status: 'pending', join_count: progress.joinCount, win_count: progress.winCount,
+          kill_count: progress.killCount, created_at: serverTimestamp(),
+        });
+        return { success: true, requested: true, resubmitted: true, coinsRequested: 100 };
       }
       tx.set(requestRef, {
         id: progress.dayId, player_id: Number(profile.id), quest_date: progress.questDate,

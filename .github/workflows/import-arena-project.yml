@@ -175,6 +175,9 @@ jobs:
           npx cap add android
           # Install the Arena League trophy icon in adaptive and density-specific Android resources.
           cp -R android-res/. android/app/src/main/res/
+          # Capacitor generates PNG launcher icons with the same resource name. Keep the
+          # any-density trophy vector as the legacy fallback to avoid duplicate resources.
+          find android/app/src/main/res -type f -path '*/mipmap-*/ic_launcher.png' -delete
           # Explicitly point Android's package/launcher metadata at our app icon, not Capacitor's default.
           python3 - <<'PY'
           from pathlib import Path

@@ -1,5 +1,6 @@
 import { core } from './core';
 import { growth } from './growth';
+import { call } from '../config';
 
 export type Ctx = { uid: string; email: string; emailVerified: boolean; createdAt: string; roles: string[]; isAdmin: boolean };
 export type Handler = (params: any, ctx: Ctx) => Promise<any>;

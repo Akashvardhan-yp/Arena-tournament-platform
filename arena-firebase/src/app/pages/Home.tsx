@@ -19,6 +19,7 @@ import { formatCurrency, formatRelativeTime } from '@/app/lib/format';
 import { Trophy, TrendingUp, Crown, Flame, Megaphone, Gift, Pin, DollarSign, Handshake, Share2 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { ContentBlock, Tournament } from '@/app/lib/types';
+import AppLogo from '@/app/components/AppLogo';
 
 export default function Home() {
   const user = useUser();
@@ -58,6 +59,9 @@ export default function Home() {
 
   return (
     <div className="mx-auto w-full max-w-6xl space-y-4 p-2.5 sm:p-4 md:space-y-8 md:p-8">
+      <div className="flex justify-center py-2 md:hidden">
+        <AppLogo size="lg" showWordmark className="max-w-[240px]" />
+      </div>
       <Card className="overflow-hidden rounded-3xl border-none bg-brand-gradient text-white shadow-brand">
         <CardContent className="flex min-h-[178px] flex-col items-start justify-between gap-5 p-5 sm:p-6 md:min-h-0 md:p-8">
           <div className="max-w-xl">

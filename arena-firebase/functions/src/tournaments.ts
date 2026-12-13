@@ -82,7 +82,7 @@ export const bookPaidTournamentSlot = onCall(async req => {
   }
 
   const tournamentId = Number(req.data?.tournamentId);
-  const slots = Array.isArray(req.data?.slotNumbers)
+  const slots: number[] = Array.isArray(req.data?.slotNumbers)
     ? req.data.slotNumbers.map((value: unknown) => Number(value))
     : [Number(req.data?.slotNumber)];
   const names: string[] = Array.isArray(req.data?.inGameNames)

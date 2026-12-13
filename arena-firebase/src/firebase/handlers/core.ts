@@ -829,7 +829,7 @@ export const core: Record<string, Handler> = {
     const rankPrizes = Array.isArray(p.rankPrizeAmounts) ? p.rankPrizeAmounts.map(Number) : [];
     const count = playerIds.length;
     if (!Number.isSafeInteger(matchId) || matchId <= 0 || !Number.isSafeInteger(tournamentId) || tournamentId <= 0
-      || count < 1 || count > 100 || [ranks, kills, killAmounts, rankPrizes].some(a => a.length !== count)) {
+      || count < 1 || count > 80 || [ranks, kills, killAmounts, rankPrizes].some(a => a.length !== count)) {
       throw new Error('Match results are incomplete or invalid.');
     }
     if (new Set(playerIds).size !== count || playerIds.some(id => !Number.isSafeInteger(id) || id <= 0)
@@ -843,7 +843,7 @@ export const core: Record<string, Handler> = {
       one('matches', matchId),
       rows('registrations', where('tournament_id', '==', tournamentId)),
       rows('match_results', where('match_id', '==', matchId)),
-      rows('wallet_transactions', where('match_id', '==', matchId), where('type', '==', 'prize')),
+      rows('wallet_transactions', where('match_id', '==', matchId)),
     ]);
     if (!match || Number(match.tournament_id) !== tournamentId) throw new Error('Match or tournament not found.');
     const registrationByPlayer = new Map(registrations.map(r => [String(r.player_id), r]));
@@ -874,7 +874,7 @@ export const core: Record<string, Handler> = {
     }));
     const matchRef = doc(db, 'matches', String(matchId));
     const oldResultRefs = oldResults.map(result => doc(db, 'match_results', String(result.id)));
-    const oldPrizeRefs = oldPrizes.map(prize => doc(db, 'wallet_transactions', String(prize.id)));
+    const oldPrizeRefs = oldPrizes.filter(prize => prize.type === 'prize').map(prize => doc(db, 'wallet_transactions', String(prize.id)));
     const newWinnerId = winner.player_id;
     await runTransaction(db, async tx => {
       const matchSnap = await tx.get(matchRef);

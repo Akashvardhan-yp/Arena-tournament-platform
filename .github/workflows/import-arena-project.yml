@@ -193,7 +193,7 @@ jobs:
                   else:
                       attrs += " " + value
               return "<application" + attrs + ">"
-          source, count = re.subn(r"<application\\b([^>]*)>", set_launcher_icon, source, count=1)
+          source, count = re.subn(r"<application\b([^>]*)>", set_launcher_icon, source, count=1)
           if count != 1 or '@mipmap/ic_launcher' not in source:
               raise SystemExit("Could not set the Arena League launcher icon in AndroidManifest.xml")
           manifest.write_text(source)

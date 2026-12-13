@@ -11,6 +11,10 @@ const baseHandlers: Record<string, Handler> = { ...core, ...growth };
 export const HANDLERS: Record<string, Handler> = {
   ...baseHandlers,
   // Wallet settlement runs only in trusted Firebase Functions, never in the app client.
+  lockSlots: async (params, ctx) => {
+    const hold = await call<any>('holdPaidTournamentSlots', params);
+    return hold?.handled ? hold.slots : baseHandlers.lockSlots(params, ctx);
+  },
   confirmPaidSlotBooking: async params => call('bookPaidTournamentSlot', params),
   // Close booking and issue idempotent wallet refunds before the normal admin
   // tournament editor saves the remaining tournament fields.

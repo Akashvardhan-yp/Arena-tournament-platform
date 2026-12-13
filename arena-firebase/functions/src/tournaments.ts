@@ -76,42 +76,48 @@ export const bookPaidTournamentSlot = onCall(async req => {
   }
 
   const tournamentId = Number(req.data?.tournamentId);
-  const slotNumber = Number(req.data?.slotNumber);
-  const inGameName = String(req.data?.inGameName || player.username || '').trim().slice(0, 32);
-  const teamIndex = req.data?.teamIndex == null || req.data.teamIndex === '' ? null : Number(req.data.teamIndex);
-  if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0
-    || !Number.isSafeInteger(slotNumber) || slotNumber <= 0
-    || inGameName.length < 2
-    || (teamIndex !== null && (!Number.isInteger(teamIndex) || teamIndex < 0))) {
-    throw new HttpsError('invalid-argument', 'Enter a valid tournament, slot and in-game name.');
+  const slots = Array.isArray(req.data?.slotNumbers)
+    ? req.data.slotNumbers.map((value: unknown) => Number(value))
+    : [Number(req.data?.slotNumber)];
+  const names = Array.isArray(req.data?.inGameNames)
+    ? req.data.inGameNames.map((value: unknown) => String(value ?? '').trim().slice(0, 32))
+    : [String(req.data?.inGameName || player.username || '').trim().slice(0, 32)];
+  const teamIndexes = Array.isArray(req.data?.teamIndexes)
+    ? req.data.teamIndexes.map((value: unknown) => value == null || value === '' ? null : Number(value))
+    : [req.data?.teamIndex == null || req.data.teamIndex === '' ? null : Number(req.data.teamIndex)];
+  const teamSlots = Array.isArray(req.data?.teamSlots)
+    ? req.data.teamSlots.map((value: unknown) => value == null ? null : String(value).slice(0, 20))
+    : [req.data?.teamSlot == null ? null : String(req.data.teamSlot).slice(0, 20)];
+  const couponId = req.data?.couponId == null || req.data.couponId === '' ? null : Number(req.data.couponId);
+
+  if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
+    || slots.some(slot => !Number.isSafeInteger(slot) || slot <= 0) || new Set(slots).size !== slots.length
+    || names.length !== slots.length || names.some(name => name.length < 2)
+    || teamIndexes.length !== slots.length || teamSlots.length !== slots.length
+    || teamIndexes.some(index => index !== null && (!Number.isSafeInteger(index) || index < 0))
+    || (couponId !== null && (!Number.isSafeInteger(couponId) || couponId <= 0))) {
+    throw new HttpsError('invalid-argument', 'Select valid slots and enter an in-game name for each slot.');
   }
 
-  const tournamentRef = db.doc(`public_tournaments/${tournamentId}`);
-  const profileRef = db.doc(`player_profiles/${player.id}`);
+  const tournamentRef = db.doc(\`public_tournaments/\${tournamentId}\`);
+  const profileRef = db.doc(\`player_profiles/\${player.id}\`);
   const wallet = walletRef(player.id);
-  const registrationRef = db.doc(`registrations/${tournamentId}_${slotNumber}`);
-  const membershipRef = db.doc(`tournament_player_entries/${tournamentId}_${player.id}`);
-  const lockRef = db.doc(`slot_locks/${tournamentId}_${slotNumber}`);
+  const registrationRefs = slots.map(slot => db.doc(\`registrations/\${tournamentId}_\${slot}\`));
+  const lockRefs = slots.map(slot => db.doc(\`slot_locks/\${tournamentId}_\${slot}\`));
+  const membershipRef = db.doc(\`tournament_player_entries/\${tournamentId}_\${player.id}\`);
+  const couponRef = couponId === null ? null : db.doc(\`pass_coupons/\${couponId}\`);
+  const activeSubsQuery = db.collection('arena_pass_subscriptions').where('player_id', '==', player.id);
   const eco = await getEconomy();
 
   return db.runTransaction(async tx => {
-    const [tournamentSnap, profileSnap, walletSnap, registrationSnap, membershipSnap, lockSnap] =
-      await Promise.all([
-        tx.get(tournamentRef), tx.get(profileRef), tx.get(wallet), tx.get(registrationRef),
-        tx.get(membershipRef), tx.get(lockRef),
-      ]);
-
-    if (membershipSnap.exists && registrationSnap.exists) {
-      return { success: true, duplicate: true, registration_id: registrationSnap.data()?.id };
-    }
-    if (membershipSnap.exists || registrationSnap.exists) {
-      throw new HttpsError('already-exists', 'A booking record already exists. Contact support before retrying.');
-    }
+    const [tournamentSnap, profileSnap, walletSnap, membershipSnap, ...slotSnaps] = await Promise.all([
+      tx.get(tournamentRef), tx.get(profileRef), tx.get(wallet), tx.get(membershipRef),
+      ...registrationRefs.map(ref => tx.get(ref)), ...lockRefs.map(ref => tx.get(ref)),
+    ]);
     if (!tournamentSnap.exists) throw new HttpsError('not-found', 'Tournament not found.');
     if (!profileSnap.exists || profileSnap.data()?.status !== 'active') {
       throw new HttpsError('permission-denied', 'Player account is not active.');
     }
-
     const tournament = tournamentSnap.data() as any;
     const fee = round2(Number(tournament.entry_fee || 0));
     const capacity = Number(tournament.max_participants || 0);
@@ -119,47 +125,161 @@ export const bookPaidTournamentSlot = onCall(async req => {
       throw new HttpsError('failed-precondition', 'Tournament is not open for booking.');
     }
     if (!(fee > 0) || Number(tournament.entry_coins || 0) !== 0 || tournament.is_sunday_special === true) {
-      throw new HttpsError('failed-precondition', 'This is not an eligible wallet-paid tournament.');
+      throw new HttpsError('failed-precondition', 'This booking path supports wallet-paid tournaments only.');
     }
-    if (!Number.isSafeInteger(capacity) || capacity < 1 || slotNumber > capacity) {
-      throw new HttpsError('invalid-argument', 'Selected slot is outside tournament capacity.');
+    if (!Number.isSafeInteger(capacity) || capacity < 1 || slots.some(slot => slot > capacity)) {
+      throw new HttpsError('invalid-argument', 'A selected slot is outside tournament capacity.');
     }
-    if (lockSnap.exists) {
-      const lock = lockSnap.data() as any;
-      if (String(lock.locked_by_player_id) !== String(player.id)) {
-        throw new HttpsError('already-exists', 'This slot is currently held by another player.');
-      }
-      const expiry = lock.expires_at?.toDate ? lock.expires_at.toDate().getTime() : new Date(lock.expires_at || 0).getTime();
-      if (!Number.isFinite(expiry) || expiry <= Date.now()) {
-        throw new HttpsError('deadline-exceeded', 'Your slot hold expired. Select the slot again.');
-      }
+    const registrationSnaps = slotSnaps.slice(0, slots.length);
+    const lockSnaps = slotSnaps.slice(slots.length);
+    if (membershipSnap.exists) {
+      const alreadyOwned = registrationSnaps.every((snap, index) =>
+        snap.exists && Number(snap.data()?.player_id) === Number(player.id)
+          && Number(snap.data()?.slot_number) === slots[index]);
+      if (alreadyOwned) return { success: true, duplicate: true, registration_ids: registrationSnaps.map(snap => snap.data()?.id) };
+      throw new HttpsError('already-exists', 'You have already joined this tournament. Contact support if a previous booking looks incomplete.');
+    }
+    if (registrationSnaps.some(snap => snap.exists)) {
+      throw new HttpsError('already-exists', 'One or more selected slots have already been booked.');
     }
 
-    const buckets = readBuckets(walletSnap.data());
-    debitForEntryInTx(tx, player.id, fee, buckets, eco, tournamentId);
-    const id = newId();
+    const subscriptionsSnap = await tx.get(activeSubsQuery);
+    const activeSubscription = subscriptionsSnap.docs
+      .map(doc => ({ id: doc.id, data: doc.data() as any }))
+      .filter(item => item.data.status === 'active'
+        && (!item.data.current_period_end || new Date(item.data.current_period_end).getTime() > Date.now()))
+      .sort((a, b) => String(b.data.created_at || '').localeCompare(String(a.data.created_at || '')))[0] ?? null;
+    const modeId = Number(tournament.mode_id || 0);
+    const modeSnap = modeId > 0 ? await tx.get(db.doc(\`game_modes/\${modeId}\`)) : null;
+    const planSnap = activeSubscription
+      ? await tx.get(db.doc(\`arena_pass_plans/\${activeSubscription.data.plan_id}\`)) : null;
+    const plan = planSnap?.exists ? planSnap.data() as any : null;
+    const tierKey = activeSubscription ? String(plan?.tier_key || 'normal') : 'normal';
+    const category = String(tournament.category || 'open').toLowerCase();
+    const modeName = String(modeSnap?.data()?.name || '').toLowerCase();
+    const teamSize = Math.max(1, Number(tournament.team_size_override || modeSnap?.data()?.team_size || 1));
+    const labels = ['A', 'B', 'C', 'D'];
+    for (let i = 0; i < slots.length; i++) {
+      const expectedTeamIndex = teamSize > 1 ? Math.floor((slots[i] - 1) / teamSize) + 1 : null;
+      const offset = (slots[i] - 1) % teamSize;
+      const expectedTeamSlot = teamSize > 1 ? (labels[offset] ?? String(offset + 1)) : null;
+      if (teamIndexes[i] !== expectedTeamIndex || teamSlots[i] !== expectedTeamSlot) {
+        throw new HttpsError('invalid-argument', 'The selected team and seat information does not match the slot.');
+      }
+    }
+    if (tournament.arena_pass_eligible === true && !activeSubscription) {
+      throw new HttpsError('permission-denied', 'An active Arena Pass membership is required for this tournament.');
+    }
+    if (category === 'premium' && tierKey === 'normal') {
+      throw new HttpsError('permission-denied', 'This tournament requires an active Arena Pass membership.');
+    }
+    if (category === 'challenger'
+      && (!(modeName.includes('clash squad') || modeName.includes('lone wolf')) || !['pro', 'elite'].includes(tierKey))) {
+      throw new HttpsError('permission-denied', 'This Challenger tournament requires Pro or Elite membership and an eligible game mode.');
+    }
+    if (category === 'elite' && tierKey !== 'elite') {
+      throw new HttpsError('permission-denied', 'This tournament is for Elite members only.');
+    }
+    if (category === 'creator' && profileSnap.data()?.is_approved_creator !== true) {
+      throw new HttpsError('permission-denied', 'This tournament is for approved creators only.');
+    }
+
+    let couponSnap: FirebaseFirestore.DocumentSnapshot | null = null;
+    let discount = 0;
+    if (couponRef) {
+      if (!tournament.arena_pass_eligible || !activeSubscription || !planSnap?.exists) {
+        throw new HttpsError('failed-precondition', 'Arena Pass coupons can only be used by active members in eligible tournaments.');
+      }
+      couponSnap = await tx.get(couponRef);
+      const coupon = couponSnap.data() as any;
+      const couponExpiry = coupon?.expires_at?.toDate ? coupon.expires_at.toDate().getTime() : new Date(coupon?.expires_at || 0).getTime();
+      if (!couponSnap.exists || Number(coupon?.player_id) !== Number(player.id)
+        || coupon?.status !== 'available' || !Number.isFinite(couponExpiry) || couponExpiry <= Date.now()) {
+        throw new HttpsError('failed-precondition', 'This Arena Pass coupon is no longer available.');
+      }
+      const monthlyAllowance = Number(plan?.discounted_entries_per_month || 0);
+      if (!Number.isInteger(monthlyAllowance) || monthlyAllowance < 1) {
+        throw new HttpsError('failed-precondition', 'Your Arena Pass tier does not include discounted entries.');
+      }
+      const usageSnap = await tx.get(
+        db.collection('arena_pass_discounted_entries').where('subscription_id', '==', activeSubscription.data.id),
+      );
+      const monthKey = new Date().toISOString().slice(0, 7);
+      const usedCount = usageSnap.docs.filter(doc => {
+        const value = doc.data().used_at;
+        const date = value?.toDate ? value.toDate() : new Date(value);
+        return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 7) === monthKey;
+      }).length;
+      if (usedCount >= monthlyAllowance) {
+        throw new HttpsError('failed-precondition', 'You have used all discounted entries for this month.');
+      }
+      discount = Math.min(round2(Number(coupon?.value || 0)), round2(fee * slots.length));
+      if (discount <= 0) throw new HttpsError('failed-precondition', 'This coupon has no usable value.');
+    }
+
+    let discountRemaining = discount;
+    const amounts = slots.map(() => {
+      const applied = Math.min(fee, discountRemaining);
+      discountRemaining = round2(discountRemaining - applied);
+      return round2(fee - applied);
+    });
+    const totalAmount = round2(amounts.reduce((sum, amount) => sum + amount, 0));
+    let buckets = readBuckets(walletSnap.data());
+    const registrationIds: number[] = [];
     const timestamp = now();
-    tx.create(registrationRef, {
-      id, tournament_id: tournamentId, player_id: player.id, slot_number: slotNumber,
-      team_index: teamIndex,
-      team_slot: req.data?.teamSlot == null ? null : String(req.data.teamSlot).slice(0, 20),
-      in_game_name: inGameName, booked_by_player_id: player.id, amount_paid: fee,
-      payment_method: 'wallet', registered_at: timestamp, created_at: timestamp, updated_at: timestamp,
-      refund_status: 'not_refunded',
-    });
+
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i], lockSnap = lockSnaps[i];
+      if (!lockSnap.exists) throw new HttpsError('deadline-exceeded', 'One or more slot holds expired. Select the slots again.');
+      const lock = lockSnap.data() as any;
+      if (String(lock.locked_by_player_id) !== String(player.id)) {
+        throw new HttpsError('already-exists', 'One or more selected slots are held by another player.');
+      }
+      const lockExpiry = lock.expires_at?.toDate ? lock.expires_at.toDate().getTime() : new Date(lock.expires_at || 0).getTime();
+      if (!Number.isFinite(lockExpiry) || lockExpiry <= Date.now()) {
+        throw new HttpsError('deadline-exceeded', 'One or more slot holds expired. Select the slots again.');
+      }
+      const registrationId = newId();
+      registrationIds.push(registrationId);
+      if (amounts[i] > 0) {
+        buckets = debitForEntryInTx(tx, player.id, amounts[i], buckets, eco, tournamentId, \`\${tournamentId}_\${slot}\`);
+      }
+      tx.create(registrationRefs[i], {
+        id: registrationId, tournament_id: tournamentId, player_id: player.id, slot_number: slot,
+        team_index: teamIndexes[i], team_slot: teamSlots[i], in_game_name: names[i],
+        booked_by_player_id: player.id, amount_paid: amounts[i], payment_method: 'wallet',
+        registered_at: timestamp, created_at: timestamp, updated_at: timestamp, refund_status: 'not_refunded',
+      });
+      tx.delete(lockRefs[i]);
+    }
     tx.create(membershipRef, {
-      id: `${tournamentId}_${player.id}`, tournament_id: tournamentId,
-      player_id: player.id, registration_id: `${tournamentId}_${slotNumber}`,
-      created_at: timestamp,
+      id: \`\${tournamentId}_\${player.id}\`, tournament_id: tournamentId,
+      player_id: player.id, registration_ids: registrationIds,
+      registration_refs: slots.map(slot => \`\${tournamentId}_\${slot}\`), slot_numbers: slots, created_at: timestamp,
     });
-    if (lockSnap.exists) tx.delete(lockRef);
-    tx.set(db.doc(`tournament_room_access/${tournamentId}_${uid}`), {
-      id: `${tournamentId}_${uid}`, tournament_id: tournamentId, player_id: player.id,
-      player_uid: uid, registration_id: `${tournamentId}_${slotNumber}`,
+    tx.set(db.doc(\`tournament_room_access/\${tournamentId}_\${uid}\`), {
+      id: \`\${tournamentId}_\${uid}\`, tournament_id: tournamentId, player_id: player.id,
+      player_uid: uid, registration_id: \`\${tournamentId}_\${slots[0]}\`,
     });
+    if (couponRef && couponSnap && activeSubscription) {
+      tx.update(couponRef, { status: 'used', used_at: timestamp, used_tournament_id: tournamentId });
+      const redemptionId = newId();
+      tx.create(db.doc(\`coupon_redemptions/\${redemptionId}\`), {
+        id: redemptionId, coupon_id: couponId, player_id: player.id,
+        tournament_id: tournamentId, discount_amount: discount, created_at: timestamp,
+      });
+      const usageId = newId();
+      tx.create(db.doc(\`arena_pass_discounted_entries/\${usageId}\`), {
+        id: usageId, player_id: player.id, subscription_id: activeSubscription.data.id,
+        tournament_id: tournamentId, registration_id: registrationIds[0], used_at: timestamp, created_at: timestamp,
+      });
+    }
     notifyInTx(tx, player.id, 'Tournament booking confirmed',
-      `₹${fee} entry fee deducted from your wallet. Your slot is reserved.`, 'success');
-    return { success: true, registration_id: id, amount_deducted: fee };
+      totalAmount > 0
+        ? \`₹\${totalAmount} entry fee deducted from your wallet for \${slots.length} slot(s).\`
+        : \`Your \${slots.length} slot(s) were booked using your Arena Pass coupon.\`,
+      'success');
+    return { success: true, registration_ids: registrationIds, amount_deducted: totalAmount, coupon_discount: discount };
   });
 });
 

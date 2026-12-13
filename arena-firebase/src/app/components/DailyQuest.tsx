@@ -136,7 +136,7 @@ export default function DailyQuest({
 
             <div className="rounded-xl border border-border bg-muted/60 p-3 text-center">
               <Swords className="mx-auto mb-1 h-5 w-5 text-primary" />
-              <p className="text-xs font-medium">Join {JOIN_GOAL} matches</p>
+              <p className="text-xs font-medium">Join {JOIN_GOAL} tournaments</p>
               <p className="mt-1 text-[11px] text-muted-foreground">{Math.min(joinCount, JOIN_GOAL)}/{JOIN_GOAL} today</p>
               <Progress value={Math.min(100, (joinCount / JOIN_GOAL) * 100)} className="mt-2 h-1.5 bg-primary/15" />
             </div>
@@ -163,8 +163,8 @@ export default function DailyQuest({
             icon={<Swords className="h-4 w-4" />}
             tiers={JOIN_TIERS}
             current={joinCount}
-            unitLabel="match"
-            unitLabelPlural="matches"
+            unitLabel="tournament"
+            unitLabelPlural="tournaments"
           />
           <TaskTierList
             label="Win tasks"

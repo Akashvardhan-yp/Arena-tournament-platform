@@ -176,7 +176,18 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/daily_quests/$(id)).data.checked_in == true
         && get(/databases/$(database)/documents/daily_quests/$(id)).data.claimed == false
       );
-      allow update, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        signedIn()
+        && owns(resource.data.player_id)
+        && resource.data.status == 'rejected'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','join_count','win_count','kill_count','created_at'])
+        && request.resource.data.join_count is int
+        && request.resource.data.win_count is int
+        && request.resource.data.kill_count is int
+        && request.resource.data.created_at == request.time
+      );
+      allow delete: if isAdmin();
     }
     match /daily_quests/{id} {
       allow read: if owns(resource.data.player_id) || isAdmin();

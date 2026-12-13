@@ -1,5 +1,5 @@
 import { orderBy, where, limit, runTransaction, collection, query, Timestamp, getDocs, serverTimestamp } from 'firebase/firestore';
-import { rows, one, put, patch, remove, newId, db, doc, setDoc } from '../db';
+import { rows, one, put, patch, remove, newId, db, doc, setDoc, getDoc } from '../db';
 import type { Ctx, Handler } from './index';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Admins only'); };

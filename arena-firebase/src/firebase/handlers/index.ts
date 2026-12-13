@@ -13,6 +13,12 @@ export const HANDLERS: Record<string, Handler> = {
   ...baseHandlers,
   // Wallet settlement runs only in trusted Firebase Functions, never in the app client.
   lockSlots: async (params, ctx) => {
+    const tournamentId = Number(params?.tournamentId);
+    const tournament = await one<any>('public_tournaments', tournamentId);
+    const needsSecureWalletHold = Number(tournament?.entry_fee || 0) > 0
+      && Number(tournament?.entry_coins || 0) === 0
+      && tournament?.is_sunday_special !== true;
+    if (!needsSecureWalletHold) return baseHandlers.lockSlots(params, ctx);
     const hold = await call<any>('holdPaidTournamentSlots', params);
     return hold?.handled ? hold.slots : baseHandlers.lockSlots(params, ctx);
   },

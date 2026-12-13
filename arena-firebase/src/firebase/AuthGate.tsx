@@ -52,10 +52,27 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }
   if (user) return <>{children}</>;
 
-  const run = async (fn: () => Promise<unknown>) => {
+  const run = async (fn: () => Promise<unknown>, purpose: 'signin' | 'other' = 'other') => {
     setBusy(true);
-    try { await fn(); } catch (e: any) { toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', '')); }
-    finally { setBusy(false); }
+    try {
+      await fn();
+    } catch (e: any) {
+      const code = String(e?.code || '');
+      const invalidCredentials = [
+        'auth/invalid-credential',
+        'auth/invalid-login-credentials',
+        'auth/wrong-password',
+        'auth/user-not-found',
+        'auth/invalid-email',
+      ].includes(code);
+      if (purpose === 'signin' && invalidCredentials) {
+        toast.error('Username or password is wrong.');
+      } else {
+        toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', ''));
+      }
+    } finally {
+      setBusy(false);
+    }
   };
   const signUp = async () => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -101,7 +118,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
             <Button className="w-full" disabled={busy || !email || password.length < 6}
               onClick={() => run(() => mode === 'in'
                 ? signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password)
-                : signUp())}>
+                : signUp(), mode === 'in' ? 'signin' : 'other')}>
               {mode === 'in' ? 'Sign in' : 'Create account'}
             </Button>
             <button type="button" className="w-full text-center text-xs text-muted-foreground underline" onClick={() => setMode(mode === 'in' ? 'up' : 'in')}>

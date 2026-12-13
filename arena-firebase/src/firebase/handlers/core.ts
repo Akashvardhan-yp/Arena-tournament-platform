@@ -140,7 +140,8 @@ const dailyQuestProgress = async (playerId: number) => {
     eligible: quest?.checked_in === true && joinCount >= 5 && winCount >= 5 && killCount >= 15,
   };
 };
-\nconst money2 = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
+
+const money2 = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
 
 /**
  * Spark-compatible cancellation settlement.
@@ -2397,6 +2398,7 @@ export const core: Record<string, Handler> = {
       checked_in: !!todayQuest?.checked_in,
       checkin_streak: Number(todayQuest?.checkin_streak ?? lastCheckin?.checkin_streak ?? 0),
       claimed: !!todayQuest?.claimed,
+      claim_pending: claimRequests.some(r => String(r.quest_date || '').slice(0, 10) === todayKey && r.status === 'pending'),
       join_count: registrations.filter(r => isToday(r.registered_at)).length,
       win_count: resultsToday.filter(r => Number(r.rank_position) <= 3).length,
       kill_count: resultsToday.reduce((sum, r) => sum + (Number(r.kills) || 0), 0),

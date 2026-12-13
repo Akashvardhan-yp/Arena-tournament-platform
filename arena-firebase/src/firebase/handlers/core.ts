@@ -880,7 +880,8 @@ export const core: Record<string, Handler> = {
       const matchSnap = await tx.get(matchRef);
       const oldResultSnaps = await Promise.all(oldResultRefs.map(ref => tx.get(ref)));
       const oldPrizeSnaps = await Promise.all(oldPrizeRefs.map(ref => tx.get(ref)));
-      if (!matchSnap.exists() || Number(matchSnap.data()?.tournament_id) !== tournamentId) {
+      if (!matchSnap.exists() || Number(matchSnap.data()?.tournament_id) !== tournamentId
+        || String(matchSnap.data()?.updated_at || '') !== String(match.updated_at || '')) {
         throw new Error('The match changed while results were being saved. Refresh and try again.');
       }
       await updateMatchStatsInTransaction(tx, matchSnap.data(), 'completed', newWinnerId);

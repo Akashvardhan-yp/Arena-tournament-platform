@@ -24,8 +24,125 @@ service cloud.firestore {
       ].hasAny([col]);
     }
 
-    match /wallets/{id} { allow read: if owns(id) || isAdmin(); allow write: if false; }
-    match /wallet_transactions/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
+    match /wallets/{id} {
+      allow read: if owns(id) || isAdmin();
+      allow create: if isAdmin();
+      allow update: if isAdmin() || (
+        owns(id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'winnings', 'last_withdrawal_request_id', 'updated_at'
+        ])
+        && request.resource.data.winnings is number
+        && request.resource.data.winnings < resource.data.winnings
+        && request.resource.data.last_withdrawal_request_id is string
+        && !exists(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id))
+        && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.type == 'withdrawal'
+        && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.status == 'pending'
+        && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.player_id == resource.data.player_id
+        && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.amount
+          == resource.data.winnings - request.resource.data.winnings
+      ) || (
+        owns(id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'winnings', 'last_withdrawal_request_id', 'updated_at'
+        ])
+        && request.resource.data.winnings is number
+        && request.resource.data.winnings > resource.data.winnings
+        && request.resource.data.last_withdrawal_request_id is string
+        && get(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.type == 'withdrawal'
+        && get(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.status == 'pending'
+        && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.status == 'cancelled'
+        && get(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.player_id == resource.data.player_id
+        && request.resource.data.winnings
+          == resource.data.winnings + get(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.amount
+      );
+      allow delete: if false;
+    }
+    match /wallet_transactions/{id} {
+      allow read: if owns(resource.data.player_id) || isAdmin();
+      allow create: if isAdmin() || (
+        signedIn()
+        && request.resource.data.type == 'deposit'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.deposit_method == 'manual_upi'
+        && request.resource.data.bucket == 'deposit'
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 51
+        && request.resource.data.amount <= 200000
+        && request.resource.data.net_amount == request.resource.data.amount
+        && request.resource.data.fee_amount == 0
+        && request.resource.data.display_fee_amount == 0
+        && request.resource.data.utr_number is string
+        && request.resource.data.utr_number.matches('^[A-Z0-9]{4,64}$')
+        && id == 'upi_' + request.resource.data.utr_number
+        && request.resource.data.id == id
+        && owns(request.resource.data.player_id)
+        && request.resource.data.upi_id is string
+        && request.resource.data.payer_upi_id is string
+        && request.resource.data.payer_upi_id.size() >= 3
+        && request.resource.data.payer_upi_id.size() <= 128
+        && request.resource.data.keys().hasOnly([
+          'id', 'player_id', 'type', 'amount', 'status', 'bucket', 'fee_amount',
+          'display_fee_amount', 'net_amount', 'client_ref', 'deposit_method',
+          'upi_id', 'payer_upi_id', 'utr_number', 'reference_note',
+          'session_expires_at', 'created_at', 'updated_at'
+        ])
+      ) || (
+        signedIn()
+        && request.resource.data.type == 'withdrawal'
+        && request.resource.data.status == 'pending'
+        && request.resource.data.bucket == 'winnings'
+        && request.resource.data.amount is number
+        && request.resource.data.amount >= 50
+        && request.resource.data.fee_amount is number
+        && request.resource.data.net_amount is number
+        && request.resource.data.net_amount <= request.resource.data.amount
+        && request.resource.data.payout_method in ['upi', 'redeem_code']
+        && request.resource.data.name is string
+        && request.resource.data.name.size() >= 2
+        && request.resource.data.name.size() <= 100
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.cancellable_until is timestamp
+        && request.resource.data.cancellable_until > request.time
+        && request.resource.data.id is number
+        && id == string(request.resource.data.id)
+        && owns(request.resource.data.player_id)
+        && exists(/databases/$(database)/documents/wallets/$(string(request.resource.data.player_id)))
+        && getAfter(/databases/$(database)/documents/wallets/$(string(request.resource.data.player_id))).data.last_withdrawal_request_id == id
+        && get(/databases/$(database)/documents/wallets/$(string(request.resource.data.player_id))).data.winnings
+          - getAfter(/databases/$(database)/documents/wallets/$(string(request.resource.data.player_id))).data.winnings
+          == request.resource.data.amount
+        && request.resource.data.keys().hasOnly([
+          'id', 'player_id', 'type', 'amount', 'status', 'bucket', 'fee_amount',
+          'net_amount', 'reference_note', 'upi_id', 'payout_method', 'payout_execution',
+          'gmail', 'name', 'email', 'cancellable_until', 'created_at', 'updated_at'
+        ])
+        && (
+          (request.resource.data.payout_method == 'upi'
+            && request.resource.data.upi_id is string
+            && request.resource.data.upi_id.size() >= 3
+            && request.resource.data.upi_id.size() <= 128)
+          || (request.resource.data.payout_method == 'redeem_code'
+            && request.resource.data.gmail is string
+            && request.resource.data.gmail.size() >= 5
+            && request.resource.data.gmail.size() <= 254)
+        )
+      );
+      allow update: if isAdmin() || (
+        signedIn()
+        && owns(resource.data.player_id)
+        && resource.data.type == 'withdrawal'
+        && resource.data.status == 'pending'
+        && request.resource.data.status == 'cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
+        && resource.data.cancellable_until is timestamp
+        && resource.data.cancellable_until > request.time
+        && getAfter(/databases/$(database)/documents/wallets/$(string(resource.data.player_id))).data.last_withdrawal_request_id == id
+        && getAfter(/databases/$(database)/documents/wallets/$(string(resource.data.player_id))).data.winnings
+          == get(/databases/$(database)/documents/wallets/$(string(resource.data.player_id))).data.winnings + resource.data.amount
+      );
+      allow delete: if isAdmin();
+    }
     match /referrals/{id} { allow read: if owns(resource.data.referrer_player_id) || owns(resource.data.referred_player_id) || isAdmin(); allow write: if false; }
     match /referral_payouts/{id} { allow read: if isAdmin(); allow write: if false; }
     match /affiliate_videos/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }

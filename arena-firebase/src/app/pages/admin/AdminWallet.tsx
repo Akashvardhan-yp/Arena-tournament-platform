@@ -2,6 +2,8 @@ import { useState } from 'react';
 import { useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadAllWalletRequests from '@/actions/loadAllWalletRequests';
 import reviewWalletRequest from '@/actions/reviewWalletRequest';
+import loadDailyQuestClaims from '@/actions/loadDailyQuestClaims';
+import reviewDailyQuestClaim from '@/actions/reviewDailyQuestClaim';
 import loadPendingDeposits from '@/actions/loadPendingDeposits';
 import reviewDepositRequest from '@/actions/reviewDepositRequest';
 import MonthlyDepositReportTab from '@/app/pages/admin/wallet/MonthlyDepositReportTab';
@@ -36,6 +38,10 @@ export default function AdminWallet() {
   ] = useLoadAction(loadPendingDeposits, [], { status: depositStatus === 'all' ? null : depositStatus });
   const [reviewDeposit] = useMutateAction(reviewDepositRequest);
 
+  const [questClaims, questClaimsLoading, questClaimsError, refreshQuestClaims] =
+    useLoadAction(loadDailyQuestClaims, [], { status: 'pending' });
+  const [reviewQuestClaimAction] = useMutateAction(reviewDailyQuestClaim);
+
   const [redeemTarget, setRedeemTarget] = useState<WalletTransaction | null>(null);
   const [redeemCode, setRedeemCode] = useState('');
 
@@ -56,6 +62,18 @@ export default function AdminWallet() {
       refreshDeposits();
     } catch {
       toast.error('Failed to update deposit.');
+    }
+  };
+
+  const handleReviewQuestClaim = async (id: string, newStatus: 'approved' | 'rejected') => {
+    try {
+      const result = await reviewQuestClaimAction({ id, status: newStatus });
+      toast.success(newStatus === 'approved'
+        ? `Verified and awarded ${result?.coinsAwarded ?? 100} coins.`
+        : 'Daily quest claim rejected.');
+      refreshQuestClaims();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not review daily quest claim.');
     }
   };
 
@@ -89,6 +107,7 @@ export default function AdminWallet() {
       <Tabs defaultValue="requests">
         <TabsList>
           <TabsTrigger value="requests">Withdrawals & Deposits</TabsTrigger>
+          <TabsTrigger value="daily-quest">Daily Quest Claims</TabsTrigger>
           <TabsTrigger value="pending-deposits">Pending Deposits (Manual UPI)</TabsTrigger>
           <TabsTrigger value="monthly-report">Monthly Deposit Report</TabsTrigger>
         </TabsList>
@@ -159,6 +178,42 @@ export default function AdminWallet() {
                 </div>
               ))}
               {requests?.length === 0 && !loading && <p className="p-6 text-sm text-muted-foreground">No requests found.</p>}
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="daily-quest" className="space-y-4">
+          <p className="text-sm text-muted-foreground">
+            Players can request the 100-coin daily reward after meeting the displayed tasks. Verify the actual registrations and match-result records before approving; approval adds the coins once.
+          </p>
+          {questClaimsError && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">Daily quest claims could not be loaded: {questClaimsError.message}</p>}
+          <Card>
+            <CardContent className="divide-y divide-border p-0">
+              {questClaimsLoading && <p className="p-6 text-sm text-muted-foreground">Loading daily quest claims...</p>}
+              {(questClaims ?? []).map((claim: any) => (
+                <div key={claim.id} className="flex flex-wrap items-center gap-3 p-4">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-semibold">
+                      {claim.username} <span className="font-normal text-muted-foreground">({claim.user_email})</span>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {claim.quest_date} · Joins {claim.join_count}/5 · Top-3 {claim.win_count}/5 · Kills {claim.kill_count}/15
+                    </p>
+                  </div>
+                  <StatusBadge status={claim.status} />
+                  {claim.status === 'pending' && (
+                    <div className="flex gap-2">
+                      <Button size="icon" variant="outline" onClick={() => handleReviewQuestClaim(String(claim.id), 'approved')}>
+                        <Check className="h-4 w-4 text-emerald-600" />
+                      </Button>
+                      <Button size="icon" variant="outline" onClick={() => handleReviewQuestClaim(String(claim.id), 'rejected')}>
+                        <X className="h-4 w-4 text-destructive" />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              ))}
+              {questClaims?.length === 0 && !questClaimsLoading && <p className="p-6 text-sm text-muted-foreground">No daily quest claims awaiting review.</p>}
             </CardContent>
           </Card>
         </TabsContent>

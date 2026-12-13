@@ -376,11 +376,10 @@ export const core: Record<string, Handler> = {
   },
 
   loadRegistrationsByTournament: async (p,c) => {
-    adminOnly(c);
     const [registrations, players, subscriptions] = await Promise.all([
       rows('registrations', where('tournament_id', '==', Number(p.tournamentId))),
       rows('player_profiles'),
-      rows('arena_pass_subscriptions', where('status', '==', 'active')),
+      c.isAdmin ? rows('arena_pass_subscriptions', where('status', '==', 'active')) : Promise.resolve([]),
     ]);
     const playersById = new Map(players.map(x => [String(x.id), x]));
     const activePass = new Set(subscriptions.filter(s => !s.current_period_end || new Date(s.current_period_end).getTime() > Date.now()).map(s => String(s.player_id)));
@@ -1700,7 +1699,7 @@ export const core: Record<string, Handler> = {
         player_uid:c.uid,registration_id:`${tournamentId}_${slotNumber}`,
       });
       tx.delete(lockRef);
-      return { success: true, registration_id: id };
+      return [{ success: true, registration_id: id }];
     });
   },
   // ---------------- admin catalog management ----------------

@@ -1600,7 +1600,7 @@ export const core: Record<string, Handler> = {
       if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
         || tournament.is_sunday_special === true
         || !['open', 'normal', 'standard', 'free'].includes(category)) {
-        throw new Error('Only standard free tournaments support slot holds. Paid, coin-entry, and restricted tournaments are disabled.');
+        throw new Error('Firebase Spark supports free standard tournaments only. Paid, coin-entry and restricted bookings are paused so wallet funds cannot be deducted insecurely.');
       }
       const capacity = Number(tournament.max_participants || 0);
       const now = Date.now();
@@ -1653,7 +1653,7 @@ export const core: Record<string, Handler> = {
     });
   },
   confirmPaidSlotBooking: async () => {
-    throw new Error('Paid tournament entries are temporarily disabled. Confirm the tournament prize and payout model is legally compliant in India and deploy secure server-side wallet settlement before accepting money.');
+    throw new Error('Wallet-paid and coin-entry tournaments are paused in the Firebase Spark edition. No wallet money or coins will be deducted.');
   },
   confirmFreeSlotBooking: async (p, c) => {
     const profile = await me(c);

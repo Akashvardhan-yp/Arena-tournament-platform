@@ -26,6 +26,14 @@ import { ArrowDownCircle, ArrowUpCircle, Lock, XCircle } from 'lucide-react';
 import { toast } from 'sonner';
 import type { WalletTransaction, WalletPayoutMethod } from '@/app/lib/types';
 
+const isWithinCancelWindow = (value: unknown) => {
+  const date = value && typeof value === 'object' && 'toDate' in value
+    && typeof (value as { toDate?: unknown }).toDate === 'function'
+    ? (value as { toDate: () => Date }).toDate()
+    : new Date(String(value ?? ''));
+  return Number.isFinite(date.getTime()) && date.getTime() > Date.now();
+};
+
 type WithdrawalEligibility = {
   tier_key: string;
   tier_name: string;
@@ -69,6 +77,10 @@ export default function WalletPage() {
     Error | null,
     () => Promise<void>
   ] = useLoadAction(loadWithdrawalEligibility, [], { playerId: profile?.id ?? null }, { enabled: !!profile });
+  useEffect(() => {
+    if (profile?.username && !recipientName) setRecipientName(profile.username);
+  }, [profile?.username, recipientName]);
+
   const [createRequest, submitting] = useMutateAction(createWalletRequest);
   const [cancelRequest, cancelling] = useMutateAction(cancelWithdrawalRequest);
   const [cancelTransfer, cancellingTransfer] = useMutateAction(cancelTransferRequest);
@@ -94,7 +106,7 @@ export default function WalletPage() {
   const dailyLimitReached = dailyRemainingRequests <= 0;
   // New rule: only WINNINGS can be withdrawn (deposits and bonus stay in the wallet for entries).
   const winningsBalance = balanceRows?.[0]?.withdrawable ?? 0;
-  const maxWithdrawableNow = Math.max(0, winningsBalance);
+  const maxWithdrawableNow = Math.max(0, winningsBalance - MIN_WALLET_BALANCE_AFTER_WITHDRAWAL);
 
   const isRedeemCode = payoutMethod === 'redeem_code';
   const amountValue = Number(amount) || 0;
@@ -169,8 +181,8 @@ export default function WalletPage() {
       refresh();
       refreshBalance();
       refreshEligibility();
-    } catch {
-      toast.error('Failed to submit request.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to submit request.');
     }
   };
 
@@ -380,6 +392,9 @@ export default function WalletPage() {
                 {t.type === 'deposit' && !t.deposit_method && t.upi_id && (
                   <p className="truncate text-xs text-muted-foreground">Paid via UPI · {t.upi_id}</p>
                 )}
+                {t.type === 'withdrawal' && t.status === 'approved' && t.redeem_code && (
+                  <p className="break-all text-xs font-medium text-emerald-600">Redeem code: {t.redeem_code}</p>
+                )}
                 {(t.type === 'transfer_out' || t.type === 'transfer_in') && (
                   <p className="truncate text-xs text-muted-foreground">
                     {t.type === 'transfer_out' ? 'To' : 'From'} {t.counterparty_username ?? 'player'}
@@ -390,7 +405,7 @@ export default function WalletPage() {
               <div className="ml-auto min-w-[5.5rem] shrink-0 text-right">
                 <p className="text-sm font-semibold">{formatCurrency(t.amount)}</p>
                 <StatusBadge status={t.status} />
-                {t.type === 'withdrawal' && t.status === 'pending' && t.cancellable_until && new Date(t.cancellable_until) > new Date() && (
+                {t.type === 'withdrawal' && t.status === 'pending' && isWithinCancelWindow(t.cancellable_until) && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -401,7 +416,7 @@ export default function WalletPage() {
                     <XCircle className="h-3 w-3" /> Cancel
                   </Button>
                 )}
-                {t.type === 'transfer_out' && t.status === 'pending' && t.cancellable_until && new Date(t.cancellable_until) > new Date() && (
+                {t.type === 'transfer_out' && t.status === 'pending' && isWithinCancelWindow(t.cancellable_until) && (
                   <Button
                     size="sm"
                     variant="ghost"

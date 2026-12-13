@@ -306,22 +306,23 @@ export const cancelTournamentAndRefund = onCall(async req => {
     const [legacy, published] = await Promise.all([tx.get(legacyRef), tx.get(publicRef)]);
     if (!legacy.exists && !published.exists) throw new HttpsError('not-found', 'Tournament not found.');
     tournamentData = (published.data() || legacy.data()) as any;
+    const stamp = now();
     if (tournamentData.status !== 'cancelled') {
-      const stamp = now();
       if (legacy.exists) tx.update(legacyRef, { status: 'cancelled', updated_at: stamp });
-      if (published.exists) {
-        tx.update(publicRef, { status: 'cancelled', updated_at: stamp });
-      } else if (legacy.exists) {
-        const source = legacy.data() as any;
-        const fields = [
-          'id', 'game_id', 'mode_id', 'title', 'description', 'entry_fee', 'entry_coins',
-          'prize_pool', 'max_participants', 'rules', 'banner_url', 'start_time', 'end_time',
-          'is_featured', 'is_sunday_special', 'team_size_override', 'category', 'created_at',
-          'updated_at', 'arena_pass_eligible', 'arena_pass_early_access', 'registered_count',
-        ];
-        const safe = Object.fromEntries(fields.filter(key => source[key] !== undefined).map(key => [key, source[key]]));
-        tx.set(publicRef, { ...safe, id: tournamentId, status: 'cancelled', updated_at: stamp });
-      }
+      if (published.exists) tx.update(publicRef, { status: 'cancelled', updated_at: stamp });
+    }
+    // Keep a safe public cancellation record even when the source tournament
+    // existed only in the legacy collection or an earlier cancellation stopped midway.
+    if (!published.exists && legacy.exists) {
+      const source = legacy.data() as any;
+      const fields = [
+        'id', 'game_id', 'mode_id', 'title', 'description', 'entry_fee', 'entry_coins',
+        'prize_pool', 'max_participants', 'rules', 'banner_url', 'start_time', 'end_time',
+        'is_featured', 'is_sunday_special', 'team_size_override', 'category', 'created_at',
+        'updated_at', 'arena_pass_eligible', 'arena_pass_early_access', 'registered_count',
+      ];
+      const safe = Object.fromEntries(fields.filter(key => source[key] !== undefined).map(key => [key, source[key]]));
+      tx.set(publicRef, { ...safe, id: tournamentId, status: 'cancelled', updated_at: stamp });
     }
   });
 

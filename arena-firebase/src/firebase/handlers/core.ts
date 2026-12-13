@@ -289,9 +289,9 @@ const cancelTournamentAndRefundSpark = async (tournamentId: number, c: Ctx) => {
           }
           const current = walletSnap.exists() ? walletSnap.data() as any : {};
           const restored = {
-            deposit: money2(current.deposit + splitDeposit),
-            bonus: money2(current.bonus + splitBonus),
-            winnings: money2(current.winnings + splitWinnings),
+            deposit: money2(Number(current.deposit || 0) + splitDeposit),
+            bonus: money2(Number(current.bonus || 0) + splitBonus),
+            winnings: money2(Number(current.winnings || 0) + splitWinnings),
             updated_at: stamp,
           };
           tx.set(walletDocRef, restored, { merge: true });
@@ -482,6 +482,16 @@ export const core: Record<string, Handler> = {
         'is_sunday_special','team_size_override','category','created_at','updated_at',
         'arena_pass_eligible','arena_pass_early_access'];
       for(const tournament of legacy){
+        // Resume an interrupted or previously flagged refund run when an admin opens tournaments.
+        if(tournament.status==='cancelled'
+          && (Number(tournament.entry_fee||0)>0 || Number(tournament.entry_coins||0)>0)
+          && tournament.cancellation_refund_status!=='completed'){
+          try {
+            await cancelTournamentAndRefundSpark(Number(tournament.id),c);
+          } catch(error) {
+            console.error('Could not resume tournament cancellation refunds:',error);
+          }
+        }
         const safe=Object.fromEntries(fields.filter(field=>tournament[field]!==undefined)
           .map(field=>[field,tournament[field]]));
         safe.registered_count=registrations.filter(r=>String(r.tournament_id)===String(tournament.id)).length;
@@ -588,8 +598,11 @@ export const core: Record<string, Handler> = {
     if(!previous)throw new Error('Tournament not found');
     const gameId=Number(p.gameId), modeId=p.modeId==null||p.modeId===''?null:Number(p.modeId);
     const title=String(p.title||'').trim().slice(0,120),status=String(p.status||'upcoming');
-    const entryFee=Number(p.entryFee||0),prizePool=Number(p.prizePool||0);
-    const maxParticipants=Number(p.maxParticipants||0),entryCoins=Number(p.entryCoins||0);
+    const entryFee=Number(p.entryFee ?? previous.entry_fee ?? 0),prizePool=Number(p.prizePool||0);
+    const maxParticipants=Number(p.maxParticipants||previous.max_participants||0);
+    const entryCoins=Number(p.entryCoins ?? previous.entry_coins ?? 0);
+    const requestedSundaySpecial=p.isSundaySpecial==null
+      ? previous.is_sunday_special===true : p.isSundaySpecial===true;
     if(!Number.isInteger(gameId)||gameId<=0||title.length<2)throw new Error('Choose a game and enter a valid tournament title');
     if(modeId!==null&&(!Number.isInteger(modeId)||modeId<=0))throw new Error('Select a valid game mode');
     if(!['upcoming','live','completed','cancelled'].includes(status))throw new Error('Invalid tournament status');
@@ -600,7 +613,7 @@ export const core: Record<string, Handler> = {
     // Entry terms are never changed as part of the cancellation operation.
     if(status==='cancelled'){
       if(entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)
-        || (!!p.isSundaySpecial)!==(previous.is_sunday_special===true))
+        || requestedSundaySpecial!==(previous.is_sunday_special===true))
         throw new Error('Keep the original entry fee and entry type unchanged when cancelling this tournament.');
       const settlement = await cancelTournamentAndRefundSpark(id,c);
       return {ok:settlement.success, refund_status:settlement.refund_status,

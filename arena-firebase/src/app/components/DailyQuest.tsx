@@ -93,8 +93,8 @@ export default function DailyQuest({
 
   const handleClaim = async () => {
     try {
-      const result = await claimReward({ playerId });
-      toast.success(result?.alreadyPending ? 'Your 100-coin reward request is already awaiting admin review.' : 'Your 100-coin reward request was sent for admin verification.');
+      await claimReward({ playerId });
+      toast.success('Your 100-coin reward request was sent for admin verification.');
       onRefresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Reward could not be claimed. Please try again.');

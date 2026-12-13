@@ -6,8 +6,6 @@ import loadWalletDailyActivity from '@/actions/loadWalletDailyActivity';
 import loadWithdrawalEligibility from '@/actions/loadWithdrawalEligibility';
 import createWalletRequest from '@/actions/createWalletRequest';
 import cancelWithdrawalRequest from '@/actions/cancelWithdrawalRequest';
-import cancelTransferRequest from '@/actions/cancelTransferRequest';
-import completeDueTransfers from '@/actions/completeDueTransfers';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';
 import PageHeader from '@/app/components/PageHeader';
 import PlatformTermsDialog from '@/app/components/PlatformTermsDialog';
@@ -83,16 +81,6 @@ export default function WalletPage() {
 
   const [createRequest, submitting] = useMutateAction(createWalletRequest);
   const [cancelRequest, cancelling] = useMutateAction(cancelWithdrawalRequest);
-  const [cancelTransfer, cancellingTransfer] = useMutateAction(cancelTransferRequest);
-  const [sweepDueTransfers] = useMutateAction(completeDueTransfers);
-
-  useEffect(() => {
-    sweepDueTransfers({}).then(() => {
-      refresh();
-      refreshBalance();
-    }).catch(() => {});
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const balance = balanceRows?.[0]?.balance ?? 0;
   const eligibility = eligibilityRows?.[0];
@@ -195,17 +183,6 @@ export default function WalletPage() {
       refreshEligibility();
     } catch {
       toast.error('Failed to cancel request.');
-    }
-  };
-
-  const handleCancelTransfer = async (transactionId: number) => {
-    try {
-      await cancelTransfer({ transactionId, playerId: profile?.id });
-      toast.success('Transfer cancelled.');
-      refresh();
-      refreshBalance();
-    } catch {
-      toast.error('Failed to cancel transfer.');
     }
   };
 
@@ -412,17 +389,6 @@ export default function WalletPage() {
                     className="mt-1 h-6 gap-1 px-1.5 text-xs text-red-500 hover:text-red-600"
                     disabled={cancelling}
                     onClick={() => handleCancel(t.id)}
-                  >
-                    <XCircle className="h-3 w-3" /> Cancel
-                  </Button>
-                )}
-                {t.type === 'transfer_out' && t.status === 'pending' && isWithinCancelWindow(t.cancellable_until) && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="mt-1 h-6 gap-1 px-1.5 text-xs text-red-500 hover:text-red-600"
-                    disabled={cancellingTransfer}
-                    onClick={() => handleCancelTransfer(t.id)}
                   >
                     <XCircle className="h-3 w-3" /> Cancel
                   </Button>

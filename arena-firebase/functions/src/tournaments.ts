@@ -135,16 +135,18 @@ export const cancelTournamentAndRefund = onCall(async req => {
     const amount = round2(Number(registration.amount_paid || 0));
     if (!Number.isSafeInteger(playerId) || playerId <= 0 || amount <= 0) { skipped++; continue; }
 
-    const entryQuery = await db.collection('wallet_transactions')
-      .where('player_id', '==', playerId)
-      .where('tournament_id', '==', tournamentId)
-      .where('type', '==', 'entry_fee').limit(1).get();
-    if (entryQuery.empty) {
+    const playerLedger = await db.collection('wallet_transactions')
+      .where('player_id', '==', playerId).get();
+    const matchingEntry = playerLedger.docs.find(doc => {
+      const data = doc.data() as any;
+      return data.type === 'entry_fee' && Number(data.tournament_id) === tournamentId;
+    });
+    if (!matchingEntry) {
       throw new HttpsError('failed-precondition',
         `Cannot safely refund registration ${row.id}: original wallet entry ledger is missing.`);
     }
 
-    const entryRef = entryQuery.docs[0].ref;
+    const entryRef = matchingEntry.ref;
     const refundId = `cancel_refund_${tournamentId}_${row.id}`;
     const refundRef = db.doc(`wallet_transactions/${refundId}`);
     const wallet = walletRef(playerId);

@@ -1,11 +1,73 @@
 import { onCall } from 'firebase-functions/v2/https';
+import { Timestamp } from 'firebase-admin/firestore';
 import {
   db, HttpsError, now, newId, round2, requireAuth, requireAdmin, myPlayer,
-  walletRef, readBuckets, debitForEntryInTx, notifyInTx,
+  walletRef, readBuckets, debitForEntryInTx, notifyInTx, getEconomy,
 } from './common';
 
 // Paid tournament entries are settled only on the server. The deterministic
 // player/tournament membership document makes retries idempotent.
+
+/** Server-side five-minute holds for paid tournament slots (client rules only permit free holds). */
+export const holdPaidTournamentSlots = onCall(async req => {
+  const { email, uid } = requireAuth(req);
+  const player = await myPlayer(email);
+  if (player.status !== 'active' || (player.uid && player.uid !== uid)) {
+    throw new HttpsError('permission-denied', 'An active player profile is required.');
+  }
+  const tournamentId = Number(req.data?.tournamentId);
+  const slots = Array.isArray(req.data?.slotNumbers)
+    ? [...new Set<number>(req.data.slotNumbers.map((value: unknown) => Number(value)))] : [];
+  if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
+    || slots.some(slot => !Number.isSafeInteger(slot) || slot <= 0)) {
+    throw new HttpsError('invalid-argument', 'Select valid tournament slots.');
+  }
+  const tournamentRef = db.doc(`public_tournaments/${tournamentId}`);
+  const profileRef = db.doc(`player_profiles/${player.id}`);
+  const registrationRefs = slots.map(slot => db.doc(`registrations/${tournamentId}_${slot}`));
+  const lockRefs = slots.map(slot => db.doc(`slot_locks/${tournamentId}_${slot}`));
+  const membershipRef = db.doc(`tournament_player_entries/${tournamentId}_${player.id}`);
+
+  return db.runTransaction(async tx => {
+    const [tournamentSnap, profileSnap, membershipSnap, ...slotSnaps] = await Promise.all([
+      tx.get(tournamentRef), tx.get(profileRef), tx.get(membershipRef),
+      ...registrationRefs.map(ref => tx.get(ref)), ...lockRefs.map(ref => tx.get(ref)),
+    ]);
+    if (!tournamentSnap.exists()) throw new HttpsError('not-found', 'Tournament not found.');
+    const tournament = tournamentSnap.data() as any;
+    if (Number(tournament.entry_fee || 0) <= 0 || Number(tournament.entry_coins || 0) !== 0
+      || tournament.is_sunday_special === true) return { handled: false };
+    if (!['upcoming', 'live'].includes(String(tournament.status))) {
+      throw new HttpsError('failed-precondition', 'Tournament is not accepting bookings.');
+    }
+    if (!profileSnap.exists() || profileSnap.data()?.status !== 'active') {
+      throw new HttpsError('permission-denied', 'Player account is not active.');
+    }
+    if (membershipSnap.exists()) throw new HttpsError('already-exists', 'You have already joined this tournament.');
+    const capacity = Number(tournament.max_participants || 0);
+    const registrationSnaps = slotSnaps.slice(0, slots.length);
+    const lockSnaps = slotSnaps.slice(slots.length);
+    const expiresAt = Timestamp.fromMillis(Date.now() + 5 * 60 * 1000);
+    const held: number[] = [];
+    for (let i = 0; i < slots.length; i++) {
+      const slot = slots[i], registration = registrationSnaps[i], lock = lockSnaps[i];
+      if (capacity < 1 || slot > capacity) continue;
+      if (registration.exists()) continue;
+      if (lock.exists()) {
+        const old = lock.data() as any;
+        const oldExpiry = old.expires_at?.toDate ? old.expires_at.toDate().getTime() : new Date(old.expires_at || 0).getTime();
+        if (String(old.locked_by_player_id) !== String(player.id) && oldExpiry > Date.now()) continue;
+      }
+      tx.set(lockRefs[i], {
+        id: `${tournamentId}_${slot}`, tournament_id: tournamentId, slot_number: slot,
+        locked_by_player_id: player.id, expires_at: expiresAt, created_at: now(), updated_at: now(),
+      });
+      held.push(slot);
+    }
+    return { handled: true, slots: held.map(slot_number => ({ slot_number })) };
+  });
+});
+
 export const bookPaidTournamentSlot = onCall(async req => {
   const { email, uid } = requireAuth(req);
   const player = await myPlayer(email);
@@ -30,7 +92,7 @@ export const bookPaidTournamentSlot = onCall(async req => {
   const registrationRef = db.doc(`registrations/${tournamentId}_${slotNumber}`);
   const membershipRef = db.doc(`tournament_player_entries/${tournamentId}_${player.id}`);
   const lockRef = db.doc(`slot_locks/${tournamentId}_${slotNumber}`);
-  const eco = await (await import('./common')).getEconomy();
+  const eco = await getEconomy();
 
   return db.runTransaction(async tx => {
     const [tournamentSnap, profileSnap, walletSnap, registrationSnap, membershipSnap, lockSnap] =

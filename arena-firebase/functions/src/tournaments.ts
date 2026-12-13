@@ -172,14 +172,15 @@ export const cancelTournamentAndRefund = onCall(async req => {
   if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0) {
     throw new HttpsError('invalid-argument', 'Invalid tournament.');
   }
-  const legacyRef = db.doc(`tournaments/${tournamentId}`);
-  const publicRef = db.doc(`public_tournaments/${tournamentId}`);
+  const legacyRef = db.doc(\`tournaments/\${tournamentId}\`);
+  const publicRef = db.doc(\`public_tournaments/\${tournamentId}\`);
+  let tournamentData: any = null;
 
   await db.runTransaction(async tx => {
     const [legacy, published] = await Promise.all([tx.get(legacyRef), tx.get(publicRef)]);
     if (!legacy.exists && !published.exists) throw new HttpsError('not-found', 'Tournament not found.');
-    const current = (published.data() || legacy.data()) as any;
-    if (current.status !== 'cancelled') {
+    tournamentData = (published.data() || legacy.data()) as any;
+    if (tournamentData.status !== 'cancelled') {
       const stamp = now();
       if (legacy.exists) tx.update(legacyRef, { status: 'cancelled', updated_at: stamp });
       if (published.exists) tx.update(publicRef, { status: 'cancelled', updated_at: stamp });
@@ -188,68 +189,138 @@ export const cancelTournamentAndRefund = onCall(async req => {
 
   const registrations = await db.collection('registrations')
     .where('tournament_id', '==', tournamentId).get();
+  const [walletLedger, coinLedger] = await Promise.all([
+    db.collection('wallet_transactions').where('tournament_id', '==', tournamentId).get(),
+    db.collection('coin_transactions').where('tournament_id', '==', tournamentId).get(),
+  ]);
+  const usedWalletEntries = new Set<string>();
+  const usedCoinEntries = new Set<string>();
+  const expectedCoins = Math.max(0, Number(tournamentData?.entry_coins || 0));
   let refunded = 0;
   let skipped = 0;
 
   for (const row of registrations.docs) {
     const registration = row.data() as any;
     const playerId = Number(registration.player_id);
-    const amount = round2(Number(registration.amount_paid || 0));
-    if (!Number.isSafeInteger(playerId) || playerId <= 0 || amount <= 0) { skipped++; continue; }
+    const cashAmount = round2(Number(registration.amount_paid || 0));
+    if (!Number.isSafeInteger(playerId) || playerId <= 0) {
+      throw new HttpsError('failed-precondition', \`Registration \${row.id} has an invalid player reference; refund requires admin review.\`);
+    }
+    if (cashAmount <= 0 && expectedCoins <= 0) { skipped++; continue; }
 
-    const tournamentLedger = await db.collection('wallet_transactions')
-      .where('tournament_id', '==', tournamentId).get();
-    const matchingEntry = tournamentLedger.docs.find(doc => {
+    const walletCandidates = walletLedger.docs.filter(doc => {
       const data = doc.data() as any;
-      return data.type === 'entry_fee' && Number(data.player_id) === playerId;
+      return data.type === 'entry_fee' && Number(data.player_id) === playerId && !usedWalletEntries.has(doc.id);
     });
-    if (!matchingEntry) {
+    const walletEntry = cashAmount > 0
+      ? walletCandidates.find(doc => String((doc.data() as any).registration_id || '') === row.id)
+        || walletCandidates.find(doc => Math.abs(round2(Number((doc.data() as any).amount || 0)) - cashAmount) <= 0.01)
+      : null;
+    if (cashAmount > 0 && !walletEntry) {
       throw new HttpsError('failed-precondition',
-        `Cannot safely refund registration ${row.id}: original wallet entry ledger is missing.`);
+        \`Cannot safely refund registration \${row.id}: matching wallet entry record is missing.\`);
     }
 
-    const entryRef = matchingEntry.ref;
-    const refundId = `cancel_refund_${tournamentId}_${row.id}`;
-    const refundRef = db.doc(`wallet_transactions/${refundId}`);
+    const coinCandidates = coinLedger.docs.filter(doc => {
+      const data = doc.data() as any;
+      return data.type === 'entry_spend' && Number(data.player_id) === playerId
+        && Number(data.amount) < 0 && !usedCoinEntries.has(doc.id);
+    });
+    const coinEntry = expectedCoins > 0
+      ? coinCandidates.find(doc => String((doc.data() as any).registration_id || '') === row.id)
+        || coinCandidates.find(doc => Math.abs(Math.abs(Number((doc.data() as any).amount)) - expectedCoins) <= 0.001)
+      : null;
+    if (expectedCoins > 0 && !coinEntry) {
+      throw new HttpsError('failed-precondition',
+        \`Cannot safely refund registration \${row.id}: matching coin-entry record is missing.\`);
+    }
+    if (walletEntry) usedWalletEntries.add(walletEntry.id);
+    if (coinEntry) usedCoinEntries.add(coinEntry.id);
+
+    const refundId = \`cancel_refund_\${tournamentId}_\${row.id}\`;
+    const refundRef = db.doc(\`wallet_transactions/\${refundId}\`);
+    const coinRefundId = \`cancel_coin_refund_\${tournamentId}_\${row.id}\`;
+    const coinRefundRef = db.doc(\`coin_transactions/\${coinRefundId}\`);
     const wallet = walletRef(playerId);
     const didRefund = await db.runTransaction(async tx => {
-      const [tournamentSnap, registrationSnap, entrySnap, refundSnap, walletSnap] = await Promise.all([
-        tx.get(publicRef), tx.get(row.ref), tx.get(entryRef), tx.get(refundRef), tx.get(wallet),
+      const [tournamentSnap, registrationSnap, walletSnap, refundSnap, coinRefundSnap,
+        entrySnap, coinEntrySnap] = await Promise.all([
+        tx.get(publicRef), tx.get(row.ref), tx.get(wallet), tx.get(refundRef), tx.get(coinRefundRef),
+        walletEntry ? tx.get(walletEntry.ref) : Promise.resolve(null),
+        coinEntry ? tx.get(coinEntry.ref) : Promise.resolve(null),
       ]);
       if (!tournamentSnap.exists || tournamentSnap.data()?.status !== 'cancelled') {
         throw new HttpsError('failed-precondition', 'Tournament cancellation is not confirmed.');
       }
       if (!registrationSnap.exists) return false;
       const currentReg = registrationSnap.data() as any;
-      if (refundSnap.exists || currentReg.refund_status === 'refunded') return false;
-      if (!entrySnap.exists) throw new HttpsError('failed-precondition', 'Original entry ledger is missing.');
-      const entry = entrySnap.data() as any;
-      const split = entry.split;
-      if (!split || !Number.isFinite(Number(split.deposit)) || !Number.isFinite(Number(split.bonus))
-        || !Number.isFinite(Number(split.winnings))) {
-        throw new HttpsError('failed-precondition', 'Original wallet split is unavailable; refund requires admin review.');
+      if (currentReg.refund_status === 'refunded') return false;
+      if (refundSnap.exists || coinRefundSnap.exists) {
+        throw new HttpsError('failed-precondition', 'A partial refund record already exists. Ask the administrator to review this registration.');
       }
-      if (Math.abs(round2(Number(entry.amount)) - amount) > 0.01) {
-        throw new HttpsError('failed-precondition', 'Entry fee does not match the registration amount.');
+
+      let restored: any = null;
+      let split: any = null;
+      if (cashAmount > 0) {
+        if (!entrySnap?.exists) throw new HttpsError('failed-precondition', 'Original wallet entry is missing.');
+        const entry = entrySnap.data() as any;
+        split = entry.split;
+        if (!split || !Number.isFinite(Number(split.deposit)) || !Number.isFinite(Number(split.bonus))
+          || !Number.isFinite(Number(split.winnings))) {
+          throw new HttpsError('failed-precondition', 'Original wallet split is unavailable; refund requires admin review.');
+        }
+        if (Math.abs(round2(Number(entry.amount)) - cashAmount) > 0.01) {
+          throw new HttpsError('failed-precondition', 'Entry fee does not match the registration amount.');
+        }
+        const current = readBuckets(walletSnap.data());
+        restored = {
+          deposit: round2(current.deposit + Number(split.deposit)),
+          bonus: round2(current.bonus + Number(split.bonus)),
+          winnings: round2(current.winnings + Number(split.winnings)),
+        };
+        const timestamp = now();
+        tx.set(wallet, { ...restored, updated_at: timestamp }, { merge: true });
+        tx.create(refundRef, {
+          id: refundId, player_id: playerId, type: 'entry_fee_refund', amount: cashAmount,
+          status: 'approved', bucket: null, split: {
+            deposit: Number(split.deposit), bonus: Number(split.bonus), winnings: Number(split.winnings),
+          }, tournament_id: tournamentId, registration_id: row.id,
+          reference_note: 'Automatic wallet refund: admin cancelled tournament',
+          original_entry_transaction_id: entry.id, created_at: timestamp, updated_at: timestamp,
+        });
       }
-      const current = readBuckets(walletSnap.data());
-      const restored = {
-        deposit: round2(current.deposit + Number(split.deposit)),
-        bonus: round2(current.bonus + Number(split.bonus)),
-        winnings: round2(current.winnings + Number(split.winnings)),
-      };
+
+      let coinsRefunded = 0;
+      if (expectedCoins > 0) {
+        if (!coinEntrySnap?.exists) throw new HttpsError('failed-precondition', 'Original coin-entry record is missing.');
+        const coinEntryData = coinEntrySnap.data() as any;
+        coinsRefunded = Math.abs(Number(coinEntryData.amount));
+        if (!Number.isFinite(coinsRefunded) || coinsRefunded <= 0
+          || Math.abs(coinsRefunded - expectedCoins) > 0.001) {
+          throw new HttpsError('failed-precondition', 'Coin entry amount does not match this tournament.');
+        }
+        const timestamp = now();
+        tx.create(coinRefundRef, {
+          id: coinRefundId, player_id: playerId, type: 'entry_spend_refund', amount: coinsRefunded,
+          tournament_id: tournamentId, registration_id: row.id,
+          reference_note: 'Automatic coin refund: admin cancelled tournament',
+          original_entry_transaction_id: coinEntryData.id, expires_at: coinEntryData.expires_at || null,
+          created_at: timestamp, updated_at: timestamp,
+        });
+      }
+
       const timestamp = now();
-      tx.set(wallet, { ...restored, updated_at: timestamp }, { merge: true });
-      tx.create(refundRef, {
-        id: refundId, player_id: playerId, type: 'entry_fee_refund', amount,
-        status: 'approved', bucket: null, split: {
-          deposit: Number(split.deposit), bonus: Number(split.bonus), winnings: Number(split.winnings),
-        }, tournament_id: tournamentId, reference_note: 'Automatic wallet refund: admin cancelled tournament',
-        original_entry_transaction_id: entry.id, created_at: timestamp, updated_at: timestamp,
+      tx.update(row.ref, {
+        refund_status: 'refunded', refund_transaction_id: cashAmount > 0 ? refundId : null,
+        coin_refund_transaction_id: coinsRefunded > 0 ? coinRefundId : null,
+        refunded_at: timestamp, updated_at: timestamp,
       });
-      tx.update(row.ref, { refund_status: 'refunded', refund_transaction_id: refundId, refunded_at: timestamp, updated_at: timestamp });
-      notifyInTx(tx, playerId, 'Tournament cancelled — wallet refunded',
-        `₹${amount} entry fee has been returned to your Arena League wallet.`, 'success');
+      const refundText = [
+        cashAmount > 0 ? \`₹\${cashAmount}\` : '',
+        coinsRefunded > 0 ? \`\${coinsRefunded} coins\` : '',
+      ].filter(Boolean).join(' and ');
+      notifyInTx(tx, playerId, 'Tournament cancelled — entry refunded',
+        \`\${refundText} has been returned to your Arena League account.\`, 'success');
       return true;
     });
     if (didRefund) refunded++; else skipped++;

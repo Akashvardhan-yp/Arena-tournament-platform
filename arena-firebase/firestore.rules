@@ -156,7 +156,7 @@ service cloud.firestore {
     match /referral_payouts/{id} { allow read: if isAdmin(); allow write: if false; }
     match /affiliate_videos/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
     match /daily_quest_claim_requests/{id} {
-      allow read: if owns(resource.data.player_id) || isAdmin();
+      allow read: if isAdmin() || resource == null || owns(resource.data.player_id);
       // A player may request one reward per India-local day after checking in.
       // Only an admin can approve the request and add the 100-coin ledger row.
       allow create: if isAdmin() || (

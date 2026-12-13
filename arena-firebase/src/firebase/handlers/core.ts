@@ -817,6 +817,85 @@ export const core: Record<string, Handler> = {
         winner_name: names.get(String(m.winner_id)) ?? null,
       }));
   },
+  // Spark Firestore implementation of admin-uploaded match ranks and kills.
+  // Result rows are the trusted source used by the daily quest progress checker.
+  uploadMatchResults: async (p, c) => {
+    adminOnly(c);
+    const matchId = Number(p.matchId), tournamentId = Number(p.tournamentId);
+    const playerIds = Array.isArray(p.playerIds) ? p.playerIds.map(Number) : [];
+    const ranks = Array.isArray(p.rankPositions) ? p.rankPositions.map(Number) : [];
+    const kills = Array.isArray(p.kills) ? p.kills.map(Number) : [];
+    const killAmounts = Array.isArray(p.killAmounts) ? p.killAmounts.map(Number) : [];
+    const rankPrizes = Array.isArray(p.rankPrizeAmounts) ? p.rankPrizeAmounts.map(Number) : [];
+    const count = playerIds.length;
+    if (!Number.isSafeInteger(matchId) || matchId <= 0 || !Number.isSafeInteger(tournamentId) || tournamentId <= 0
+      || count < 1 || count > 100 || [ranks, kills, killAmounts, rankPrizes].some(a => a.length !== count)) {
+      throw new Error('Match results are incomplete or invalid.');
+    }
+    if (new Set(playerIds).size !== count || playerIds.some(id => !Number.isSafeInteger(id) || id <= 0)
+      || ranks.some(n => !Number.isInteger(n) || n <= 0)
+      || new Set(ranks).size !== count
+      || kills.some(n => !Number.isInteger(n) || n < 0)
+      || killAmounts.some(n => !Number.isFinite(n) || n < 0)
+      || rankPrizes.some(n => !Number.isFinite(n) || n < 0)) {
+      throw new Error('Enter a unique rank and valid non-negative kills and prize amounts for each player.');
+    }
+    const [match, registrations, oldResults, oldPrizes] = await Promise.all([
+      one('matches', matchId),
+      rows('registrations', where('tournament_id', '==', tournamentId)),
+      rows('match_results', where('match_id', '==', matchId)),
+      rows('wallet_transactions', where('match_id', '==', matchId), where('type', '==', 'prize')),
+    ]);
+    if (!match || Number(match.tournament_id) !== tournamentId) throw new Error('Match or tournament not found.');
+    const registrationByPlayer = new Map(registrations.map(r => [String(r.player_id), r]));
+    if (playerIds.some(id => !registrationByPlayer.has(String(id)))) {
+      throw new Error('Every player in the uploaded results must be registered for this tournament.');
+    }
+    const entries = playerIds.map((playerId, index) => {
+      const registration = registrationByPlayer.get(String(playerId));
+      const payoutPlayerId = Number(registration?.booked_by_player_id || playerId);
+      const totalPayout = money2(kills[index] * killAmounts[index] + rankPrizes[index]);
+      return {
+        id: newId(), match_id: matchId, player_id: playerId, rank_position: ranks[index],
+        kills: kills[index], kill_amount: money2(killAmounts[index]),
+        rank_prize_amount: money2(rankPrizes[index]), total_payout: totalPayout,
+        payout_player_id: payoutPlayerId,
+      };
+    });
+    const winner = entries.find(entry => entry.rank_position === 1);
+    if (!winner) throw new Error('Assign rank 1 to the match winner.');
+    const payouts = new Map<number, number>();
+    for (const entry of entries) if (entry.total_payout > 0) {
+      payouts.set(entry.payout_player_id, money2((payouts.get(entry.payout_player_id) || 0) + entry.total_payout));
+    }
+    const newPrizeRows = [...payouts.entries()].map(([playerId, amount]) => ({
+      id: newId(), player_id: playerId, type: 'prize', amount, status: 'approved',
+      reference_note: 'Match winnings', tournament_id: tournamentId, match_id: matchId,
+      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
+    }));
+    const matchRef = doc(db, 'matches', String(matchId));
+    const oldResultRefs = oldResults.map(result => doc(db, 'match_results', String(result.id)));
+    const oldPrizeRefs = oldPrizes.map(prize => doc(db, 'wallet_transactions', String(prize.id)));
+    const newWinnerId = winner.player_id;
+    await runTransaction(db, async tx => {
+      const matchSnap = await tx.get(matchRef);
+      const oldResultSnaps = await Promise.all(oldResultRefs.map(ref => tx.get(ref)));
+      const oldPrizeSnaps = await Promise.all(oldPrizeRefs.map(ref => tx.get(ref)));
+      if (!matchSnap.exists() || Number(matchSnap.data()?.tournament_id) !== tournamentId) {
+        throw new Error('The match changed while results were being saved. Refresh and try again.');
+      }
+      await updateMatchStatsInTransaction(tx, matchSnap.data(), 'completed', newWinnerId);
+      oldResultSnaps.forEach((snap, index) => { if (snap.exists()) tx.delete(oldResultRefs[index]); });
+      oldPrizeSnaps.forEach((snap, index) => { if (snap.exists()) tx.delete(oldPrizeRefs[index]); });
+      const now = new Date().toISOString();
+      entries.forEach(entry => tx.set(doc(db, 'match_results', String(entry.id)), {
+        ...entry, created_at: now, updated_at: now,
+      }));
+      newPrizeRows.forEach(prize => tx.set(doc(db, 'wallet_transactions', String(prize.id)), prize));
+      tx.update(matchRef, { winner_id: newWinnerId, status: 'completed', updated_at: now });
+    });
+    return entries.map(entry => ({ ...entry, payout_player_id: entry.payout_player_id }));
+  },
   // ---------------- match results, app version and public information ----------------
   loadMatchResults: async p => {
     const matchId=Number(p.matchId);

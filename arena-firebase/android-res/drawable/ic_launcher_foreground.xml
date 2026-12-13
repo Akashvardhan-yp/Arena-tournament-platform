@@ -1,7 +1,2 @@
 <?xml version="1.0" encoding="utf-8"?>
-<vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp" android:height="108dp" android:viewportWidth="240" android:viewportHeight="240">
-    <path android:pathData="M70,42 L170,42 L170,95 C170,130 150,155 120,160 C90,155 70,130 70,95 Z M70,60 L48,60 C32,60 32,95 48,110 L78,128 M170,60 L192,60 C208,60 208,95 192,110 L162,128 M108,160 L108,190 L90,208 L150,208 L132,190 L132,160 M78,210 L162,210"
-        android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="10"
-        android:strokeLineCap="round" android:strokeLineJoin="round"/>
-</vector>
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="240" android:viewportHeight="240"><path android:pathData="M70,42 L170,42 L170,95 C170,130 150,155 120,160 C90,155 70,130 70,95 Z M70,60 L48,60 C32,60 32,95 48,110 L78,128 M170,60 L192,60 C208,60 208,95 192,110 L162,128 M108,160 L108,190 L90,208 L150,208 L132,190 L132,160 M78,210 L162,210" android:fillColor="#00000000" android:strokeColor="#FFFFFFFF" android:strokeWidth="10" android:strokeLineCap="round" android:strokeLineJoin="round"/></vector>

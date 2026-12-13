@@ -16,7 +16,7 @@ export const holdPaidTournamentSlots = onCall(async req => {
     throw new HttpsError('permission-denied', 'An active player profile is required.');
   }
   const tournamentId = Number(req.data?.tournamentId);
-  const slots = Array.isArray(req.data?.slotNumbers)
+  const slots: number[] = Array.isArray(req.data?.slotNumbers)
     ? [...new Set<number>(req.data.slotNumbers.map((value: unknown) => Number(value)))] : [];
   if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
     || slots.some(slot => !Number.isSafeInteger(slot) || slot <= 0)) {
@@ -85,13 +85,13 @@ export const bookPaidTournamentSlot = onCall(async req => {
   const slots = Array.isArray(req.data?.slotNumbers)
     ? req.data.slotNumbers.map((value: unknown) => Number(value))
     : [Number(req.data?.slotNumber)];
-  const names = Array.isArray(req.data?.inGameNames)
+  const names: string[] = Array.isArray(req.data?.inGameNames)
     ? req.data.inGameNames.map((value: unknown) => String(value ?? '').trim().slice(0, 32))
     : [String(req.data?.inGameName || player.username || '').trim().slice(0, 32)];
-  const teamIndexes = Array.isArray(req.data?.teamIndexes)
+  const teamIndexes: (number | null)[] = Array.isArray(req.data?.teamIndexes)
     ? req.data.teamIndexes.map((value: unknown) => value == null || value === '' ? null : Number(value))
     : [req.data?.teamIndex == null || req.data.teamIndex === '' ? null : Number(req.data.teamIndex)];
-  const teamSlots = Array.isArray(req.data?.teamSlots)
+  const teamSlots: (string | null)[] = Array.isArray(req.data?.teamSlots)
     ? req.data.teamSlots.map((value: unknown) => value == null ? null : String(value).slice(0, 20))
     : [req.data?.teamSlot == null ? null : String(req.data.teamSlot).slice(0, 20)];
   const couponId = req.data?.couponId == null || req.data.couponId === '' ? null : Number(req.data.couponId);
@@ -224,7 +224,7 @@ export const bookPaidTournamentSlot = onCall(async req => {
     }
 
     let discountRemaining = discount;
-    const amounts = slots.map(() => {
+    const amounts: number[] = slots.map(() => {
       const applied = Math.min(fee, discountRemaining);
       discountRemaining = round2(discountRemaining - applied);
       return round2(fee - applied);

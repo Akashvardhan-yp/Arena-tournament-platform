@@ -354,6 +354,11 @@ export const core: Record<string, Handler> = {
       }
     }
     if(!tournament)return [];
+    const [game, mode] = await Promise.all([
+      tournament.game_id ? one('games', tournament.game_id) : null,
+      tournament.mode_id ? one('game_modes', tournament.mode_id) : null,
+    ]);
+    const resolvedTeamSize = Number(tournament.team_size_override || mode?.team_size || 1);
     const profile=await me(c);
     const registrations=c.isAdmin
       ?await rows('registrations',where('tournament_id','==',id))
@@ -371,8 +376,19 @@ export const core: Record<string, Handler> = {
       }
       room=await one('tournament_private_rooms',id);
     }
-    return [{...tournament,room_id:room?.room_id??null,room_password:room?.room_password??null,
-      room_code:room?.room_code??null,room_link:room?.room_link??null}];
+    return [{
+      ...tournament,
+      game_name: game?.name ?? null,
+      game_slug: game?.slug ?? null,
+      game_icon_url: game?.icon_url ?? null,
+      mode_name: mode?.name ?? null,
+      mode_type: mode?.mode_type ?? null,
+      team_size: Number.isFinite(resolvedTeamSize) && resolvedTeamSize > 0 ? resolvedTeamSize : 1,
+      room_id: room?.room_id ?? null,
+      room_password: room?.room_password ?? null,
+      room_code: room?.room_code ?? null,
+      room_link: room?.room_link ?? null,
+    }];
   },
 
   loadRegistrationsByTournament: async (p,c) => {

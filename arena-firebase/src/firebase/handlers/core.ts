@@ -2342,29 +2342,23 @@ export const core: Record<string, Handler> = {
     const dailyAmountCap = Number(economy.daily_withdrawal_amount_cap ?? 2000);
     const dailyRequestCap = Number(economy.daily_withdrawal_request_cap ?? 2);
     const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
+    const used = (await rows('wallet_transactions',
+      where('player_id', '==', profile.id),
+      where('type', '==', 'withdrawal'),
+      where('created_at', '>=', dayStart.toISOString())))
+      .filter(transaction => ['pending', 'approved'].includes(String(transaction.status)));
+    if (used.length >= dailyRequestCap) throw new Error('Daily withdrawal request limit reached.');
+    const usedAmount = used.reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
+    if (usedAmount + amount > dailyAmountCap) throw new Error('Daily withdrawal amount limit reached.');
     const id = newId();
     const requestRef = doc(db, 'wallet_transactions', String(id));
     const walletRef = doc(db, 'wallets', String(profile.id));
     const now = new Date().toISOString();
     const feePercent = Math.max(0, Number(economy.withdrawal_fee_percent || 0));
     const fee = Math.round(amount * feePercent) / 100;
-    const minRemaining = Math.max(0, Number(economy.min_balance_after_withdrawal ?? 1));
+    const minRemaining = Math.max(1, Number(economy.min_balance_after_withdrawal ?? 1));
     await runTransaction(db, async tx => {
-      const dailyWithdrawalQuery = query(
-        collection(db, 'wallet_transactions'),
-        where('player_id', '==', profile.id),
-        where('type', '==', 'withdrawal'),
-        where('created_at', '>=', dayStart.toISOString()),
-      );
-      const [walletSnap, usedSnap] = await Promise.all([
-        tx.get(walletRef),
-        tx.get(dailyWithdrawalQuery),
-      ]);
-      const used = usedSnap.docs.map(snapshot => snapshot.data())
-        .filter(transaction => ['pending', 'approved'].includes(String(transaction.status)));
-      if (used.length >= dailyRequestCap) throw new Error('Daily withdrawal request limit reached.');
-      const usedAmount = used.reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
-      if (usedAmount + amount > dailyAmountCap) throw new Error('Daily withdrawal amount limit reached.');
+      const walletSnap = await tx.get(walletRef);
       if (!walletSnap.exists()) throw new Error('Your wallet is not ready. Contact the administrator.');
       const winnings = Number(walletSnap.data().winnings || 0);
       if (amount > Math.round((winnings - minRemaining) * 100) / 100) {

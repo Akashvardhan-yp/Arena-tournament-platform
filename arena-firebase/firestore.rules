@@ -155,6 +155,29 @@ service cloud.firestore {
     match /referrals/{id} { allow read: if owns(resource.data.referrer_player_id) || owns(resource.data.referred_player_id) || isAdmin(); allow write: if false; }
     match /referral_payouts/{id} { allow read: if isAdmin(); allow write: if false; }
     match /affiliate_videos/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
+    match /daily_quest_claim_requests/{id} {
+      allow read: if isAdmin() || resource == null || owns(resource.data.player_id);
+      // Players may request the daily reward; only an admin can approve and credit it.
+      allow create: if isAdmin() || (
+        signedIn()
+        && request.resource.data.player_id is int
+        && owns(request.resource.data.player_id)
+        && id == indiaDayKey(request.resource.data.player_id)
+        && request.resource.data.id == id
+        && request.resource.data.status == 'pending'
+        && request.resource.data.quest_date is string
+        && request.resource.data.quest_date.size() == 10
+        && request.resource.data.join_count is int
+        && request.resource.data.win_count is int
+        && request.resource.data.kill_count is int
+        && request.resource.data.created_at == request.time
+        && request.resource.data.keys().hasOnly(['id','player_id','quest_date','status','join_count','win_count','kill_count','created_at'])
+        && exists(/databases/$(database)/documents/daily_quests/$(id))
+        && get(/databases/$(database)/documents/daily_quests/$(id)).data.checked_in == true
+        && get(/databases/$(database)/documents/daily_quests/$(id)).data.claimed == false
+      );
+      allow update, delete: if isAdmin();
+    }
     match /daily_quests/{id} {
       allow read: if owns(resource.data.player_id) || isAdmin();
       // One deterministic daily check-in, paired atomically with its 10-coin ledger row.

@@ -7,7 +7,6 @@ cancelArenaPassSubscription
 cancelTransferRequest
 castPollVote
 claimArenaPassMilestoneReward
-claimDailyCheckIn
 claimDailyQuestReward
 confirmAppVersion
 confirmFreeSlotBooking

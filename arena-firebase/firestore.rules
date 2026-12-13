@@ -33,12 +33,14 @@ service cloud.firestore {
           'winnings', 'last_withdrawal_request_id', 'updated_at'
         ])
         && request.resource.data.winnings is number
+        && request.resource.data.winnings >= 1
         && request.resource.data.winnings < resource.data.winnings
         && request.resource.data.last_withdrawal_request_id is string
         && !exists(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id))
         && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.type == 'withdrawal'
         && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.status == 'pending'
-        && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.player_id == resource.data.player_id
+        && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.player_id is number
+        && string(getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.player_id) == id
         && getAfter(/databases/$(database)/documents/wallet_transactions/$(request.resource.data.last_withdrawal_request_id)).data.amount
           == resource.data.winnings - request.resource.data.winnings
       ) || (
@@ -95,8 +97,11 @@ service cloud.firestore {
         && request.resource.data.amount is number
         && request.resource.data.amount >= 50
         && request.resource.data.fee_amount is number
+        && request.resource.data.fee_amount >= 0
         && request.resource.data.net_amount is number
+        && request.resource.data.net_amount >= 0
         && request.resource.data.net_amount <= request.resource.data.amount
+        && request.resource.data.payout_execution == 'manual'
         && request.resource.data.payout_method in ['upi', 'redeem_code']
         && request.resource.data.name is string
         && request.resource.data.name.size() >= 2
@@ -106,6 +111,7 @@ service cloud.firestore {
         && request.resource.data.cancellable_until > request.time
         && request.resource.data.id is number
         && id == string(request.resource.data.id)
+        && string(request.resource.data.player_id) == string(request.resource.data.player_id)
         && owns(request.resource.data.player_id)
         && exists(/databases/$(database)/documents/wallets/$(string(request.resource.data.player_id)))
         && getAfter(/databases/$(database)/documents/wallets/$(string(request.resource.data.player_id))).data.last_withdrawal_request_id == id
@@ -517,6 +523,7 @@ service cloud.firestore {
       allow read: if signedIn();
       allow create: if signedIn()
         && id == string(request.resource.data.id)
+        && string(request.resource.data.player_id) == string(request.resource.data.player_id)
         && owns(request.resource.data.player_id)
         && request.resource.data.player_uid == request.auth.uid
         && request.resource.data.keys().hasOnly(['id','video_id','player_id','player_uid','comment','created_at'])

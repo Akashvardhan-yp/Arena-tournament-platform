@@ -276,6 +276,8 @@ export const core: Record<string, Handler> = {
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
+    if(entryFee>0||entryCoins>0||p.isSundaySpecial===true)
+      throw new Error('The Firebase Spark edition can publish free standard tournaments only. Paid and coin-entry tournaments are paused to protect player funds.');
     const id=newId(), now=new Date().toISOString();
     const data={id,game_id:gameId,title,mode_id:modeId,status,entry_fee:entryFee,prize_pool:prizePool,
       max_participants:maxParticipants,rules:p.rules??null,banner_url:p.bannerUrl??null,
@@ -304,10 +306,16 @@ export const core: Record<string, Handler> = {
     if(modeId!==null&&(!Number.isInteger(modeId)||modeId<=0))throw new Error('Select a valid game mode');
     if(!['upcoming','live','completed','cancelled'].includes(status))throw new Error('Invalid tournament status');
     if(status==='cancelled'&&previous.status!=='cancelled'&&(Number(previous.entry_fee||0)>0||Number(previous.entry_coins||0)>0))
-      throw new Error('Cancellation of paid or coin-entry tournaments is paused until secure automatic refunds are available. No refund has been issued.');
+      throw new Error('This paid or coin-entry tournament cannot be cancelled on Firebase Spark because automatic refunds are unavailable. Do not delete it; contact the administrator.');
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
+    if(entryFee>0||entryCoins>0||p.isSundaySpecial===true)
+      throw new Error('The Firebase Spark edition can publish free standard tournaments only. Paid and coin-entry tournaments are paused.');
+    const registeredPlayers = await rows('registrations', where('tournament_id', '==', id));
+    if(registeredPlayers.length && (Number(previous.entry_fee||0)>0 || Number(previous.entry_coins||0)>0 || previous.is_sunday_special===true)
+      && (status==='cancelled' || entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)))
+      throw new Error('This tournament already has registered players with an entry cost. Its entry terms cannot be changed or cancelled on Firebase Spark because refunds need a trusted backend.');
     const data={id,game_id:gameId,title,mode_id:modeId,status,entry_fee:entryFee,prize_pool:prizePool,
       max_participants:maxParticipants,rules:p.rules??null,banner_url:p.bannerUrl??null,
       start_time:p.startTime??null,end_time:p.endTime??null,is_featured:!!p.isFeatured,
@@ -324,7 +332,10 @@ export const core: Record<string, Handler> = {
     adminOnly(c);
     const id=Number(p.id);
     if(!Number.isInteger(id)||id<=0)throw new Error('Invalid tournament');
-    if(!(await one('tournaments',id))&&!(await one('public_tournaments',id)))throw new Error('Tournament not found');
+    const tournament=await one('tournaments',id)??await one('public_tournaments',id);
+    if(!tournament)throw new Error('Tournament not found');
+    const registrations=await rows('registrations',where('tournament_id','==',id));
+    if(registrations.length)throw new Error('This tournament has registered players. It cannot be deleted on Firebase Spark; keep the records for player protection.');
     await Promise.all([
       remove('tournaments',id),remove('public_tournaments',id),remove('tournament_private_rooms',id),
     ]);

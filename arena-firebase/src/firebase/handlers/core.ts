@@ -104,7 +104,43 @@ const indiaCalendarDay = (offsetDays = 0) => {
   const date = new Date(midnightMs);
   return { key: date.toISOString().slice(0, 10), midnightMs };
 };
-const money2 = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
+const indiaDateKeyForValue = (value: any) => {
+  if (!value) return '';
+  const date = value?.toDate ? value.toDate() : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(date);
+  const part = (name: string) => parts.find(x => x.type === name)?.value || '';
+  return part('year') + '-' + part('month') + '-' + part('day');
+};
+
+const dailyQuestProgress = async (playerId: number) => {
+  const today = indiaCalendarDay(0);
+  const start = new Date(today.midnightMs - 330 * 60000);
+  const end = new Date(start.getTime() + 86400000);
+  const [quests, registrations, results, matches] = await Promise.all([
+    rows('daily_quests', where('player_id', '==', playerId)),
+    rows('registrations', where('player_id', '==', playerId)),
+    rows('match_results', where('player_id', '==', playerId)),
+    rows('matches', where('updated_at', '>=', start.toISOString()), where('updated_at', '<', end.toISOString())),
+  ]);
+  const quest = quests.find(q => String(q.quest_date || '').slice(0, 10) === today.key);
+  const matchIds = new Set(matches.filter(m => indiaDateKeyForValue(m.updated_at) === today.key).map(m => String(m.id)));
+  const resultsToday = results.filter(r => matchIds.has(String(r.match_id)));
+  const joinCount = registrations.filter(r => indiaDateKeyForValue(r.registered_at) === today.key).length;
+  const winCount = resultsToday.filter(r => Number(r.rank_position) <= 3).length;
+  const killCount = resultsToday.reduce((sum, r) => sum + Math.max(0, Number(r.kills) || 0), 0);
+  return {
+    dayId: String(playerId) + '_' + today.midnightMs,
+    questDate: today.key,
+    checkedIn: quest?.checked_in === true,
+    claimed: quest?.claimed === true,
+    joinCount, winCount, killCount,
+    eligible: quest?.checked_in === true && joinCount >= 5 && winCount >= 5 && killCount >= 15,
+  };
+};
+\nconst money2 = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
 
 /**
  * Spark-compatible cancellation settlement.
@@ -2342,12 +2378,13 @@ export const core: Record<string, Handler> = {
       const date = new Date(value);
       return !Number.isNaN(date.getTime()) && date >= start && date < end;
     };
-    const [quests, registrations, results, matches, coinTransactions] = await Promise.all([
+    const [quests, registrations, results, matches, coinTransactions, claimRequests] = await Promise.all([
       rows('daily_quests', where('player_id', '==', profile.id)),
       rows('registrations', where('player_id', '==', profile.id)),
       rows('match_results', where('player_id', '==', profile.id)),
       rows('matches', where('updated_at', '>=', start.toISOString()), where('updated_at', '<', end.toISOString())),
       rows('coin_transactions', where('player_id', '==', profile.id)),
+      rows('daily_quest_claim_requests', where('player_id', '==', profile.id)),
     ]);
     const todayKey = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
     const todayQuest = quests.find(q => String(q.quest_date).slice(0, 10) === todayKey);
@@ -2403,8 +2440,30 @@ export const core: Record<string, Handler> = {
     });
   },
   claimDailyQuestReward: async (_p, c) => {
-    if (!(await me(c))) throw new Error('Player profile not found.');
-    throw new Error('Daily quest coin rewards are paused on Firebase Spark until secure server verification is available.');
+    const profile = await me(c);
+    if (!profile) throw new Error('Player profile not found.');
+    const progress = await dailyQuestProgress(Number(profile.id));
+    if (!progress.checkedIn) throw new Error('Check in first to unlock the daily quest reward request.');
+    if (!progress.eligible) {
+      throw new Error(`Daily quest not complete yet. Join: ${progress.joinCount}/5, top-3 finishes: ${progress.winCount}/5, kills: ${progress.killCount}/15.`);
+    }
+    const questRef = doc(db, 'daily_quests', progress.dayId);
+    const requestRef = doc(db, 'daily_quest_claim_requests', progress.dayId);
+    return runTransaction(db, async tx => {
+      const [questSnap, requestSnap] = await Promise.all([tx.get(questRef), tx.get(requestRef)]);
+      if (!questSnap.exists() || questSnap.data()?.checked_in !== true) throw new Error('Daily check-in not found.');
+      if (questSnap.data()?.claimed === true) throw new Error('The 100-coin reward has already been claimed today.');
+      if (requestSnap.exists()) {
+        if (requestSnap.data()?.status === 'pending') return { success: true, alreadyPending: true };
+        throw new Error('A daily reward request already exists for today. Please contact an administrator.');
+      }
+      tx.set(requestRef, {
+        id: progress.dayId, player_id: Number(profile.id), quest_date: progress.questDate,
+        status: 'pending', join_count: progress.joinCount, win_count: progress.winCount,
+        kill_count: progress.killCount, created_at: serverTimestamp(),
+      });
+      return { success: true, requested: true, coinsRequested: 100 };
+    });
   },
   subscribeArenaPass: async (_p, c) => {
     if (!(await me(c))) throw new Error('Player profile not found.');
@@ -2828,6 +2887,62 @@ export const core: Record<string, Handler> = {
         status: approve ? 'approved' : 'rejected', reviewed_by: c.email, updated_at: now,
       });
       return { ok: true };
+    });
+  },
+
+  // ---------------- daily quest reward approval (Spark-safe manual review) ----------------
+  loadDailyQuestClaims: async (p, c) => {
+    adminOnly(c);
+    const [claims, players] = await Promise.all([
+      rows('daily_quest_claim_requests', orderBy('created_at', 'desc'), limit(200)),
+      rows('player_profiles'),
+    ]);
+    const byId = new Map(players.map(player => [String(player.id), player]));
+    return claims.filter(claim => !p.status || claim.status === p.status).map(claim => ({
+      ...claim,
+      username: byId.get(String(claim.player_id))?.username || 'Player',
+      user_email: byId.get(String(claim.player_id))?.user_email || '',
+    }));
+  },
+  reviewDailyQuestClaim: async (p, c) => {
+    adminOnly(c);
+    const id = String(p.id || '');
+    if (!id || !['approved', 'rejected'].includes(String(p.status))) throw new Error('Invalid daily quest review.');
+    const claimRef = doc(db, 'daily_quest_claim_requests', id);
+    const claimSnap = await getDoc(claimRef);
+    if (!claimSnap.exists() || claimSnap.data()?.status !== 'pending') throw new Error('This daily quest request is no longer pending.');
+    const claim = claimSnap.data();
+    const playerId = Number(claim.player_id);
+    if (!Number.isSafeInteger(playerId) || playerId <= 0) throw new Error('Invalid player reference.');
+    const approve = p.status === 'approved';
+    const progress = approve ? await dailyQuestProgress(playerId) : null;
+    if (approve && !progress?.eligible) {
+      throw new Error('Current verified records do not meet the daily quest requirements. The 100 coins were not awarded.');
+    }
+    const questRef = doc(db, 'daily_quests', id);
+    const coinRef = doc(db, 'coin_transactions', id + '_daily_quest_100');
+    return runTransaction(db, async tx => {
+      const [requestSnap, questSnap, coinSnap] = await Promise.all([
+        tx.get(claimRef), tx.get(questRef), tx.get(coinRef),
+      ]);
+      if (!requestSnap.exists() || requestSnap.data()?.status !== 'pending') throw new Error('This request has already been reviewed.');
+      if (!questSnap.exists() || questSnap.data()?.claimed === true) throw new Error('The daily quest is already claimed or unavailable.');
+      if (approve) {
+        if (coinSnap.exists()) throw new Error('A reward ledger entry already exists. No duplicate coins were added.');
+        const now = serverTimestamp();
+        tx.set(coinRef, {
+          id: id + '_daily_quest_100', player_id: playerId, type: 'daily_quest',
+          amount: 100, reference_note: 'Daily Quest reward',
+          expires_at: new Date(Date.now() + 28 * 86400000).toISOString(), created_at: now,
+        });
+        tx.update(questRef, { claimed: true, claimed_at: now, updated_at: now });
+      }
+      tx.update(claimRef, {
+        status: approve ? 'approved' : 'rejected', reviewed_by: c.email,
+        reviewed_at: serverTimestamp(), updated_at: serverTimestamp(),
+        ...(approve ? { verified_join_count: progress!.joinCount, verified_win_count: progress!.winCount, verified_kill_count: progress!.killCount } : {}),
+      });
+      return { ok: true, coinsAwarded: approve ? 100 : 0 };
     });
   },
 

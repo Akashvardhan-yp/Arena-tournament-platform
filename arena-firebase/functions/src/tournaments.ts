@@ -33,17 +33,17 @@ export const holdPaidTournamentSlots = onCall(async req => {
       tx.get(tournamentRef), tx.get(profileRef), tx.get(membershipRef),
       ...registrationRefs.map(ref => tx.get(ref)), ...lockRefs.map(ref => tx.get(ref)),
     ]);
-    if (!tournamentSnap.exists()) throw new HttpsError('not-found', 'Tournament not found.');
+    if (!tournamentSnap.exists) throw new HttpsError('not-found', 'Tournament not found.');
     const tournament = tournamentSnap.data() as any;
     if (Number(tournament.entry_fee || 0) <= 0 || Number(tournament.entry_coins || 0) !== 0
       || tournament.is_sunday_special === true) return { handled: false };
     if (!['upcoming', 'live'].includes(String(tournament.status))) {
       throw new HttpsError('failed-precondition', 'Tournament is not accepting bookings.');
     }
-    if (!profileSnap.exists() || profileSnap.data()?.status !== 'active') {
+    if (!profileSnap.exists || profileSnap.data()?.status !== 'active') {
       throw new HttpsError('permission-denied', 'Player account is not active.');
     }
-    if (membershipSnap.exists()) throw new HttpsError('already-exists', 'You have already joined this tournament.');
+    if (membershipSnap.exists) throw new HttpsError('already-exists', 'You have already joined this tournament.');
     const capacity = Number(tournament.max_participants || 0);
     const registrationSnaps = slotSnaps.slice(0, slots.length);
     const lockSnaps = slotSnaps.slice(slots.length);
@@ -52,8 +52,8 @@ export const holdPaidTournamentSlots = onCall(async req => {
     for (let i = 0; i < slots.length; i++) {
       const slot = slots[i], registration = registrationSnaps[i], lock = lockSnaps[i];
       if (capacity < 1 || slot > capacity) continue;
-      if (registration.exists()) continue;
-      if (lock.exists()) {
+      if (registration.exists) continue;
+      if (lock.exists) {
         const old = lock.data() as any;
         const oldExpiry = old.expires_at?.toDate ? old.expires_at.toDate().getTime() : new Date(old.expires_at || 0).getTime();
         if (String(old.locked_by_player_id) !== String(player.id) && oldExpiry > Date.now()) continue;
@@ -101,14 +101,14 @@ export const bookPaidTournamentSlot = onCall(async req => {
         tx.get(membershipRef), tx.get(lockRef),
       ]);
 
-    if (membershipSnap.exists() && registrationSnap.exists()) {
+    if (membershipSnap.exists && registrationSnap.exists) {
       return { success: true, duplicate: true, registration_id: registrationSnap.data()?.id };
     }
-    if (membershipSnap.exists() || registrationSnap.exists()) {
+    if (membershipSnap.exists || registrationSnap.exists) {
       throw new HttpsError('already-exists', 'A booking record already exists. Contact support before retrying.');
     }
-    if (!tournamentSnap.exists()) throw new HttpsError('not-found', 'Tournament not found.');
-    if (!profileSnap.exists() || profileSnap.data()?.status !== 'active') {
+    if (!tournamentSnap.exists) throw new HttpsError('not-found', 'Tournament not found.');
+    if (!profileSnap.exists || profileSnap.data()?.status !== 'active') {
       throw new HttpsError('permission-denied', 'Player account is not active.');
     }
 
@@ -124,7 +124,7 @@ export const bookPaidTournamentSlot = onCall(async req => {
     if (!Number.isSafeInteger(capacity) || capacity < 1 || slotNumber > capacity) {
       throw new HttpsError('invalid-argument', 'Selected slot is outside tournament capacity.');
     }
-    if (lockSnap.exists()) {
+    if (lockSnap.exists) {
       const lock = lockSnap.data() as any;
       if (String(lock.locked_by_player_id) !== String(player.id)) {
         throw new HttpsError('already-exists', 'This slot is currently held by another player.');
@@ -152,7 +152,7 @@ export const bookPaidTournamentSlot = onCall(async req => {
       player_id: player.id, registration_id: `${tournamentId}_${slotNumber}`,
       created_at: timestamp,
     });
-    if (lockSnap.exists()) tx.delete(lockRef);
+    if (lockSnap.exists) tx.delete(lockRef);
     tx.set(db.doc(`tournament_room_access/${tournamentId}_${uid}`), {
       id: `${tournamentId}_${uid}`, tournament_id: tournamentId, player_id: player.id,
       player_uid: uid, registration_id: `${tournamentId}_${slotNumber}`,
@@ -216,13 +216,13 @@ export const cancelTournamentAndRefund = onCall(async req => {
       const [tournamentSnap, registrationSnap, entrySnap, refundSnap, walletSnap] = await Promise.all([
         tx.get(publicRef), tx.get(row.ref), tx.get(entryRef), tx.get(refundRef), tx.get(wallet),
       ]);
-      if (!tournamentSnap.exists() || tournamentSnap.data()?.status !== 'cancelled') {
+      if (!tournamentSnap.exists || tournamentSnap.data()?.status !== 'cancelled') {
         throw new HttpsError('failed-precondition', 'Tournament cancellation is not confirmed.');
       }
-      if (!registrationSnap.exists()) return false;
+      if (!registrationSnap.exists) return false;
       const currentReg = registrationSnap.data() as any;
-      if (refundSnap.exists() || currentReg.refund_status === 'refunded') return false;
-      if (!entrySnap.exists()) throw new HttpsError('failed-precondition', 'Original entry ledger is missing.');
+      if (refundSnap.exists || currentReg.refund_status === 'refunded') return false;
+      if (!entrySnap.exists) throw new HttpsError('failed-precondition', 'Original entry ledger is missing.');
       const entry = entrySnap.data() as any;
       const split = entry.split;
       if (!split || !Number.isFinite(Number(split.deposit)) || !Number.isFinite(Number(split.bonus))

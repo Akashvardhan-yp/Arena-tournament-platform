@@ -197,11 +197,11 @@ export const cancelTournamentAndRefund = onCall(async req => {
     const amount = round2(Number(registration.amount_paid || 0));
     if (!Number.isSafeInteger(playerId) || playerId <= 0 || amount <= 0) { skipped++; continue; }
 
-    const playerLedger = await db.collection('wallet_transactions')
-      .where('player_id', '==', playerId).get();
-    const matchingEntry = playerLedger.docs.find(doc => {
+    const tournamentLedger = await db.collection('wallet_transactions')
+      .where('tournament_id', '==', tournamentId).get();
+    const matchingEntry = tournamentLedger.docs.find(doc => {
       const data = doc.data() as any;
-      return data.type === 'entry_fee' && Number(data.tournament_id) === tournamentId;
+      return data.type === 'entry_fee' && Number(data.player_id) === playerId;
     });
     if (!matchingEntry) {
       throw new HttpsError('failed-precondition',

@@ -155,6 +155,535 @@ service cloud.firestore {
     match /referrals/{id} { allow read: if owns(resource.data.referrer_player_id) || owns(resource.data.referred_player_id) || isAdmin(); allow write: if false; }
     match /referral_payouts/{id} { allow read: if isAdmin(); allow write: if false; }
     match /affiliate_videos/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
+    match /daily_quest_claim_requests/{id} {
+      allow read: if owns(resource.data.player_id) || isAdmin();
+      // Players can submit one daily claim request after checking in. Only admins
+      // can approve it and create the 100-coin ledger entry.
+      allow create: if isAdmin() || (
+        signedIn()
+        && request.resource.data.player_id is int
+        && owns(request.resource.data.player_id)
+        && id == indiaDayKey(request.resource.data.player_id)
+        && request.resource.data.id == id
+        && request.resource.data.status == 'pending'
+        && request.resource.data.quest_date is string
+        && request.resource.data.quest_date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}
+      allow read: if owns(resource.data.player_id) || isAdmin();
+      // One deterministic daily check-in, paired atomically with its 10-coin ledger row.
+      allow create: if isAdmin() || (
+        signedIn()
+        && request.resource.data.player_id is int
+        && owns(request.resource.data.player_id)
+        && id == indiaDayKey(request.resource.data.player_id)
+        && request.resource.data.id == id
+        && request.resource.data.checked_in == true
+        && request.resource.data.checkin_streak is int
+        && request.resource.data.checkin_streak >= 1
+        && request.resource.data.quest_date is string
+        && request.resource.data.quest_date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && request.resource.data.join_count == 0
+        && request.resource.data.win_count == 0
+        && request.resource.data.kill_count == 0
+        && request.resource.data.claimed == false
+        && request.resource.data.claimed_at == null
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time
+        && request.resource.data.keys().hasOnly([
+          'id', 'player_id', 'quest_date', 'checked_in', 'checkin_streak',
+          'join_count', 'win_count', 'kill_count', 'claimed', 'claimed_at',
+          'created_at', 'updated_at'
+        ])
+        && existsAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin'))
+        && getAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin')).data.player_id == request.resource.data.player_id
+        && getAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin')).data.type == 'checkin'
+        && getAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin')).data.amount == 10
+      );
+      allow update, delete: if isAdmin();
+    }
+    match /coin_transactions/{id} {
+      allow read: if owns(resource.data.player_id) || isAdmin();
+      // Only the paired once-per-India-day check-in coin entry is writable by a player.
+      allow create: if isAdmin() || (
+        signedIn()
+        && request.resource.data.player_id is int
+        && owns(request.resource.data.player_id)
+        && id == indiaDayKey(request.resource.data.player_id) + '_checkin'
+        && request.resource.data.id == id
+        && request.resource.data.type == 'checkin'
+        && request.resource.data.amount == 10
+        && request.resource.data.reference_note == 'Daily check-in'
+        && request.resource.data.expires_at is string
+        && request.resource.data.created_at == request.time
+        && request.resource.data.keys().hasOnly([
+          'id', 'player_id', 'type', 'amount', 'reference_note', 'expires_at', 'created_at'
+        ])
+        && existsAfter(/databases/$(database)/documents/daily_quests/$(indiaDayKey(request.resource.data.player_id)))
+        && getAfter(/databases/$(database)/documents/daily_quests/$(indiaDayKey(request.resource.data.player_id))).data.checked_in == true
+        && getAfter(/databases/$(database)/documents/daily_quests/$(indiaDayKey(request.resource.data.player_id))).data.player_id == request.resource.data.player_id
+      );
+      allow update, delete: if isAdmin();
+    }
+    match /notifications/{id} {
+      allow read: if owns(resource.data.player_id) || isAdmin();
+      allow update: if isAdmin() || (
+        owns(resource.data.player_id)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_read', 'read_at', 'updated_at'])
+        && request.resource.data.is_read == true
+      );
+      allow create, delete: if isAdmin();
+    }
+    match /arena_pass_subscriptions/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow write: if false;
+    }
+    match /arena_pass_discounted_entries/{id} {
+      allow read: if isAdmin() || owns(get(/databases/$(database)/documents/arena_pass_subscriptions/$(string(resource.data.subscription_id))).data.player_id);
+      allow write: if false;
+    }
+    match /pass_coupons/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow write: if false;
+    }
+    match /arena_pass_referral_rewards/{id} {
+      allow read: if isAdmin() || owns(resource.data.referrer_player_id);
+      allow write: if false;
+    }
+    match /payment_gateway_settings/{id} { allow read, write: if isAdmin(); }
+    match /settings_private/{id} { allow read, write: if isAdmin(); }
+    match /upi_payment_settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+    match /settings/{id} { allow read: if signedIn(); allow write: if isAdmin(); }
+
+    match /poll_options/{id} {
+      allow read: if signedIn();
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vote_count'])
+        && request.resource.data.vote_count == (('vote_count' in resource.data) ? resource.data.vote_count : 0) + 1
+        && existsAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid))
+        && getAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid)).data.option_id == resource.data.id
+        && getAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid)).data.player_uid == request.auth.uid;
+      allow create, delete: if isAdmin();
+    }
+    match /poll_votes/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && id == string(request.resource.data.poll_id) + '_' + request.auth.uid
+        && exists(/databases/$(database)/documents/polls/$(string(request.resource.data.poll_id)))
+        && (!('status' in get(/databases/$(database)/documents/polls/$(string(request.resource.data.poll_id))).data)
+          || get(/databases/$(database)/documents/polls/$(string(request.resource.data.poll_id))).data.status in ['open', 'active'])
+        && exists(/databases/$(database)/documents/poll_options/$(string(request.resource.data.option_id)))
+        && get(/databases/$(database)/documents/poll_options/$(string(request.resource.data.option_id))).data.poll_id == request.resource.data.poll_id
+        && request.resource.data.keys().hasOnly(['id', 'poll_id', 'option_id', 'player_id', 'player_uid', 'created_at']);
+      allow update, delete: if false;
+    }
+    match /giveaway_entries/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && id == string(request.resource.data.giveaway_id) + '_' + request.auth.uid
+        && exists(/databases/$(database)/documents/giveaways/$(string(request.resource.data.giveaway_id)))
+        && get(/databases/$(database)/documents/giveaways/$(string(request.resource.data.giveaway_id))).data.status == 'active'
+        && request.resource.data.keys().hasOnly(['id', 'giveaway_id', 'player_id', 'player_uid', 'created_at']);
+      allow update, delete: if isAdmin();
+    }
+    match /giveaways/{id} {
+      allow read: if signedIn();
+      allow update: if isAdmin() || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['entry_count', 'updated_at'])
+        && request.resource.data.entry_count == (('entry_count' in resource.data) ? resource.data.entry_count : 0) + 1
+        && existsAfter(/databases/$(database)/documents/giveaway_entries/$(string(resource.data.id) + '_' + request.auth.uid))
+        && getAfter(/databases/$(database)/documents/giveaway_entries/$(string(resource.data.id) + '_' + request.auth.uid)).data.giveaway_id == resource.data.id
+        && getAfter(/databases/$(database)/documents/giveaway_entries/$(string(resource.data.id) + '_' + request.auth.uid)).data.player_uid == request.auth.uid
+      );
+    }
+    match /support_conversations/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && id == string(request.resource.data.id)
+        && request.resource.data.status == 'bot'
+        && request.resource.data.admin_unread_count == 0
+        && request.resource.data.player_unread_count == 0
+        && request.resource.data.keys().hasOnly([
+          'id', 'player_id', 'status', 'last_message_preview', 'last_message_at',
+          'admin_unread_count', 'player_unread_count', 'created_at', 'updated_at'
+        ]);
+      allow update: if isAdmin() || (
+        owns(resource.data.player_id) && request.resource.data.player_id == resource.data.player_id
+        && (
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'last_message_preview', 'last_message_at', 'admin_unread_count', 'updated_at'
+          ]) && request.resource.data.admin_unread_count == resource.data.admin_unread_count + 1)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['player_unread_count', 'updated_at'])
+            && request.resource.data.player_unread_count == 0)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolved_at', 'updated_at'])
+            && request.resource.data.status == 'bot' && request.resource.data.resolved_at == null)
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'resolved_at', 'updated_at'])
+            && request.resource.data.status == 'awaiting_agent' && request.resource.data.resolved_at == null)
+        )
+      );
+      allow delete: if isAdmin();
+    }
+    match /support_messages/{id} {
+      allow read: if isAdmin() || owns(get(/databases/$(database)/documents/support_conversations/$(string(resource.data.conversation_id))).data.player_id);
+      allow create: if (
+        isAdmin() && request.resource.data.sender_type in ['admin', 'system']
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.body.size() <= 4000
+        && request.resource.data.keys().hasOnly(['id', 'conversation_id', 'sender_type', 'sender_label', 'body', 'created_at'])
+      ) || (
+        signedIn() && request.resource.data.sender_type in ['player', 'bot']
+        && request.resource.data.body is string
+        && request.resource.data.body.size() > 0
+        && request.resource.data.body.size() <= 4000
+        && get(/databases/$(database)/documents/support_conversations/$(string(request.resource.data.conversation_id))).data.player_id != null
+        && owns(get(/databases/$(database)/documents/support_conversations/$(string(request.resource.data.conversation_id))).data.player_id)
+        && request.resource.data.keys().hasOnly(['id', 'conversation_id', 'sender_type', 'sender_label', 'body', 'created_at'])
+      );
+      allow update, delete: if isAdmin();
+    }
+    match /store_addresses/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && request.resource.data.keys().hasOnly([
+          'id', 'player_id', 'full_name', 'phone', 'line1', 'line2', 'city', 'state', 'pincode',
+          'is_default', 'created_at', 'updated_at'
+        ]);
+      allow update: if isAdmin() || (
+        owns(resource.data.player_id)
+        && request.resource.data.player_id == resource.data.player_id
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'full_name', 'phone', 'line1', 'line2', 'city', 'state', 'pincode', 'is_default', 'updated_at'
+        ])
+      );
+      allow delete: if isAdmin() || owns(resource.data.player_id);
+    }
+    match /player_wishlists/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && id == string(request.resource.data.player_id) + '_' + string(request.resource.data.product_id)
+        && exists(/databases/$(database)/documents/store_products/$(string(request.resource.data.product_id)))
+        && get(/databases/$(database)/documents/store_products/$(string(request.resource.data.product_id))).data.is_active == true
+        && request.resource.data.keys().hasOnly(['id', 'player_id', 'product_id', 'created_at', 'updated_at']);
+      allow update: if false;
+      allow delete: if isAdmin() || owns(resource.data.player_id);
+    }
+    match /store_orders/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow update: if isAdmin()
+        && resource.data.status in ['processing', 'shipped']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'tracking_number', 'updated_at'])
+        && (
+          (resource.data.status == 'processing' && request.resource.data.status in ['shipped', 'cancelled'])
+          || (resource.data.status == 'shipped' && request.resource.data.status in ['delivered', 'cancelled'])
+        );
+      allow create, delete: if false;
+    }
+    match /coupon_orders/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow update: if isAdmin()
+        && resource.data.status == 'processing'
+        && request.resource.data.status in ['delivered', 'failed']
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'redeem_code', 'fulfilled_by', 'fulfilled_at', 'updated_at'])
+        && (request.resource.data.status != 'delivered'
+          || (request.resource.data.redeem_code is string && request.resource.data.redeem_code.size() >= 2
+            && request.resource.data.fulfilled_by == request.auth.token.email
+            && request.resource.data.fulfilled_at is string));
+      allow create, delete: if false;
+    }
+    match /store_order_items/{id} {
+      allow read: if isAdmin() || owns(get(/databases/$(database)/documents/store_orders/$(string(resource.data.order_id))).data.player_id);
+      allow write: if false;
+    }
+    match /coupon_order_items/{id} {
+      allow read: if isAdmin() || owns(get(/databases/$(database)/documents/coupon_orders/$(string(resource.data.order_id))).data.player_id);
+      allow write: if false;
+    }
+
+    match /slot_locks/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && owns(request.resource.data.locked_by_player_id)
+        && id == string(request.resource.data.tournament_id) + '_' + string(request.resource.data.slot_number)
+        && request.resource.data.keys().hasOnly(['id', 'tournament_id', 'slot_number', 'locked_by_player_id', 'expires_at', 'created_at', 'updated_at'])
+        && request.resource.data.expires_at > request.time
+        && request.resource.data.expires_at <= request.time + duration.value(6, 'm')
+        && exists(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id)))
+        && request.resource.data.slot_number > 0
+        && request.resource.data.slot_number <= get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.max_participants
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.status in ['upcoming', 'live']
+        && (!('entry_fee' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_fee == 0)
+        && (!('entry_coins' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_coins == 0)
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.is_sunday_special != true
+        && (!('category' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.category in ['open', 'normal', 'standard', 'free']);
+      allow update: if signedIn()
+        && owns(request.resource.data.locked_by_player_id)
+        && (owns(resource.data.locked_by_player_id) || resource.data.expires_at <= request.time)
+        && id == string(request.resource.data.tournament_id) + '_' + string(request.resource.data.slot_number)
+        && request.resource.data.keys().hasOnly(['id', 'tournament_id', 'slot_number', 'locked_by_player_id', 'expires_at', 'created_at', 'updated_at'])
+        && request.resource.data.expires_at > request.time
+        && request.resource.data.expires_at <= request.time + duration.value(6, 'm')
+        && exists(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id)))
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.status in ['upcoming', 'live']
+        && (!('entry_fee' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_fee == 0)
+        && (!('entry_coins' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_coins == 0)
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.is_sunday_special != true
+        && (!('category' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.category in ['open', 'normal', 'standard', 'free']);
+      allow delete: if isAdmin() || owns(resource.data.locked_by_player_id);
+    }
+    match /registrations/{id} {
+      // Player queries must be scoped to their own profile; admins retain full management access.
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && request.resource.data.booked_by_player_id == request.resource.data.player_id
+        && request.resource.data.amount_paid == 0
+        && request.resource.data.slot_number > 0
+        && id == string(request.resource.data.tournament_id) + '_' + string(request.resource.data.slot_number)
+        && exists(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id)))
+        && (!('entry_fee' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_fee == 0)
+        && (!('entry_coins' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.entry_coins == 0)
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.is_sunday_special != true
+        && get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.status in ['upcoming', 'live']
+        && request.resource.data.slot_number <= get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.max_participants
+        && (!('category' in get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data)
+          || get(/databases/$(database)/documents/public_tournaments/$(string(request.resource.data.tournament_id))).data.category in ['open', 'normal', 'standard', 'free'])
+        && get(/databases/$(database)/documents/slot_locks/$(string(request.resource.data.tournament_id) + '_' + string(request.resource.data.slot_number))).data.locked_by_player_id == request.resource.data.player_id
+        && get(/databases/$(database)/documents/slot_locks/$(string(request.resource.data.tournament_id) + '_' + string(request.resource.data.slot_number))).data.expires_at > request.time
+        && request.resource.data.keys().hasOnly([
+          'id', 'tournament_id', 'player_id', 'slot_number', 'team_index', 'team_slot',
+          'in_game_name', 'booked_by_player_id', 'amount_paid', 'registered_at', 'created_at', 'updated_at'
+        ]);
+      allow update, delete: if isAdmin();
+    }
+    match /player_profiles/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.user_email == request.auth.token.email
+        && request.resource.data.status == 'active'
+        && request.resource.data.total_wins == 0
+        && request.resource.data.total_matches == 0
+        && request.resource.data.points == 0
+        && request.resource.data.keys().hasOnly([
+          'id', 'uid', 'user_email', 'username', 'avatar_url', 'favorite_game_id', 'bio',
+          'status', 'total_wins', 'total_matches', 'points', 'referral_code',
+          'referred_by_player_id', 'created_at', 'updated_at'
+        ]);
+      allow update: if (
+          owns(id) && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['username', 'avatar_url', 'bio', 'favorite_game_id', 'birthday', 'updated_at'])
+        ) || (
+          signedIn() && request.auth.token.email_verified == true
+          && resource.data.user_email == request.auth.token.email
+          && !('uid' in resource.data)
+          && request.resource.data.uid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'updated_at'])
+        ) || (
+          isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_program_partner', 'partner_status', 'updated_at'])
+          && request.resource.data.is_program_partner is bool
+          && request.resource.data.partner_status in ['none', 'active', 'suspended']
+        ) || (
+          isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
+          && request.resource.data.status in ['active', 'suspended']
+        ) || (
+          isAdmin()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['total_matches', 'total_wins', 'points', 'updated_at'])
+          && request.resource.data.total_matches is int && request.resource.data.total_matches >= 0
+          && request.resource.data.total_wins is int && request.resource.data.total_wins >= 0
+          && request.resource.data.points is int && request.resource.data.points >= 0
+        );
+      allow delete: if isAdmin();
+    }
+
+    match /app_version_confirmations/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && exists(/databases/$(database)/documents/app_versions/$(string(request.resource.data.version_id)))
+        && id == string(request.resource.data.version_id) + '_' + string(request.resource.data.player_id);
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+    match /tournaments/{id} { allow read, write: if isAdmin(); }
+    match /public_tournaments/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /tournament_private_rooms/{id} {
+      allow read: if isAdmin() || (signedIn()
+        && exists(/databases/$(database)/documents/tournament_room_access/$(id + '_' + request.auth.uid)));
+      allow write: if isAdmin();
+    }
+    match /tournament_room_access/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if isAdmin() || (
+        signedIn()
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && id == string(request.resource.data.tournament_id) + '_' + request.auth.uid
+        && request.resource.data.keys().hasOnly(['id','tournament_id','player_id','player_uid','registration_id'])
+        && getAfter(/databases/$(database)/documents/registrations/$(request.resource.data.registration_id)).data.player_id == request.resource.data.player_id
+        && getAfter(/databases/$(database)/documents/registrations/$(request.resource.data.registration_id)).data.tournament_id == request.resource.data.tournament_id
+      );
+      allow update, delete: if isAdmin();
+    }
+    match /partner_program_videos/{id} {
+      allow read: if signedIn() && (
+        isAdmin() || resource.data.status == 'published' || owns(resource.data.player_id)
+      );
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['like_count'])
+        && request.resource.data.like_count is int
+        && (
+          (
+            request.resource.data.like_count == resource.data.like_count + 1
+            && existsAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid))
+            && !exists(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid))
+            && getAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.video_id == resource.data.id
+            && getAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.player_uid == request.auth.uid
+            && owns(getAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.player_id)
+          )
+          || (
+            resource.data.like_count > 0
+            && request.resource.data.like_count == resource.data.like_count - 1
+            && exists(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid))
+            && get(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.player_uid == request.auth.uid
+            && owns(get(/databases/$(database)/documents/partner_program_video_likes/$(id + '_' + request.auth.uid)).data.player_id)
+          )
+        )
+      ) || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['comment_count','last_comment_id'])
+        && request.resource.data.comment_count == resource.data.comment_count + 1
+        && existsAfter(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id)))
+        && !exists(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id)))
+        && getAfter(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id))).data.video_id == resource.data.id
+        && getAfter(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id))).data.player_uid == request.auth.uid
+        && owns(getAfter(/databases/$(database)/documents/partner_program_video_comments/$(string(request.resource.data.last_comment_id))).data.player_id)
+      ) || (
+        signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['view_count'])
+        && request.resource.data.view_count == resource.data.view_count + 1
+        && existsAfter(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid))
+        && !exists(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid))
+        && getAfter(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid)).data.video_id == resource.data.id
+        && getAfter(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid)).data.player_uid == request.auth.uid
+        && owns(getAfter(/databases/$(database)/documents/partner_program_video_views/$(id + '_' + request.auth.uid)).data.player_id)
+      );
+    }
+    match /partner_program_video_comments/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && id == string(request.resource.data.id)
+        && string(request.resource.data.player_id) == string(request.resource.data.player_id)
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['id','video_id','player_id','player_uid','comment','created_at'])
+        && request.resource.data.comment is string
+        && request.resource.data.comment.size() > 0
+        && request.resource.data.comment.size() <= 1000
+        && exists(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id)))
+        && get(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id))).data.status == 'published';
+      allow update: if false;
+      allow delete: if isAdmin();
+    }
+    match /partner_program_video_likes/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && id == string(request.resource.data.video_id) + '_' + request.auth.uid
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['id','video_id','player_id','player_uid','created_at'])
+        && exists(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id)))
+        && get(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id))).data.status == 'published';
+      allow update: if false;
+      allow delete: if signedIn()
+        && id == string(resource.data.video_id) + '_' + request.auth.uid
+        && resource.data.player_uid == request.auth.uid
+        && owns(resource.data.player_id);
+    }
+    match /partner_program_video_views/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn()
+        && id == string(request.resource.data.video_id) + '_' + request.auth.uid
+        && owns(request.resource.data.player_id)
+        && request.resource.data.player_uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['id','video_id','player_id','player_uid','created_at'])
+        && exists(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id)))
+        && get(/databases/$(database)/documents/partner_program_videos/$(string(request.resource.data.video_id))).data.status == 'published';
+      allow update, delete: if false;
+    }
+    match /partner_program_applications/{id} {
+      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow create: if signedIn()
+        && owns(request.resource.data.player_id)
+        && id == string(request.resource.data.id)
+        && request.resource.data.status == 'pending'
+        && request.resource.data.terms_version_accepted is int
+        && request.resource.data.keys().hasOnly([
+          'id','player_id','channel_name','platform_links','audience_size','pitch','status',
+          'terms_version_accepted','terms_accepted_at','reviewed_by','review_note','reviewed_at',
+          'created_at','updated_at'
+        ])
+        && request.resource.data.channel_name is string
+        && request.resource.data.pitch is string;
+      allow update: if isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'status','review_note','reviewed_by','reviewed_at','updated_at'
+        ])
+        && request.resource.data.status in ['approved','rejected'];
+      allow delete: if isAdmin();
+    }
+    match /partner_program_status_events/{id} {
+      allow read, write: if isAdmin();
+    }
+    match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /{col}/{id} {
+      allow read: if col.matches('web_.*') || col == 'app_versions'
+        || [
+          'site_settings', 'faq_items', 'site_games', 'social_links', 'stat_tiles', 'trust_badges',
+          'content_blocks', 'featured_tournament', 'contact_info', 'support_faq_items',
+          'other_platforms_drawbacks', 'recommended_features', 'platform_terms', 'partner_program_terms',
+          'public_tournaments',
+          'partners', 'partner_benefits',
+          'store_categories', 'store_products', 'store_product_variants'
+        ].hasAny([col])
+        || (signedIn() && !isPrivateCollection(col));
+      allow write: if isAdmin();
+    }
+  }
+})
+        && request.resource.data.join_count is int
+        && request.resource.data.win_count is int
+        && request.resource.data.kill_count is int
+        && request.resource.data.created_at == request.time
+        && request.resource.data.keys().hasOnly([
+          'id', 'player_id', 'quest_date', 'status', 'join_count',
+          'win_count', 'kill_count', 'created_at'
+        ])
+        && exists(/databases/$(database)/documents/daily_quests/$(id))
+        && get(/databases/$(database)/documents/daily_quests/$(id)).data.checked_in == true
+        && get(/databases/$(database)/documents/daily_quests/$(id)).data.claimed == false
+      );
+      allow update, delete: if isAdmin();
+    }
     match /daily_quests/{id} {
       allow read: if owns(resource.data.player_id) || isAdmin();
       // One deterministic daily check-in, paired atomically with its 10-coin ledger row.

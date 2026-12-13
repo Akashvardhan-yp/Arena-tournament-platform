@@ -47,7 +47,7 @@ export default function Home() {
   );
 
   const hero = useMemo(() => blocks?.find((b: ContentBlock) => b.block_key === 'hero_banner'), [blocks]);
-  const heroTitle = hero?.title?.replace(/Arena League/gi, 'EsportsArena') ?? 'Welcome to EsportsArena';
+  const heroTitle = hero?.title?.replace(/EsportsArena/gi, 'Arena League') ?? 'Welcome to Arena League';
   const heroSubtitle = hero?.subtitle ?? 'Join daily tournaments, compete with the best, and win exciting prizes!';
   const balance = balanceRows?.[0]?.balance ?? 0;
   const rank = rankRows?.[0]?.rank ?? null;

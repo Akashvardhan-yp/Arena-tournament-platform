@@ -13,6 +13,7 @@ type QuestRow = {
   checked_in: boolean;
   checkin_streak: number;
   claimed: boolean;
+  claim_pending?: boolean;
   join_count: number;
   win_count: number;
   kill_count: number;
@@ -58,12 +59,13 @@ export default function DailyQuest({
   const winCount = quest?.win_count ?? 0;
   const killCount = quest?.kill_count ?? 0;
   const claimed = quest?.claimed ?? false;
+  const claimPending = quest?.claim_pending ?? false;
   const coinBalance = quest?.coin_balance ?? 0;
 
   const joinTaskDone = joinCount >= JOIN_GOAL;
   const winTaskDone = winCount >= WIN_GOAL;
   const killTaskDone = killCount >= KILL_GOAL;
-  const canClaim = checkedIn && joinTaskDone && winTaskDone && killTaskDone && !claimed;
+  const canClaim = checkedIn && joinTaskDone && winTaskDone && killTaskDone && !claimed && !claimPending;
 
   const progressPct = useMemo(() => {
     const parts = [
@@ -91,8 +93,8 @@ export default function DailyQuest({
 
   const handleClaim = async () => {
     try {
-      await claimReward({ playerId });
-      toast.success(`Claimed ${TOTAL_CLAIM_REWARD} coins!`);
+      const result = await claimReward({ playerId });
+      toast.success(result?.alreadyPending ? 'Your 100-coin reward request is already awaiting admin review.' : 'Your 100-coin reward request was sent for admin verification.');
       onRefresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Reward could not be claimed. Please try again.');
@@ -186,14 +188,16 @@ export default function DailyQuest({
           <Button className="w-full bg-brand-gradient text-white hover:opacity-90" disabled={!canClaim || claiming} onClick={handleClaim}>
             {claimed
               ? 'Reward claimed today'
+              : claimPending
+              ? 'Awaiting admin approval'
               : claiming
-              ? 'Claiming...'
+              ? 'Submitting request...'
               : canClaim
-              ? `Claim ${TOTAL_CLAIM_REWARD} coins`
+              ? `Request ${TOTAL_CLAIM_REWARD} coins`
               : 'Complete quest to claim'}
           </Button>
           <p className="mt-2 text-center text-[11px] text-muted-foreground">
-            Coins can only be used to join Sunday Special matches.
+            Eligible claims are checked by an administrator before the 100 coins are added. Coins can only be used to join Sunday Special matches.
           </p>
         </CardContent>
       </Card>

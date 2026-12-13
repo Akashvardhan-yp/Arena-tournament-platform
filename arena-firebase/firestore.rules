@@ -18,7 +18,7 @@ service cloud.firestore {
     function isPrivateCollection(col) {
       return [
         'wallets', 'wallet_transactions', 'referrals', 'referral_payouts', 'affiliate_videos',
-        'notifications', 'daily_quests', 'coin_transactions', 'app_version_confirmations',
+        'notifications', 'daily_quests', 'daily_quest_claim_requests', 'coin_transactions', 'app_version_confirmations',
         'arena_pass_subscriptions', 'arena_pass_discounted_entries', 'pass_coupons', 'arena_pass_referral_rewards',
         'tournaments','tournament_private_rooms','tournament_room_access', 'slot_locks', 'payment_gateway_settings', 'settings_private',
         'support_conversations', 'support_messages', 'poll_votes', 'giveaway_entries', 'store_addresses', 'player_wishlists',

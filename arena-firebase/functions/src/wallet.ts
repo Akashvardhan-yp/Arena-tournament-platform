@@ -9,9 +9,15 @@ import { createGatewayOrder } from './gateways';
 // ---------------------------------------------------------------- profile
 export const createProfile = onCall(async req => {
   const { uid, email } = requireAuth(req);
+  if (req.auth?.token.email_verified !== true) throw new HttpsError('failed-precondition', 'Verify your email before creating a player profile.');
   const eco = await getEconomy();
   const existing = await db.collection('player_profiles').where('user_email', '==', email).limit(1).get();
-  if (!existing.empty) return { id: existing.docs[0].data().id };
+  if (!existing.empty) {
+    const existingProfile = existing.docs[0];
+    if (existingProfile.data().uid && existingProfile.data().uid !== uid) throw new HttpsError('permission-denied', 'This player profile belongs to another account.');
+    if (!existingProfile.data().uid) await existingProfile.ref.update({ uid, updated_at: now() });
+    return { id: existingProfile.data().id };
+  }
 
   const username = String(req.data?.username || email.split('@')[0]).slice(0, 40);
   const refCode = req.data?.referredByCode ? String(req.data.referredByCode) : null;

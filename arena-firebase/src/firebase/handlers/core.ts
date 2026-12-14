@@ -192,7 +192,7 @@ export const core: Record<string, Handler> = {
   uploadPartnerProgramVideo: async () => {
     ensureFirebaseStorageUploadsEnabled();
     throw new Error('Partner video uploads are not enabled in the Firebase Spark build. Use a hosted video URL instead.');
-  }
+  },
   // ---------------- profile ----------------
   loadMyProfile: async (p, c) => {
     const pr = await me(c); if (!pr) return [];

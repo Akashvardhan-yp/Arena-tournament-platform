@@ -46,20 +46,23 @@ export const createProfile = onCall(async req => {
       referred_by_player_id: referrer?.id ?? null, is_program_partner: false,
       created_at: timestamp, updated_at: timestamp,
     });
-    tx.create(wallet, { deposit: 0, winnings: 0, bonus: 0, updated_at: timestamp });
     let buckets = { deposit: 0, winnings: 0, bonus: 0 };
-    if (eco.bonus.signup_bonus > 0) {
-      buckets = creditInTx(tx, { player_id: id, type: 'bonus', amount: eco.bonus.signup_bonus, bucket: 'bonus', reference_note: 'Welcome bonus' }, buckets);
-      notifyInTx(tx, id, 'Welcome bonus', `₹${eco.bonus.signup_bonus} bonus credited.`, 'success');
+    const referralWelcome = referrer ? Number(eco.referral.referred_signup_reward || 0) : 0;
+    const totalWelcomeBonus = round2(Number(eco.bonus.signup_bonus || 0) + referralWelcome);
+    if (totalWelcomeBonus > 0) {
+      buckets = creditInTx(tx, {
+        player_id: id, type: 'bonus', amount: totalWelcomeBonus, bucket: 'bonus',
+        reference_note: referrer ? 'Welcome and referral bonus' : 'Welcome bonus',
+      }, buckets);
+      notifyInTx(tx, id, 'Welcome bonus', `₹${totalWelcomeBonus} bonus credited.`, 'success');
+    } else {
+      tx.create(wallet, { deposit: 0, winnings: 0, bonus: 0, updated_at: timestamp });
     }
     if (referrer) {
       tx.create(db.doc(`referrals/${id}`), {
         id, referrer_player_id: referrer.id, referred_player_id: id, status: 'joined',
         month: timestamp.slice(0, 7), created_at: timestamp, first_deposit_paid: false,
       });
-      if (eco.referral.referred_signup_reward > 0) {
-        buckets = creditInTx(tx, { player_id: id, type: 'bonus', amount: eco.referral.referred_signup_reward, bucket: 'bonus', reference_note: 'Referral welcome bonus' }, buckets);
-      }
       if (eco.referral.referrer_signup_reward > 0) {
         creditInTx(tx, {
           player_id: Number(referrer.id), type: 'bonus', amount: eco.referral.referrer_signup_reward,

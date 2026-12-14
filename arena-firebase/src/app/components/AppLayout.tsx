@@ -48,14 +48,15 @@ const playerNav = [
   { to: '/profile', label: 'Profile', icon: User },
 ];
 
-const adminNav = [
-  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true },
-  { to: '/admin/games', label: 'Games', icon: Gamepad2 },
-  { to: '/admin/game-modes', label: 'Game Modes', icon: ListTree },
-  { to: '/admin/tournaments', label: 'Tournaments', icon: Swords },
-  { to: '/admin/tournament-schedules', label: 'Tournament Schedules', icon: CalendarClock },
-  { to: '/admin/users', label: 'Users', icon: Users },
-  { to: '/admin/wallet', label: 'Wallet Approvals', icon: Wallet },
+const adminNav: Array<{ to: string; label: string; icon: typeof LayoutDashboard; end?: boolean; permission?: string; adminOnly?: boolean }> = [
+  { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true, permission: 'dashboard' },
+  { to: '/admin/staff', label: 'Staff Management', icon: UserCog, adminOnly: true },
+  { to: '/admin/games', label: 'Games', icon: Gamepad2, permission: 'games' },
+  { to: '/admin/game-modes', label: 'Game Modes', icon: ListTree, permission: 'games' },
+  { to: '/admin/tournaments', label: 'Tournaments', icon: Swords, permission: 'tournaments' },
+  { to: '/admin/tournament-schedules', label: 'Tournament Schedules', icon: CalendarClock, permission: 'tournament_schedules' },
+  { to: '/admin/users', label: 'Users', icon: Users, permission: 'users' },
+  { to: '/admin/wallet', label: 'Wallet Approvals', icon: Wallet, permission: 'wallet_approvals' },
   { to: '/admin/payment-settings', label: 'Payment Settings', icon: QrCode },
   { to: '/admin/coupon-brands', label: 'Coupon Brands', icon: Ticket },
   { to: '/admin/coupon-orders', label: 'Coupon Orders', icon: Ticket },
@@ -63,7 +64,7 @@ const adminNav = [
   { to: '/admin/store-products', label: 'Store Products', icon: Package },
   { to: '/admin/store-orders', label: 'Store Orders', icon: Package },
   { to: '/admin/arena-pass', label: 'Arena Pass', icon: Crown },
-  { to: '/admin/community', label: 'Community', icon: Megaphone },
+  { to: '/admin/community', label: 'Community', icon: Megaphone, permission: 'community' },
   { to: '/admin/partners', label: 'Partners & Sponsorship', icon: Handshake },
   { to: '/admin/social-media', label: 'Social Media & Networks', icon: Share2 },
   { to: '/admin/economy', label: 'Economy & Rewards', icon: SlidersHorizontal },
@@ -88,6 +89,10 @@ export default function AppLayout() {
     user.roles?.some(r => ['admin', 'moderator'].includes(r.toLowerCase()))
     || (user.email?.trim().toLowerCase() === 'akashvardhan2006@gmail.com' && user.emailVerified)
   );
+  const staffPermissions = user?.staffPermissions ?? [];
+  const isStaff = !isAdmin && staffPermissions.length > 0;
+  const showAdmin = isAdmin || isStaff;
+  const visibleAdminNav = isAdmin ? adminNav : adminNav.filter(item => !item.adminOnly && !!item.permission && staffPermissions.includes(item.permission));
   const [moreOpen, setMoreOpen] = useState(false);
   const [theme, setTheme] = useState<'light' | 'dark'>('light');
   useEffect(() => {
@@ -192,7 +197,7 @@ export default function AppLayout() {
               <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Admin
               </p>
-              {adminNav.map(item => (
+              {visibleAdminNav.map(item => (
                 <NavLink
                   key={item.to}
                   to={item.to}

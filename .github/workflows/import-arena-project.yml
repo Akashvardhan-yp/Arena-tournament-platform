@@ -223,6 +223,21 @@ jobs:
           npm install
           npm run typecheck
           npx cap add android
+          # Support Android 6.0 (API 23) and newer; Capacitor 6 requires API 22+.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          variables = Path("android/variables.gradle")
+          if not variables.is_file():
+              raise SystemExit("Capacitor variables.gradle is missing")
+          source = variables.read_text()
+          match = re.search(r"minSdkVersion\s*=\s*\d+", source)
+          if not match:
+              raise SystemExit("Could not locate generated minSdkVersion")
+          source = source[:match.start()] + "minSdkVersion = 23" + source[match.end():]
+          variables.write_text(source)
+          print("Configured minimum Android version: 6.0 (API 23).")
+          PY
           # Install the Arena League trophy icon in adaptive and density-specific Android resources.
           cp -R android-res/. android/app/src/main/res/
           # Generate real density-specific launcher PNGs as well as the adaptive vector icon.
@@ -590,6 +605,30 @@ jobs:
           disable-animations: true
           script: |
             bash .github/scripts/smoke-test-arena-android.sh
+      - name: Smoke-test APK launch on Android 6 emulator (minimum supported)
+        timeout-minutes: 8
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 23
+          target: google_apis
+          arch: x86_64
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 360
+          disable-animations: true
+          script: |
+            ANDROID_API_LEVEL=23 bash .github/scripts/smoke-test-arena-android.sh
+      - name: Smoke-test APK launch on Android 15 emulator
+        timeout-minutes: 8
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          disable-linux-hw-accel: false
+          emulator-boot-timeout: 360
+          disable-animations: true
+          script: |
+            ANDROID_API_LEVEL=35 bash .github/scripts/smoke-test-arena-android.sh
       - name: Publish Android APK on GitHub Releases
         uses: softprops/action-gh-release@v2
         with:

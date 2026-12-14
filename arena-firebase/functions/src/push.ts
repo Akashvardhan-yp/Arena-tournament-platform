@@ -1,5 +1,6 @@
 import { getMessaging } from 'firebase-admin/messaging';
-import { onDocumentCreated } from 'firebase-functions/v2/firestore';
+import { onDocumentCreated, onDocumentUpdated } from 'firebase-functions/v2/firestore';
+import { now, newId } from './common';
 import { onCall } from 'firebase-functions/v2/https';
 import { db, HttpsError, requireAdmin } from './common';
 
@@ -54,4 +55,26 @@ export const sendAdminAnnouncement = onCall(async request => {
     failed += result.failureCount;
   }
   return { sent, failed };
+});
+
+export const notifyTournamentStart = onDocumentUpdated('public_tournaments/{tournamentId}', async event => {
+  const before = event.data?.before.data() as any;
+  const after = event.data?.after.data() as any;
+  if (!before || !after || before.status === 'live' || after.status !== 'live') return;
+  const tournamentId = Number(event.params.tournamentId);
+  const registrations = await db.collection('registrations').where('tournament_id', '==', tournamentId).get();
+  const playerIds = [...new Set(registrations.docs.map(doc => Number(doc.data().player_id))
+    .filter(id => Number.isSafeInteger(id) && id > 0))];
+  for (let offset = 0; offset < playerIds.length; offset += 400) {
+    const batch = db.batch();
+    for (const playerId of playerIds.slice(offset, offset + 400)) {
+      const ref = db.doc(`notifications/${newId()}`);
+      batch.set(ref, {
+        id: ref.id, player_id: playerId, title: 'Tournament started',
+        message: `${String(after.title || 'Your tournament')} is now live. Open Arena League for match details.`,
+        type: 'tournament', is_read: false, created_at: now(),
+      });
+    }
+    await batch.commit();
+  }
 });

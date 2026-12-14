@@ -102,7 +102,7 @@ jobs:
 
 
   functions-check:
-    name: Build and deploy Firebase Cloud Functions
+    name: Validate Firebase Functions (Spark plan - no deployment)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -112,42 +112,12 @@ jobs:
       - name: Install Functions dependencies
         working-directory: arena-firebase/functions
         run: npm install
-      - name: Compile Firebase Cloud Functions
+      - name: Compile Firebase Functions
         working-directory: arena-firebase/functions
         run: npm run build
-      - name: Deploy Firebase Cloud Functions
-        working-directory: arena-firebase
-        env:
-          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-          FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+      - name: Explain Spark plan limitation
         run: |
-          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FIREBASE_PROJECT_ID" ]; then
-            echo "::error::Firebase deployment secrets are missing."
-            exit 1
-          fi
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
-          npx --yes firebase-tools deploy --only functions --project "$FIREBASE_PROJECT_ID" --non-interactive
-      - name: Deploy Firestore indexes when index-admin permission is granted
-        if: ${{ vars.DEPLOY_FIRESTORE_INDEXES == 'true' }}
-        working-directory: arena-firebase
-        env:
-          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-          FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
-        run: |
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
-          npx --yes firebase-tools deploy --only firestore:indexes --project "$FIREBASE_PROJECT_ID" --non-interactive
-      - name: Deploy Firebase Storage rules when the Storage API is enabled
-        if: ${{ vars.DEPLOY_STORAGE_RULES == 'true' }}
-        working-directory: arena-firebase
-        env:
-          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
-          FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
-        run: |
-          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
-          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
-          npx --yes firebase-tools deploy --only storage --project "$FIREBASE_PROJECT_ID" --non-interactive
+          echo "::notice::Firebase Functions compile successfully, but deployment is intentionally skipped for Firebase Spark. Deploying Cloud Functions requires the Blaze billing plan."
 
   android-apk:
     name: Build Android APK

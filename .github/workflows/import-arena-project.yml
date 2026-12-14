@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 20
-      - name: Validate Firebase web configuration
+      - name: Validate Firebase and Google Android configuration
         env:
           VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
           VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
@@ -33,8 +33,10 @@ jobs:
           VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
           VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
           VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID; do
+          for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID GOOGLE_WEB_CLIENT_ID GOOGLE_SERVICES_JSON_BASE64; do
             value="${!key}"
             value="${value#"${value%%[![:space:]]*}"}"
             value="${value%"${value##*[![:space:]]}"}"
@@ -153,6 +155,14 @@ jobs:
             echo "::error::Firebase project secret does not match the Arena League project."
             exit 1
           fi
+          if [[ ! "$GOOGLE_WEB_CLIENT_ID" =~ ^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]]; then
+            echo "::error::GOOGLE_WEB_CLIENT_ID must be the OAuth 2.0 Web application client ID from Google Cloud Console."
+            exit 1
+          fi
+          if ! printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode >/dev/null 2>&1; then
+            echo "::error::GOOGLE_SERVICES_JSON_BASE64 must be the base64-encoded google-services.json from Firebase."
+            exit 1
+          fi
       - name: Install app dependencies and add Android platform
         working-directory: arena-firebase
         run: |
@@ -248,16 +258,65 @@ jobs:
                   raise SystemExit("Could not safely patch MainActivity.java")
               p.write_text(s)
           PY
+      - name: Configure native Firebase and Google Sign-In
+        working-directory: arena-firebase
+        env:
+          GOOGLE_WEB_CLIENT_ID: \${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_SERVICES_JSON_BASE64: \${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, re
+          from pathlib import Path
+          raw = base64.b64decode(os.environ['GOOGLE_SERVICES_JSON_BASE64'], validate=True)
+          config = json.loads(raw)
+          if config.get('project_info', {}).get('project_id') != 'arena-tournament-ece06':
+              raise SystemExit('google-services.json belongs to a different Firebase project.')
+          clients = config.get('client', [])
+          matching = [c for c in clients if c.get('client_info', {}).get('android_client_info', {}).get('package_name') == 'com.arenaleague.app']
+          if not matching:
+              raise SystemExit('google-services.json has no Android client for package com.arenaleague.app. Register this Android app in Firebase and download a fresh file.')
+          app = Path('android/app')
+          app.mkdir(parents=True, exist_ok=True)
+          (app / 'google-services.json').write_bytes(raw)
+          values = Path('android/app/src/main/res/values')
+          values.mkdir(parents=True, exist_ok=True)
+          strings = values / 'strings.xml'
+          content = strings.read_text() if strings.exists() else '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n</resources>\n'
+          content = re.sub(r'<string name="server_client_id">.*?</string>\s*', '', content)
+          content = content.replace('</resources>', '<string name="server_client_id">' + os.environ['GOOGLE_WEB_CLIENT_ID'] + '</string>\n</resources>')
+          strings.write_text(content)
+          print('Validated native Firebase config and wrote server_client_id.')
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          root = Path('android/build.gradle')
+          app = Path('android/app/build.gradle')
+          if not root.is_file() or not app.is_file():
+              raise SystemExit('Generated Android Gradle files are missing.')
+          root_text = root.read_text()
+          if 'com.google.gms:google-services' not in root_text:
+              match = re.search(r'(buildscript\s*\{[\s\S]*?dependencies\s*\{)', root_text)
+              if not match:
+                  raise SystemExit('Could not locate Android root Gradle buildscript dependencies.')
+              root_text = root_text[:match.end()] + "\n        classpath 'com.google.gms:google-services:4.4.2'" + root_text[match.end():]
+              root.write_text(root_text)
+          app_text = app.read_text()
+          if "com.google.gms.google-services" not in app_text:
+              app.write_text(app_text + "\napply plugin: 'com.google.gms.google-services'\n")
+          print('Google Services Gradle plugin configured.')
+          PY
       - name: Build Android debug APK
         working-directory: arena-firebase
         env:
-          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
-          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
-          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
-          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
-          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
-          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
-          VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          VITE_FB_API_KEY: \${{ secrets.VITE_FB_API_KEY }}
+          VITE_FB_AUTH_DOMAIN: \${{ secrets.VITE_FB_AUTH_DOMAIN }}
+          VITE_FB_PROJECT_ID: \${{ secrets.VITE_FB_PROJECT_ID }}
+          VITE_FB_STORAGE_BUCKET: \${{ secrets.VITE_FB_STORAGE_BUCKET }}
+          VITE_FB_SENDER_ID: \${{ secrets.VITE_FB_SENDER_ID }}
+          VITE_FB_APP_ID: \${{ secrets.VITE_FB_APP_ID }}
+          GOOGLE_WEB_CLIENT_ID: \${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          VITE_GOOGLE_WEB_CLIENT_ID: \${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           # Sync web assets and native plugins first; then re-apply the launcher manifest
           # so Capacitor cannot replace the Arena League icon with its default Android icon.

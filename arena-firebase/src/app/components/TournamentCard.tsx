@@ -40,6 +40,7 @@ export default function TournamentCard({ tournament }: { tournament: Tournament 
             </div>
             <div className="flex shrink-0 flex-col items-end gap-1">
               <StatusBadge status={tournament.status} />
+              {tournament.category === 'igl' ? <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">IGL SPECIAL</span> : null}
               {tournament.arena_pass_eligible && (
                 <span className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-amber-400 to-fuchsia-600 px-2 py-0.5 text-[10px] font-semibold text-white">
                   <Crown className="h-2.5 w-2.5" /> Members

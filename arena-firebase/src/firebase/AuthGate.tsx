@@ -90,7 +90,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   };
   const google = () => run(async () => {
     if (Capacitor.isNativePlatform()) {
-      const clientId = import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID?.trim();
+      const clientId = (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || '').trim();
       if (!clientId) {
         throw new Error('Google sign-in is not configured for this APK. Add the Google Web OAuth client ID as the GOOGLE_WEB_CLIENT_ID GitHub Actions secret, then rebuild.');
       }

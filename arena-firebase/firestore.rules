@@ -28,7 +28,7 @@ service cloud.firestore {
         'wallets', 'wallet_transactions', 'referrals', 'referral_payouts', 'affiliate_videos', 'staff_members',
         'notifications', 'daily_quests', 'daily_quest_claim_requests', 'coin_transactions', 'app_version_confirmations',
         'arena_pass_subscriptions', 'arena_pass_discounted_entries', 'pass_coupons', 'arena_pass_referral_rewards',
-        'tournaments','tournament_private_rooms','tournament_room_access', 'slot_locks', 'payment_gateway_settings', 'settings_private',
+        'tournaments','tournament_private_rooms','tournament_room_access', 'slot_locks', 'registrations', 'giveaway_entries', 'payment_gateway_settings', 'settings_private',
         'support_conversations', 'support_messages', 'poll_votes', 'giveaway_entries', 'store_addresses', 'player_wishlists',
         'store_orders', 'coupon_orders', 'store_order_items', 'coupon_order_items',
         'partner_program_applications', 'partner_program_status_events',

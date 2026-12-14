@@ -1,7 +1,7 @@
 // Firebase Spark build: app features use Auth, Firestore, Hosting and Storage only.
 // No Cloud Functions endpoint is initialised or called from this client.
 import { initializeApp } from 'firebase/app';
-import { getAuth } from 'firebase/auth';
+import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 
@@ -14,7 +14,8 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FB_APP_ID,
 };
 export const app = initializeApp(firebaseConfig);
-export const auth = getAuth(app);
+// Persist native WebView sessions in IndexedDB, with localStorage fallback.
+export const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
 export const db = getFirestore(app);
 export const storage = getStorage(app);
 export class SparkPlanFeatureUnavailableError extends Error {

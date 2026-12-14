@@ -13,6 +13,7 @@ function updateTournament() {
           title = {{params.title}},
           mode_id = {{params.modeId}}::int,
           status = {{params.status}},
+          category = COALESCE(NULLIF({{params.category}}, ''), 'regular'),
           entry_fee = {{params.entryFee}}::numeric,
           prize_pool = {{params.prizePool}}::numeric,
           max_participants = {{params.maxParticipants}}::int,

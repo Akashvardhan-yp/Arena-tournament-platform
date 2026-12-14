@@ -1,6 +1,6 @@
 // The original app relied on UI Bakery's hosted login. This is the one new screen the APK needs;
 // it reuses the app's own logo, Card/Input/Button components and brand gradient.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useLoadAction } from '@arena/firebase-data';
 import loadMyProfile from '@/actions/loadMyProfile';
 import { GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithCredential, sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth';
@@ -21,11 +21,6 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const user = useUser();
   const [profiles, profileLoading] = useLoadAction(loadMyProfile, [], { userEmail: user?.email ?? '' }, { enabled: !!user });
   const playerProfile = profiles?.[0] ?? null;
-  const [profileCheckedUid, setProfileCheckedUid] = useState<string | null>(null);
-  useEffect(() => {
-    if (!user) setProfileCheckedUid(null);
-    else if (!profileLoading) setProfileCheckedUid(user.uid);
-  }, [user?.uid, profileLoading]);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [mode, setMode] = useState<'in' | 'up'>('in');

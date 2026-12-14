@@ -543,11 +543,18 @@ jobs:
                       raise SystemExit(f"Packaged launcher image is unexpectedly small: {name}")
           print(f"Verified branded splash, adaptive icons, and {len(density_icons)} packaged launcher density icons in {apk.name}.")
           PY
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-league-android-debug-apk
+          path: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
+          if-no-files-found: error
       - name: Smoke-test APK launch on Android 10 emulator
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29
           arch: x86_64
+          emulator-boot-timeout: 240
           disable-animations: true
           script: |
             APK="arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk"
@@ -568,12 +575,6 @@ jobs:
               exit 1
             fi
             echo "Arena League remained running for 20 seconds on Android 10."
-      - name: Upload Android APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: arena-league-android-debug-apk
-          path: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
-          if-no-files-found: error
       - name: Publish Android APK on GitHub Releases
         uses: softprops/action-gh-release@v2
         with:

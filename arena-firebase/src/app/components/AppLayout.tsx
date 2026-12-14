@@ -86,7 +86,7 @@ export default function AppLayout() {
   const user = useUser();
   const navigate = useNavigate();
   const isAdmin = !!user && (
-    user.roles?.some(r => ['admin', 'moderator'].includes(r.toLowerCase()))
+    (user.emailVerified && user.roles?.some(r => ['admin', 'moderator'].includes(r.toLowerCase())))
     || (user.email?.trim().toLowerCase() === 'akashvardhan2006@gmail.com' && user.emailVerified)
   );
   const staffPermissions = user?.staffPermissions ?? [];

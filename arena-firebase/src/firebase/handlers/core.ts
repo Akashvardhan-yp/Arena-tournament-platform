@@ -2683,15 +2683,18 @@ export const core: Record<string, Handler> = {
   },
   completeDueTransfers: async () => [], // Transfers are paused in the Spark edition until a fully atomic transfer flow is deployed.
 
-  // ---------------- deposits: manual UPI on Spark ----------------
-  loadDepositModeSetting: async () => [{ id: 'deposit_mode', deposit_mode: 'manual_upi' }],
+  // ---------------- deposits: manual UPI and verified gateway modes ----------------
+  loadDepositModeSetting: async () => {
+    const setting = await one('settings', 'deposit_mode');
+    return [{ id: 'deposit_mode', deposit_mode: setting?.deposit_mode || 'manual_upi' }];
+  },
   updateDepositModeSetting: async (p, c) => {
     adminOnly(c);
-    const requestedMode = p.depositMode ?? p.mode ?? 'manual_upi';
-    if (requestedMode !== 'manual_upi') {
-      throw new Error('Firebase Spark supports manual UPI deposits only. Automatic ZapUPI verification needs a trusted server backend.');
+    const requestedMode = String(p.depositMode ?? p.mode ?? 'manual_upi');
+    if (!['manual_upi', 'gateway', 'both'].includes(requestedMode)) {
+      throw new Error('Choose Manual UPI, Gateway, or Both.');
     }
-    await put('settings', { id: 'deposit_mode', deposit_mode: 'manual_upi', updated_by: c.email, updated_at: new Date().toISOString() });
+    await put('settings', { id: 'deposit_mode', deposit_mode: requestedMode, updated_by: c.email, updated_at: new Date().toISOString() });
   },
   reserveDepositUpi: async () => {
     const settings = (await rows('upi_payment_settings'))

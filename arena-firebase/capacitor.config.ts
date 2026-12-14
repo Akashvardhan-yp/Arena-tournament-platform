@@ -13,8 +13,9 @@ const config: CapacitorConfig = {
       scopes: ['profile', 'email'],
       forceCodeForRefreshToken: true,
     },
+    Keyboard: { resize: 'body', resizeOnFullScreen: true },
     SplashScreen: {
-      launchShowDuration: 0,
+      launchShowDuration: 1500,
       launchAutoHide: true,
       showSpinner: false,
       backgroundColor: '#8B25D6',

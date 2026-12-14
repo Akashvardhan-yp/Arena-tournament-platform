@@ -174,7 +174,7 @@ export const core: Record<string, Handler> = {
     return [{ ...pr, favorite_game_name: g?.name ?? null }];
   },
   createMyProfile: async (p, c) => {
-    if (!c.email || !c.emailVerified) throw new Error('Verify your email before creating a player profile.');
+    if (!c.email) throw new Error('Sign in with an email address before creating a player profile.');
     try {
       return await call('createProfile', {
         username: p.username, avatarUrl: p.avatarUrl, referredByCode: p.referredByCode,

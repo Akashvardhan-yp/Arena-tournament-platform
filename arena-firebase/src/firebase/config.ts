@@ -4,6 +4,7 @@ import { initializeApp } from 'firebase/app';
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
+import { getFunctions, httpsCallable } from 'firebase/functions';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FB_API_KEY,
@@ -26,7 +27,10 @@ export class SparkPlanFeatureUnavailableError extends Error {
   }
 }
 
-// Compatibility guard for legacy handlers. Never attempts a network call to Cloud Functions.
-export const call = async <T = any>(name: string, _data?: any): Promise<T> => {
-  throw new SparkPlanFeatureUnavailableError(name);
+// Trusted callable backend. Deploy Functions on Firebase Blaze before enabling money actions.
+const functions = getFunctions(app, 'us-central1');
+export const call = async <T = any>(name: string, data?: any): Promise<T> => {
+  const callable = httpsCallable(functions, name);
+  const response = await callable(data ?? {});
+  return response.data as T;
 };

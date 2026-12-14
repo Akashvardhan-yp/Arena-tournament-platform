@@ -520,6 +520,13 @@ export const core: Record<string, Handler> = {
     }));
     return [...occupied, ...activeLocks];
   },
+  reserveAllSlots: async (p, c) => {
+    requireAnyPermission(c, ['tournaments', 'tournament_schedules']);
+    return call('reserveAllTournamentSlots', {
+      tournamentId: p.tournamentId, slotNumbers: p.slotNumbers,
+      teamIndexes: p.teamIndexes, teamSlots: p.teamSlots,
+    });
+  },
   loadMatchesByTournament: async p => {
     const [matches, players] = await Promise.all([
       rows('matches', where('tournament_id', '==', Number(p.tournamentId))),

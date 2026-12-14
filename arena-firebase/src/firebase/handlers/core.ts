@@ -2863,23 +2863,27 @@ export const core: Record<string, Handler> = {
     if (!selected?.upi_id) throw new Error('No active manual UPI ID is configured by the administrator.');
     return [{ id: selected.id, upi_id: selected.upi_id, qr_image_url: selected.qr_image_url || null, label: selected.label || null }];
   },
-  reserveDepositGateway: async () => {
-    throw new Error('Automatic ZapUPI checkout and payment verification are not available on Firebase Spark. Use Manual UPI and wait for admin verification.');
-  },
+  reserveDepositGateway: async () => [await call('pickGateway', {})],
   createDepositRequest: async (p, c) => {
     const profile = await me(c);
     if (!profile || profile.status !== 'active') throw new Error('An active player profile is required.');
-    if (p.isManualUpi !== true) throw new Error('Only manual UPI deposits are enabled on the current configuration.');
     const amount = Math.round(Number(p.amount) * 100) / 100;
     if (!Number.isFinite(amount) || amount < 51 || amount > 200000) throw new Error('Deposit must be between ₹51 and ₹2,00,000.');
-    const utr = String(p.utrNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-    if (utr.length < 4 || utr.length > 64) throw new Error('Enter a valid UTR/reference number.');
-    const payerUpiId = String(p.payerUpiId || '').trim();
-    if (!/^[\w.\-]{2,256}@[\w]{2,64}$/.test(payerUpiId)) throw new Error('Enter the UPI ID used to make the payment.');
-    const result = await call<{ id: number; status: string; method: string }>('submitDeposit', {
-      method: 'manual_upi', amount, clientRef: String(p.clientRef || `upi_${utr}`),
-      payerUpiId, utrNumber: utr, upiId: String(p.upiId || '').trim(),
-      referenceNote: p.referenceNote || null, sessionExpiresAt: p.sessionExpiresAt || null,
+    if (p.isManualUpi === true) {
+      const utr = String(p.utrNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (utr.length < 4 || utr.length > 64) throw new Error('Enter a valid UTR/reference number.');
+      const payerUpiId = String(p.payerUpiId || '').trim();
+      if (!/^[\w.\-]{2,256}@[\w]{2,64}$/.test(payerUpiId)) throw new Error('Enter the UPI ID used to make the payment.');
+      const result = await call<{ id: number; status: string; method: string }>('submitDeposit', {
+        method: 'manual_upi', amount, clientRef: String(p.clientRef || `upi_${utr}`),
+        payerUpiId, utrNumber: utr, upiId: String(p.upiId || '').trim(),
+        referenceNote: p.referenceNote || null, sessionExpiresAt: p.sessionExpiresAt || null,
+      });
+      return [{ ...result, amount }];
+    }
+    const result = await call<{ id: number; status: string; method: string; checkoutUrl?: string; orderId?: string }>('submitDeposit', {
+      method: 'gateway', amount, clientRef: String(p.clientRef || `deposit_${Date.now()}`),
+      paymentGatewayId: String(p.paymentGatewayId || p.gatewayId || ''),
     });
     return [{ ...result, amount }];
   },

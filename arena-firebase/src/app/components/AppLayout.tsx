@@ -90,7 +90,7 @@ export default function AppLayout() {
     || (user.email?.trim().toLowerCase() === 'akashvardhan2006@gmail.com' && user.emailVerified)
   );
   const staffPermissions = user?.staffPermissions ?? [];
-  const isStaff = !isAdmin && staffPermissions.length > 0;
+  const isStaff = !isAdmin && !!user?.emailVerified && staffPermissions.length > 0;
   const showAdmin = isAdmin || isStaff;
   const visibleAdminNav = isAdmin ? adminNav : adminNav.filter(item => !item.adminOnly && !!item.permission && staffPermissions.includes(item.permission));
   const [moreOpen, setMoreOpen] = useState(false);

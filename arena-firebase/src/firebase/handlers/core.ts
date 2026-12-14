@@ -2488,7 +2488,7 @@ export const core: Record<string, Handler> = {
     const w = (await one('wallets', pr.id)) ?? {};
     const deposit = +w.deposit || 0, winnings = +w.winnings || 0, bonus = +w.bonus || 0;
     // `balance` stays the spendable total so existing screens (header chip, entry checks) keep working.
-    return [{ balance: deposit + winnings + bonus, deposit_balance: deposit, winnings_balance: winnings, bonus_balance: bonus, withdrawable: winnings }];
+    return [{ balance: deposit + winnings + bonus, deposit_balance: deposit, winnings_balance: winnings, bonus_balance: bonus, withdrawable: 0 }];
   },
   loadWalletDailyActivity: async (p, c) => {
     const pr = await me(c);
@@ -2508,7 +2508,7 @@ export const core: Record<string, Handler> = {
       .filter(t => ['pending', 'approved'].includes(t.status));
     const amt = used.reduce((s, t) => s + t.amount, 0);
     return [{ tier_key: 'normal', tier_name: 'Normal', daily_amount_cap: capAmt, daily_request_cap: capCnt, daily_used: used.length,
-      daily_amount_used: amt, daily_remaining_requests: Math.max(capCnt - used.length, 0), daily_remaining_amount: Math.max(capAmt - amt, 0), can_withdraw: used.length < capCnt }];
+      daily_amount_used: amt, daily_remaining_requests: Math.max(capCnt - used.length, 0), daily_remaining_amount: Math.max(capAmt - amt, 0), can_withdraw: false }];
   },
   createWalletRequest: async () => {
     throw new Error('Cash withdrawals are disabled for India pending legal review. Contact support about any existing balance.');
@@ -2604,14 +2604,14 @@ export const core: Record<string, Handler> = {
     throw new Error('Cash withdrawal approvals are disabled for India pending legal review.');
   },
   loadAllPaymentGatewaySettings: async (p, c) => { adminOnly(c); return (await rows('payment_gateway_settings')).sort((a, b) => a.sort_order - b.sort_order).map(g => ({ ...g, api_key: '', api_key_present: !!g.api_key })); },
-  createPaymentGatewaySetting: async (p, c) => {
-    adminOnly(c);
-    await demote(p);
-    await put('payment_gateway_settings', gw(p, c, { is_active: false, usage_count: 0, created_by: c.email }));
+  createPaymentGatewaySetting: async () => {
+    throw new Error('Payment gateway setup is disabled for Indian users pending legal review.');
   },
-  updatePaymentGatewaySetting: async (p, c) => { adminOnly(c); await demote(p); await patch('payment_gateway_settings', p.id, gw(p, c, {})); },
-  setPaymentGatewaySettingActive: async (p, c) => {
-    adminOnly(c); await patch('payment_gateway_settings', p.id, { is_active: !!p.isActive, ...(p.isActive ? {} : { is_primary: false }) });
+  updatePaymentGatewaySetting: async () => {
+    throw new Error('Payment gateway setup is disabled for Indian users pending legal review.');
+  },
+  setPaymentGatewaySettingActive: async () => {
+    throw new Error('Payment gateway activation is disabled for Indian users pending legal review.');
   },
   loadPaymentGatewayRotationSetting: singleton('gateway_rotation', { rotate_usage: false }),
   updatePaymentGatewayRotationSetting: async (p, c) => {

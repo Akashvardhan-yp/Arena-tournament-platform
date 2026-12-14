@@ -159,8 +159,12 @@ export default function AdminTournaments() {
     };
     try {
       if (isEdit) {
-        await update({ id: form.id, ...payload });
-        toast.success('Tournament updated.');
+        const result = await update({ id: form.id, ...payload }) as { refunded?: number; skipped?: number; success?: boolean } | null;
+        if (form.status === 'cancelled' && typeof result?.refunded === 'number') {
+          toast.success(`Tournament cancelled. ${result.refunded} player entry refund(s) completed.${result.skipped ? ` ${result.skipped} already-refunded or unpaid registration(s) skipped.` : ''}`);
+        } else {
+          toast.success('Tournament updated.');
+        }
       } else {
         const canReserveAll = form.reserveAllSlots && (Number(form.entryFee || '0') === 0 || form.isSundaySpecial);
         const created = await create(payload);

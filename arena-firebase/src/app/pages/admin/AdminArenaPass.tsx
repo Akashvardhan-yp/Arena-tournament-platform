@@ -75,7 +75,7 @@ export default function AdminArenaPass() {
 
 function SubscribersTab({ tiers }: { tiers: ArenaPassPlan[] }) {
   const [tierFilter, setTierFilter] = useState('all');
-  const [rows, loading]: [
+  const [rows, loading, error, refresh]: [
     {
       id: number;
       username: string;
@@ -86,6 +86,7 @@ function SubscribersTab({ tiers }: { tiers: ArenaPassPlan[] }) {
       duration_key?: string | null;
       current_period_end: string | null;
       cancel_at_period_end?: boolean;
+      total_count?: number;
     }[],
     boolean,
     Error | null,
@@ -112,7 +113,8 @@ function SubscribersTab({ tiers }: { tiers: ArenaPassPlan[] }) {
         </SelectContent>
       </Select>
 
-      {loading && <p className="text-sm text-muted-foreground">Loading...</p>}
+      {loading && <p className="text-sm text-muted-foreground">Loading subscribers...</p>}
+      {error && <Card><CardContent className="space-y-2 p-4 text-sm"><p className="font-medium">Could not load subscribers.</p><p className="text-muted-foreground">{error.message}</p><Button size="sm" variant="outline" onClick={refresh}>Retry</Button></CardContent></Card>}
       {(rows ?? []).map(r => (
         <Card key={r.id}>
           <CardContent className="flex flex-wrap items-center gap-3 p-4 text-sm">
@@ -131,13 +133,13 @@ function SubscribersTab({ tiers }: { tiers: ArenaPassPlan[] }) {
           </CardContent>
         </Card>
       ))}
-      {!loading && (rows ?? []).length === 0 && <p className="text-sm text-muted-foreground">No subscribers yet.</p>}
+      {!loading && !error && (rows ?? []).length === 0 && <p className="text-sm text-muted-foreground">No subscribers yet.</p>}
     </div>
   );
 }
 
 function CouponsTab() {
-  const [rows, loading]: [
+  const [rows, loading, error, refresh]: [
     {
       id: number;
       code: string;
@@ -158,7 +160,8 @@ function CouponsTab() {
 
   return (
     <div className="space-y-2">
-      {loading && <p className="text-sm text-muted-foreground">Loading...</p>}
+      {loading && <p className="text-sm text-muted-foreground">Loading coupon audit...</p>}
+      {error && <Card><CardContent className="space-y-2 p-4 text-sm"><p className="font-medium">Could not load coupon audit.</p><p className="text-muted-foreground">{error.message}</p><Button size="sm" variant="outline" onClick={refresh}>Retry</Button></CardContent></Card>}
       {(rows ?? []).map(r => (
         <Card key={r.id}>
           <CardContent className="flex flex-wrap items-center gap-3 p-4 text-sm">
@@ -180,7 +183,7 @@ function CouponsTab() {
           </CardContent>
         </Card>
       ))}
-      {!loading && (rows ?? []).length === 0 && <p className="text-sm text-muted-foreground">No coupons issued yet.</p>}
+      {!loading && !error && (rows ?? []).length === 0 && <p className="text-sm text-muted-foreground">No coupons issued yet.</p>}
     </div>
   );
 }

@@ -31,6 +31,30 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [mode, setMode] = useState<'in' | 'up'>('in');
   const [busy, setBusy] = useState(false);
 
+  const run = async (fn: () => Promise<unknown>, purpose: 'signin' | 'other' = 'other'): Promise<boolean> => {
+    setBusy(true);
+    try {
+      await fn();
+      return true;
+    } catch (e: any) {
+      const code = String(e?.code || '');
+      const invalidCredentials = [
+        'auth/invalid-credential',
+        'auth/invalid-login-credentials',
+        'auth/wrong-password',
+        'auth/user-not-found',
+        'auth/invalid-email',
+      ].includes(code);
+      if (purpose === 'signin' && invalidCredentials) {
+        toast.error('Username or password is wrong.');
+      } else {
+        toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', ''));
+      }
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
   if (!ready) return <LoadingScreen />;
   if (user && !user.emailVerified) {
     return (
@@ -66,33 +90,12 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }
   if (user) return <>{children}</>;
 
-  const run = async (fn: () => Promise<unknown>, purpose: 'signin' | 'other' = 'other') => {
-    setBusy(true);
-    try {
-      await fn();
-    } catch (e: any) {
-      const code = String(e?.code || '');
-      const invalidCredentials = [
-        'auth/invalid-credential',
-        'auth/invalid-login-credentials',
-        'auth/wrong-password',
-        'auth/user-not-found',
-        'auth/invalid-email',
-      ].includes(code);
-      if (purpose === 'signin' && invalidCredentials) {
-        toast.error('Username or password is wrong.');
-      } else {
-        toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', ''));
-      }
-    } finally {
-      setBusy(false);
-    }
-  };
+
   const resetPassword = async () => {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail) { toast.error('Enter your email address first.'); return; }
-    await run(() => sendPasswordResetEmail(auth, normalizedEmail), 'other');
-    toast.success('If an account exists for this email, a password reset link has been sent.');
+    const sent = await run(() => sendPasswordResetEmail(auth, normalizedEmail), 'other');
+    if (sent) toast.success('If an account exists for this email, a password reset link has been sent.');
   };
   const signUp = async () => {
     const normalizedEmail = email.trim().toLowerCase();

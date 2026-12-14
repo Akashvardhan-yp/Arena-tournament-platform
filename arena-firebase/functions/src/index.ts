@@ -22,3 +22,5 @@ export const setUserRole = onCall(async req => {
   await getAuth().setCustomUserClaims(u.uid, { roles: req.data?.role ? [String(req.data.role)] : [] });
   return { ok: true };
 });
+
+export * from './push';

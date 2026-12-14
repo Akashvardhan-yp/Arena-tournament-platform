@@ -442,11 +442,40 @@ export const core: Record<string, Handler> = {
     return [{ ...pr, favorite_game_name: g?.name ?? null }];
   },
   createMyProfile: async (p, c) => {
-    if (!c.emailVerified) throw new Error('Verify your email before creating a player profile.');
-    const result = await call<{ id: number }>('createProfile', {
-      username: p.username, avatarUrl: p.avatarUrl, referredByCode: p.referredByCode,
-    });
-    return { id: result.id };
+    if (!c.email || !c.emailVerified) throw new Error('Verify your email before creating a player profile.');
+    try {
+      return await call('createProfile', {
+        username: p.username, avatarUrl: p.avatarUrl, referredByCode: p.referredByCode,
+      });
+    } catch (error: any) {
+      if (!String(error?.message || '').includes('not deployed yet')) throw error;
+      // Spark-compatible onboarding: create only the profile and an empty wallet.
+      // All non-zero balance changes remain locked to Admin SDK Cloud Functions.
+      const existing = await me(c);
+      const id = existing ? Number(existing.id) : stablePlayerId(c.uid);
+      const profileRef = doc(db, 'player_profiles', String(id));
+      const walletRef = doc(db, 'wallets', String(id));
+      const timestamp = new Date().toISOString();
+      await runTransaction(db, async tx => {
+        const [profileSnap, walletSnap] = await Promise.all([tx.get(profileRef), tx.get(walletRef)]);
+        if (!profileSnap.exists()) {
+          tx.create(profileRef, {
+            id, uid: c.uid, user_email: c.email,
+            username: String(p.username || c.email.split('@')[0]).trim().slice(0, 24),
+            avatar_url: p.avatarUrl || null, favorite_game_id: null, bio: null,
+            status: 'active', total_wins: 0, total_matches: 0, points: 0,
+            referral_code: `AP-${id.toString(36).toUpperCase()}`,
+            referred_by_player_id: null, created_at: timestamp, updated_at: timestamp,
+          });
+        } else if (profileSnap.data()?.uid && profileSnap.data()?.uid !== c.uid) {
+          throw new Error('This player profile belongs to another account.');
+        }
+        if (!walletSnap.exists()) {
+          tx.create(walletRef, { deposit: 0, winnings: 0, bonus: 0, updated_at: timestamp });
+        }
+      });
+      return { id };
+    }
   },
   updateMyProfile: async (p, c) => {
     const profile = await me(c);

@@ -61,6 +61,7 @@ export default function AdminDashboard() {
   return (
     <div className="mx-auto w-full max-w-6xl p-3 sm:p-4 md:p-8">
       <PageHeader title="Admin Dashboard" description="A live overview of activity across Arena League." />
+      <div className="mb-5"><Link to="/admin/staff" className="inline-flex items-center rounded-lg border px-4 py-2 text-sm font-semibold transition-colors hover:bg-accent">Manage staff permissions</Link></div>
       {loading ? (
         <p className="text-sm text-muted-foreground">Loading analytics...</p>
       ) : error ? (

@@ -40,37 +40,44 @@ onAuthStateChanged(auth, async fb => {
   emit();
   if (!fb) { current = null; ready = true; return emit(); }
 
-  // Use the cached/current token first. A forced refresh during app startup can leave
-  // Android stuck on the loading screen when the device has a flaky connection.
-  let roles: string[] = [];
-  let staffPermissions: string[] = [];
-  try {
-    const token = await fb.getIdTokenResult();
-    roles = (token.claims.roles as string[]) || [];
-  } catch (error) {
-    console.error('Could not read Firebase account roles; continuing as a normal player:', error);
-  }
-  try {
-    const staff = await getDoc(doc(db, 'staff_members', fb.uid));
-    const data = staff.exists() ? staff.data() : null;
-    if (fb.emailVerified && data?.active !== false && Array.isArray(data?.permissions)) staffPermissions = data.permissions.filter((value): value is string => typeof value === 'string');
-  } catch (error) {
-    console.warn('Could not load staff permissions; continuing without staff access:', error);
-  }
-  if (revision !== authRevision) return;
-
-  current = {
+  // Publish the authenticated player immediately. Do not make the first signed-in
+  // screen wait for Firestore staff reads or a network token refresh: on slower Android
+  // devices that delay looked like the app had closed after a successful sign-in.
+  const baseUser = {
     uid: fb.uid,
     email: (fb.email || '').trim().toLowerCase(),
     name: fb.displayName || (fb.email || '').split('@')[0],
     emailVerified: fb.emailVerified,
     createdAt: fb.metadata.creationTime || fb.metadata.lastSignInTime || new Date().toISOString(),
-    roles,
-    staffPermissions,
+    roles: [] as string[],
+    staffPermissions: [] as string[],
     logout: () => signOut(auth),
   };
+  if (revision !== authRevision) return;
+  current = baseUser;
   ready = true;
   emit();
+
+  // Load privileged claims and staff permissions in the background. A failed or
+  // offline read must never sign the player out or prevent the normal app from opening.
+  const [tokenResult, staffResult] = await Promise.allSettled([
+    fb.getIdTokenResult(),
+    getDoc(doc(db, 'staff_members', fb.uid)),
+  ]);
+  if (revision !== authRevision || auth.currentUser?.uid !== fb.uid) return;
+  const roles = tokenResult.status === 'fulfilled'
+    ? ((tokenResult.value.claims.roles as string[]) || [])
+    : [];
+  const staffData = staffResult.status === 'fulfilled' && staffResult.value.exists()
+    ? staffResult.value.data()
+    : null;
+  const staffPermissions = fb.emailVerified && staffData?.active !== false && Array.isArray(staffData?.permissions)
+    ? staffData.permissions.filter((value): value is string => typeof value === 'string')
+    : [];
+  current = { ...baseUser, roles, staffPermissions };
+  emit();
+  if (tokenResult.status === 'rejected') console.warn('Could not read Firebase account roles; continuing as a normal player:', tokenResult.reason);
+  if (staffResult.status === 'rejected') console.warn('Could not load staff permissions; continuing without staff access:', staffResult.reason);
 });
 const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.delete(l); };
 export const useUser = () => useSyncExternalStore(subscribe, () => current);

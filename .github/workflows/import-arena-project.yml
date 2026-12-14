@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - '.github/workflows/import-arena-project.yml'
+      - '.github/scripts/**'
       - 'website/**'
       - 'arena-firebase/**'
       - 'arena-firebase/functions/**'

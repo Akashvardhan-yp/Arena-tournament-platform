@@ -261,8 +261,8 @@ jobs:
       - name: Configure native Firebase and Google Sign-In
         working-directory: arena-firebase
         env:
-          GOOGLE_WEB_CLIENT_ID: \${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-          GOOGLE_SERVICES_JSON_BASE64: \${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
           python3 - <<'PY'
           import base64, json, os, re
@@ -309,14 +309,14 @@ jobs:
       - name: Build Android debug APK
         working-directory: arena-firebase
         env:
-          VITE_FB_API_KEY: \${{ secrets.VITE_FB_API_KEY }}
-          VITE_FB_AUTH_DOMAIN: \${{ secrets.VITE_FB_AUTH_DOMAIN }}
-          VITE_FB_PROJECT_ID: \${{ secrets.VITE_FB_PROJECT_ID }}
-          VITE_FB_STORAGE_BUCKET: \${{ secrets.VITE_FB_STORAGE_BUCKET }}
-          VITE_FB_SENDER_ID: \${{ secrets.VITE_FB_SENDER_ID }}
-          VITE_FB_APP_ID: \${{ secrets.VITE_FB_APP_ID }}
-          GOOGLE_WEB_CLIENT_ID: \${{ secrets.GOOGLE_WEB_CLIENT_ID }}
-          VITE_GOOGLE_WEB_CLIENT_ID: \${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
+          VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
+          VITE_FB_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+          VITE_FB_STORAGE_BUCKET: ${{ secrets.VITE_FB_STORAGE_BUCKET }}
+          VITE_FB_SENDER_ID: ${{ secrets.VITE_FB_SENDER_ID }}
+          VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
+          GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
         run: |
           # Sync web assets and native plugins first; then re-apply the launcher manifest
           # so Capacitor cannot replace the Arena League icon with its default Android icon.

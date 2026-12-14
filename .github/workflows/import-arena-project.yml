@@ -105,7 +105,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Deploy Firebase Storage rules when the Storage API is enabled
-        if: ${{ secrets.DEPLOY_STORAGE_RULES == 'true' }}
+        if: ${{ vars.DEPLOY_STORAGE_RULES == 'true' }}
         working-directory: arena-firebase
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}

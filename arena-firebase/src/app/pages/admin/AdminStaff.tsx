@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { collection, deleteDoc, doc, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { ShieldCheck, UserPlus, Trash2, RefreshCw } from 'lucide-react';
 import { db } from '@/firebase/config';
@@ -82,8 +82,6 @@ export default function AdminStaff() {
     } catch (error: any) { toast.error(error?.message || 'Could not remove staff access.'); }
   };
 
-  const permissionNames = useMemo(() => new Map<string, string>(PERMISSIONS.map(item => [item.id, item.label])), []);
-
   return (
     <div className="mx-auto w-full max-w-6xl p-3 sm:p-4 md:p-8">
       <PageHeader title="Staff Management" description="Assign limited access to existing Arena League accounts. Only the owner/admin can grant or revoke staff permissions." />
@@ -121,9 +119,10 @@ export default function AdminStaff() {
                 <p className="break-all font-medium">{member.email}</p>
                 <p className="mt-1 text-xs text-muted-foreground">Player ID: {member.player_id ?? '—'}</p>
                 <div className="mt-2 flex flex-wrap gap-1">
-                  {(member.permissions || []).map(permission => (
-                    <span key={permission} className="rounded-full bg-primary/10 px-2 py-1 text-xs text-primary">{permissionNames.get(permission) || permission}</span>
-                  ))}
+                  {(member.permissions || []).map(permission => {
+                    const label = PERMISSIONS.find(item => item.id === permission)?.label ?? permission;
+                    return <span key={permission} className="rounded-full bg-primary/10 px-2 py-1 text-xs text-primary">{label}</span>;
+                  })}
                 </div>
               </div>
               <Button size="sm" variant="destructive" onClick={() => void removeStaff(member)}><Trash2 className="mr-2 h-4 w-4" /> Remove access</Button>

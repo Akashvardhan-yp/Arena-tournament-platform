@@ -82,7 +82,7 @@ export default function AdminStaff() {
     } catch (error: any) { toast.error(error?.message || 'Could not remove staff access.'); }
   };
 
-  const permissionNames = useMemo(() => new Map(PERMISSIONS.map(item => [item.id, item.label])), []);
+  const permissionNames = useMemo(() => new Map<string, string>(PERMISSIONS.map(item => [item.id, item.label])), []);
 
   return (
     <div className="mx-auto w-full max-w-6xl p-3 sm:p-4 md:p-8">

@@ -162,7 +162,7 @@ export const core: Record<string, Handler> = {
     }
     const key = String(p.key || '').replace(/^\\/+/, '');
     if (!key || key.includes('..') || key.startsWith('/') || key.length > 300) throw new Error('Invalid upload path.');
-    const safePath = `media/${key.replace(/[^a-zA-Z0-9._\/-]/g, '_')}`;
+    const safePath = `media/${key.split('/').map((part) => part.replace(/[^a-zA-Z0-9._-]/g, '_')).join('/')}`;
     const uploaded = await uploadBytes(storageRef(storage, safePath), file, { contentType: file.type });
     return { item: { assetUrl: await getDownloadURL(uploaded.ref) } };
   },

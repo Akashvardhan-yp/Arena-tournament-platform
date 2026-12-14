@@ -109,13 +109,51 @@ service cloud.firestore {
     }
     match /daily_quests/{id} {
       allow read: if owns(resource.data.player_id) || canManage('wallet_approvals');
-      // Check-ins and rewards are written only by trusted Cloud Functions.
-      allow create, update, delete: if false;
+      allow create: if canManage('wallet_approvals') || (
+        signedIn() && request.resource.data.player_id is int
+        && owns(request.resource.data.player_id)
+        && id == indiaDayKey(request.resource.data.player_id)
+        && request.resource.data.id == id
+        && request.resource.data.checked_in == true
+        && request.resource.data.checkin_streak is int
+        && request.resource.data.checkin_streak >= 1
+        && request.resource.data.quest_date is string
+        && request.resource.data.join_count == 0
+        && request.resource.data.win_count == 0
+        && request.resource.data.kill_count == 0
+        && request.resource.data.claimed == false
+        && request.resource.data.claimed_at == null
+        && request.resource.data.created_at == request.time
+        && request.resource.data.updated_at == request.time
+        && request.resource.data.keys().hasOnly([
+          'id','player_id','quest_date','checked_in','checkin_streak',
+          'join_count','win_count','kill_count','claimed','claimed_at','created_at','updated_at'
+        ])
+        && existsAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin'))
+        && getAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin')).data.player_id == request.resource.data.player_id
+        && getAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin')).data.type == 'checkin'
+        && getAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin')).data.amount == 10
+      );
+      allow update, delete: if canManage('wallet_approvals');
     }
     match /coin_transactions/{id} {
       allow read: if owns(resource.data.player_id) || canManage('wallet_approvals');
-      // Coin ledger writes are server-only to prevent fabricated balances and replay.
-      allow create, update, delete: if false;
+      allow create: if canManage('wallet_approvals') || (
+        signedIn() && request.resource.data.player_id is int
+        && owns(request.resource.data.player_id)
+        && id == indiaDayKey(request.resource.data.player_id) + '_checkin'
+        && request.resource.data.id == id
+        && request.resource.data.type == 'checkin'
+        && request.resource.data.amount == 10
+        && request.resource.data.reference_note == 'Daily check-in'
+        && request.resource.data.expires_at is string
+        && request.resource.data.created_at == request.time
+        && request.resource.data.keys().hasOnly(['id','player_id','type','amount','reference_note','expires_at','created_at'])
+        && existsAfter(/databases/$(database)/documents/daily_quests/$(indiaDayKey(request.resource.data.player_id)))
+        && getAfter(/databases/$(database)/documents/daily_quests/$(indiaDayKey(request.resource.data.player_id))).data.checked_in == true
+        && getAfter(/databases/$(database)/documents/daily_quests/$(indiaDayKey(request.resource.data.player_id))).data.player_id == request.resource.data.player_id
+      );
+      allow update, delete: if canManage('wallet_approvals');
     }
     match /notifications/{id} {
       allow read: if owns(resource.data.player_id) || isAdmin();

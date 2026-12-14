@@ -371,8 +371,9 @@ export const core: Record<string, Handler> = {
       throw new Error('Enter valid fee, prize, capacity and coin values');
     if(status==='cancelled' && (Number(previous.entry_fee||0)>0 || Number(previous.entry_coins||0)>0 || Number(previous.prize_pool||0)>0)) {
       const stamp = new Date().toISOString();
-      await patch('tournaments', id, { status: 'cancelled', cancellation_refund_status: 'manual_review_required', updated_at: stamp });
-      await put('public_tournaments', { ...previous, id, status: 'cancelled', cancellation_refund_status: 'manual_review_required', updated_at: stamp });
+      const [legacy, published] = await Promise.all([one('tournaments', id), one('public_tournaments', id)]);
+      if (legacy) await patch('tournaments', id, { status: 'cancelled', cancellation_refund_status: 'manual_review_required', updated_at: stamp });
+      if (published) await patch('public_tournaments', id, { status: 'cancelled', cancellation_refund_status: 'manual_review_required', updated_at: stamp });
       return { ok: true, refund_status: 'manual_review_required', refunded: 0, skipped: 0, failed: 0 };
     }
     if(entryFee>0||entryCoins>0||prizePool>0)

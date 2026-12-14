@@ -360,6 +360,7 @@ jobs:
           VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+          VITE_FIREBASE_STORAGE_ENABLED: 'false'
           VITE_NATIVE_FIREBASE_ENABLED: ${{ secrets.GOOGLE_WEB_CLIENT_ID != '' && secrets.GOOGLE_SERVICES_JSON_BASE64 != '' }}
         run: |
           # Sync web assets and native plugins first; then re-apply the launcher manifest

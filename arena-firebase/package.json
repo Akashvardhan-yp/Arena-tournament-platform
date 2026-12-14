@@ -43,7 +43,9 @@
     "recharts": "^2.12.7",
     "sonner": "^1.5.0",
     "tailwind-merge": "^2.5.2",
-    "tailwindcss-animate": "^1.0.7"
+    "tailwindcss-animate": "^1.0.7",
+    "@capacitor/push-notifications": "^6.0.2",
+    "@capacitor/keyboard": "^6.0.2"
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2",

@@ -382,6 +382,8 @@ jobs:
           source, count = re.subn(r"<application\b([^>]*)>", set_launcher_icon, source, count=1)
           if count != 1 or '@mipmap/ic_launcher' not in source:
               raise SystemExit("Could not re-apply Arena League launcher icon after Capacitor sync")
+          if 'android.permission.POST_NOTIFICATIONS' not in source:
+              source = source.replace('</manifest>', '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\\n</manifest>')
           manifest.write_text(source)
           required = [
               "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
@@ -407,4 +409,94 @@ jobs:
           tag_name: android-${{ github.run_number }}
           name: Arena League Android build ${{ github.run_number }}
           files: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
+          fail_on_unmatched_files: true
+
+      - name: Configure optional signed release build
+        id: signing
+        working-directory: arena-firebase
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          count=0
+          for key in ANDROID_KEYSTORE_BASE64 ANDROID_KEY_ALIAS ANDROID_KEYSTORE_PASSWORD ANDROID_KEY_PASSWORD; do
+            if [ -n "${!key}" ]; then count=$((count + 1)); fi
+          done
+          if [ "$count" -eq 0 ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Release signing secrets are not configured; only the debug APK will be built."
+            exit 0
+          fi
+          if [ "$count" -ne 4 ]; then
+            echo "::error::Configure all four Android release signing secrets together."
+            exit 1
+          fi
+          KEYSTORE_PATH="$RUNNER_TEMP/arena-league-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          keytool -list -keystore "$KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+          echo "ARENA_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_ALIAS=$ANDROID_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "ANDROID_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "ANDROID_KEY_PASSWORD=$ANDROID_KEY_PASSWORD" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          from pathlib import Path
+          app = Path('android/app/build.gradle')
+          if not app.is_file():
+              raise SystemExit('Android app Gradle file is missing.')
+          app.write_text(app.read_text() + """
+          android {
+            signingConfigs {
+              release {
+                storeFile file(System.getenv('ARENA_KEYSTORE_PATH'))
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+              }
+            }
+            buildTypes {
+              release {
+                signingConfig signingConfigs.release
+                minifyEnabled true
+                shrinkResources true
+                proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+              }
+            }
+          }
+          """)
+          Path('android/app/proguard-rules.pro').write_text("""
+          -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,AnnotationDefault
+          -keep class * extends com.getcapacitor.Plugin { *; }
+          -keep @com.getcapacitor.annotation.CapacitorPlugin class * { *; }
+          -keep class com.codetrixstudio.capacitor.GoogleAuth.** { *; }
+          -keep class com.google.android.gms.auth.api.signin.** { *; }
+          """)
+          print('Release signing and R8 minification configured.')
+          PY
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+      - name: Build signed release APK and AAB
+        if: steps.signing.outputs.enabled == 'true'
+        working-directory: arena-firebase
+        run: |
+          (cd android && ./gradlew assembleRelease bundleRelease)
+          cp android/app/build/outputs/apk/release/app-release.apk android/app/build/outputs/apk/release/ArenaLeague-release.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab android/app/build/outputs/bundle/release/ArenaLeague.aab
+      - name: Upload signed release APK and AAB
+        if: steps.signing.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-league-android-signed-release
+          path: |
+            arena-firebase/android/app/build/outputs/apk/release/ArenaLeague-release.apk
+            arena-firebase/android/app/build/outputs/bundle/release/ArenaLeague.aab
+          if-no-files-found: error
+      - name: Attach signed release APK and AAB to GitHub Release
+        if: steps.signing.outputs.enabled == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-${{ github.run_number }}
+          files: |
+            arena-firebase/android/app/build/outputs/apk/release/ArenaLeague-release.apk
+            arena-firebase/android/app/build/outputs/bundle/release/ArenaLeague.aab
           fail_on_unmatched_files: true

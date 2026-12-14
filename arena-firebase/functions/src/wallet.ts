@@ -1,7 +1,7 @@
 import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { createHmac, timingSafeEqual } from 'crypto';
 import {
-  db, HttpsError, now, newId, stablePlayerId, round2, getEconomy, requireAuth, requireAdmin, myPlayer,
+  db, HttpsError, now, newId, stablePlayerId, round2, getEconomy, requireAuth, requireAdmin, requirePermission, myPlayer,
   walletRef, readBuckets, creditInTx, bumpInTx, notifyInTx,
 } from './common';
 import { createGatewayOrder } from './gateways';
@@ -185,7 +185,7 @@ export async function settleDeposit(txId: number, reviewer: string, approve: boo
 }
 
 export const reviewDeposit = onCall(async req => {
-  const { email } = requireAdmin(req);
+  const { email } = await requirePermission(req, 'wallet_approvals');
   const id = Number(req.data?.id);
   const snap = await db.doc(`wallet_transactions/${id}`).get();
   if (!snap.exists) throw new HttpsError('not-found', 'Deposit not found');
@@ -329,7 +329,7 @@ export const cancelWithdrawal = onCall(async req => {
 });
 
 export const reviewWithdrawal = onCall(async req => {
-  const { email } = requireAdmin(req);
+  const { email } = await requirePermission(req, 'wallet_approvals');
   const ref = db.doc(`wallet_transactions/${Number(req.data?.id)}`);
   const approve = req.data?.status === 'approved';
   await db.runTransaction(async tx => {

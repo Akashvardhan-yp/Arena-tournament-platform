@@ -1,4 +1,5 @@
-import { useLoadAction } from '@arena/firebase-data';
+import { useLoadAction, useUser } from '@arena/firebase-data';
+import { Link } from 'react-router-dom';
 import loadAnalyticsOverview from '@/actions/loadAnalyticsOverview';
 import PageHeader from '@/app/components/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
@@ -17,12 +18,35 @@ type Overview = {
 };
 
 export default function AdminDashboard() {
+  const user = useUser();
+  const isAdmin = !!user && (user.roles?.some(role => ['admin', 'moderator'].includes(role.toLowerCase())) || (user.email?.trim().toLowerCase() === 'akashvardhan2006@gmail.com' && user.emailVerified));
   const [rows, loading, error]: [Overview[], boolean, Error | null, () => Promise<void>] = useLoadAction(
     loadAnalyticsOverview,
     [],
     {},
+    { enabled: isAdmin },
   );
   const stats = rows?.[0];
+
+  if (!isAdmin) {
+    const sections = [
+      { id: 'games', label: 'Games', href: '/admin/games' },
+      { id: 'tournaments', label: 'Tournaments', href: '/admin/tournaments' },
+      { id: 'tournament_schedules', label: 'Tournament schedules', href: '/admin/tournament-schedules' },
+      { id: 'users', label: 'Users', href: '/admin/users' },
+      { id: 'wallet_approvals', label: 'Wallet approvals', href: '/admin/wallet' },
+      { id: 'community', label: 'Community', href: '/admin/community' },
+    ].filter(section => user?.staffPermissions?.includes(section.id));
+    return (
+      <div className="mx-auto w-full max-w-6xl p-3 sm:p-4 md:p-8">
+        <PageHeader title="Staff Dashboard" description="Open only the management areas assigned to your staff account." />
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {sections.map(section => <Link key={section.id} to={section.href} className="rounded-xl border bg-card p-5 text-sm font-semibold transition-colors hover:bg-accent">{section.label}</Link>)}
+        </div>
+        {sections.length === 0 && <p className="text-sm text-muted-foreground">No management sections are assigned. Contact the Arena League administrator.</p>}
+      </div>
+    );
+  }
 
   const cards = [
     { label: 'Active Tournaments', value: stats?.active_tournaments ?? 0, icon: Trophy },

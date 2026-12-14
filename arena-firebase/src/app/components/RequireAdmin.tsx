@@ -27,7 +27,7 @@ export default function RequireAdmin() {
     : path.startsWith('/admin/wallet') ? 'wallet_approvals'
     : path.startsWith('/admin/community') ? 'community'
     : null;
-  const hasStaffPermission = !!requiredPermission && !!user?.staffPermissions?.includes(requiredPermission);
+  const hasStaffPermission = !!user?.emailVerified && !!requiredPermission && !!user?.staffPermissions?.includes(requiredPermission);
 
   if (isAdmin || hasStaffPermission) return <Outlet />;
 

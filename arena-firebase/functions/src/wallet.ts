@@ -9,7 +9,6 @@ import { createGatewayOrder } from './gateways';
 // ---------------------------------------------------------------- profile
 export const createProfile = onCall(async req => {
   const { uid, email } = requireAuth(req);
-  if (req.auth?.token.email_verified !== true) throw new HttpsError('failed-precondition', 'Verify your email before creating a player profile.');
   const eco = await getEconomy();
   const existing = await db.collection('player_profiles').where('user_email', '==', email).limit(1).get();
   if (!existing.empty) {
@@ -19,43 +18,56 @@ export const createProfile = onCall(async req => {
     return { id: existingProfile.data().id };
   }
 
-  const username = String(req.data?.username || email.split('@')[0]).slice(0, 40);
-  const refCode = req.data?.referredByCode ? String(req.data.referredByCode) : null;
+  const username = String(req.data?.username || email.split('@')[0]).trim().slice(0, 24);
+  const refCode = req.data?.referredByCode ? String(req.data.referredByCode).trim().toUpperCase() : null;
   let referrer: any = null;
   if (refCode) {
-    const r = await db.collection('player_profiles').where('referral_code', '==', refCode).limit(1).get();
-    if (!r.empty && r.docs[0].data().user_email !== email) referrer = r.docs[0].data();
+    const match = await db.collection('player_profiles').where('referral_code', '==', refCode).limit(1).get();
+    if (!match.empty && match.docs[0].data().user_email !== email) referrer = match.docs[0].data();
   }
-  const id = newId();
-  const code = 'AP-' + Math.random().toString(36).slice(2, 9).toUpperCase();
+  const id = stablePlayerId(uid);
+  const profileRef = db.doc(`player_profiles/${id}`);
+  const wallet = walletRef(id);
+  const code = 'AP-' + id.toString(36).toUpperCase();
+  const timestamp = now();
+
   await db.runTransaction(async tx => {
-    tx.set(db.doc(`player_profiles/${id}`), {
+    const [profileSnap, referrerWalletSnap] = await Promise.all([
+      tx.get(profileRef),
+      referrer ? tx.get(walletRef(Number(referrer.id))) : Promise.resolve(null),
+    ]);
+    if (profileSnap.exists) {
+      if (profileSnap.data()?.uid === uid) return;
+      throw new HttpsError('already-exists', 'Player ID collision. Contact Arena League support.');
+    }
+    tx.create(profileRef, {
       id, uid, user_email: email, username, avatar_url: req.data?.avatarUrl || null, status: 'active',
-      total_wins: 0, total_matches: 0, points: 0, referral_code: code, referred_by_player_id: referrer?.id ?? null,
-      is_program_partner: false, created_at: now(), updated_at: now(),
+      total_wins: 0, total_matches: 0, points: 0, referral_code: code,
+      referred_by_player_id: referrer?.id ?? null, is_program_partner: false,
+      created_at: timestamp, updated_at: timestamp,
     });
-    tx.set(walletRef(id), { deposit: 0, winnings: 0, bonus: 0, updated_at: now() });
-    let b = { deposit: 0, winnings: 0, bonus: 0 };
+    tx.create(wallet, { deposit: 0, winnings: 0, bonus: 0, updated_at: timestamp });
+    let buckets = { deposit: 0, winnings: 0, bonus: 0 };
     if (eco.bonus.signup_bonus > 0) {
-      b = creditInTx(tx, { player_id: id, type: 'bonus', amount: eco.bonus.signup_bonus, bucket: 'bonus', reference_note: 'Welcome bonus' }, b);
+      buckets = creditInTx(tx, { player_id: id, type: 'bonus', amount: eco.bonus.signup_bonus, bucket: 'bonus', reference_note: 'Welcome bonus' }, buckets);
       notifyInTx(tx, id, 'Welcome bonus', `₹${eco.bonus.signup_bonus} bonus credited.`, 'success');
     }
     if (referrer) {
-      const rr = eco.referral;
-      tx.set(db.doc(`referrals/${id}`), {
+      tx.create(db.doc(`referrals/${id}`), {
         id, referrer_player_id: referrer.id, referred_player_id: id, status: 'joined',
-        month: now().slice(0, 7), created_at: now(), first_deposit_paid: false,
+        month: timestamp.slice(0, 7), created_at: timestamp, first_deposit_paid: false,
       });
-      if (rr.referred_signup_reward > 0)
-        creditInTx(tx, { player_id: id, type: 'bonus', amount: rr.referred_signup_reward, bucket: 'bonus', reference_note: 'Referral welcome bonus' }, b);
+      if (eco.referral.referred_signup_reward > 0) {
+        buckets = creditInTx(tx, { player_id: id, type: 'bonus', amount: eco.referral.referred_signup_reward, bucket: 'bonus', reference_note: 'Referral welcome bonus' }, buckets);
+      }
+      if (eco.referral.referrer_signup_reward > 0) {
+        creditInTx(tx, {
+          player_id: Number(referrer.id), type: 'bonus', amount: eco.referral.referrer_signup_reward,
+          bucket: 'bonus', reference_note: `Referral signup reward: ${username}`,
+        }, readBuckets(referrerWalletSnap?.data()));
+      }
     }
   });
-  if (referrer && eco.referral.referrer_signup_reward > 0) {
-    await db.runTransaction(async tx => {
-      const w = await tx.get(walletRef(referrer.id));
-      creditInTx(tx, { player_id: referrer.id, type: 'bonus', amount: eco.referral.referrer_signup_reward, bucket: 'bonus', reference_note: 'Referral signup reward' }, readBuckets(w.data()));
-    });
-  }
   return { id };
 });
 

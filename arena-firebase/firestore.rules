@@ -25,7 +25,7 @@ service cloud.firestore {
     }
     function isPrivateCollection(col) {
       return [
-        'wallets', 'wallet_transactions', 'referrals', 'referral_payouts', 'affiliate_videos',
+        'wallets', 'wallet_transactions', 'referrals', 'referral_payouts', 'affiliate_videos', 'staff_members',
         'notifications', 'daily_quests', 'daily_quest_claim_requests', 'coin_transactions', 'app_version_confirmations',
         'arena_pass_subscriptions', 'arena_pass_discounted_entries', 'pass_coupons', 'arena_pass_referral_rewards',
         'tournaments','tournament_private_rooms','tournament_room_access', 'slot_locks', 'payment_gateway_settings', 'settings_private',
@@ -694,6 +694,10 @@ service cloud.firestore {
     match /tournaments/{id} { allow read, write: if canManage('tournaments'); }
     match /public_tournaments/{id} { allow read: if true; allow write: if canManage('tournaments'); }
     match /tournament_categories/{id} { allow read: if signedIn(); allow write: if canManage('tournaments'); }
+    match /tournament_tier_eligibility/{id} { allow read: if signedIn(); allow write: if canManage('tournaments'); }
+    match /tournament_private_rooms/{id} { allow read: if canManage('tournaments') || (signedIn() && exists(/databases/$(database)/documents/tournament_room_access/$(id + '_' + request.auth.uid))); allow write: if canManage('tournaments'); }
+    match /tournament_room_access/{id} { allow read: if canManage('tournaments') || owns(resource.data.player_id); allow write: if canManage('tournaments'); }
+    match /slot_locks/{id} { allow read: if signedIn(); allow write: if canManage('tournaments'); }
     match /matches/{id} { allow read: if signedIn(); allow write: if canManage('tournaments'); }
     match /match_results/{id} { allow read: if signedIn(); allow write: if canManage('tournaments'); }
     match /tournament_schedules/{id} { allow read: if signedIn(); allow write: if canManage('tournament_schedules'); }

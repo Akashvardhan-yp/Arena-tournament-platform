@@ -11,7 +11,11 @@ export default function PushRegistration() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform() || !user) return;
+    // Native Firebase Messaging is configured only when CI receives and validates
+    // the Android google-services.json secret. Do not invoke the native push plugin
+    // in APKs built without that configuration: authentication and app startup must
+    // remain independent from this optional integration.
+    if (!Capacitor.isNativePlatform() || import.meta.env.VITE_NATIVE_FIREBASE_ENABLED !== 'true' || !user) return;
     let active = true;
     const listeners: Array<{ remove: () => Promise<void> }> = [];
     const start = async () => {

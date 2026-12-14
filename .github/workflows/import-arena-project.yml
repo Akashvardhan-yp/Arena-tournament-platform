@@ -259,6 +259,22 @@ jobs:
           # Sync web assets and native plugins first; then re-apply the launcher manifest
           # so Capacitor cannot replace the Arena League icon with its default Android icon.
           npm run cap:sync
+          # Give every CI APK a monotonically increasing Android versionCode and visible versionName.
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          gradle = Path("android/app/build.gradle")
+          if not gradle.is_file():
+              raise SystemExit("Android app/build.gradle missing after Capacitor sync")
+          source = gradle.read_text()
+          code = int(os.environ.get("GITHUB_RUN_NUMBER", "1"))
+          source, code_count = re.subn(r"versionCode\\s+\\d+", f"versionCode {code}", source, count=1)
+          source, name_count = re.subn(r'versionName\\s+"[^"]+"', f'versionName "1.0.{code}"', source, count=1)
+          if code_count != 1 or name_count != 1:
+              raise SystemExit("Could not safely bump Android versionCode/versionName")
+          gradle.write_text(source)
+          print(f"Set Android versionCode={code}, versionName=1.0.{code}")
+          PY
           python3 - <<'PY'
           from pathlib import Path
           import re

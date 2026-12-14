@@ -16,7 +16,6 @@ export const createProfile = onCall(async req => {
   const email = String(req.auth.token.email || '').trim().toLowerCase();
   if (!email) throw new HttpsError('failed-precondition', 'Sign in with an email address to create your player profile.');
   const emailVerified = req.auth.token.email_verified === true;
-  const eco = await getEconomy();
   const existing = await db.collection('player_profiles').where('user_email', '==', email).limit(1).get();
   if (!existing.empty) {
     const existingProfile = existing.docs[0];
@@ -34,6 +33,8 @@ export const createProfile = onCall(async req => {
     return { id: existingProfile.data().id };
   }
 
+  // Avoid an extra settings read during ordinary unverified account bootstrap.
+  const eco = emailVerified ? await getEconomy() : null;
   const username = String(req.data?.username || email.split('@')[0]).trim().slice(0, 24);
   const refCode = req.data?.referredByCode ? String(req.data.referredByCode).trim().toUpperCase() : null;
   let referrer: any = null;
@@ -65,8 +66,8 @@ export const createProfile = onCall(async req => {
       created_at: timestamp, updated_at: timestamp,
     });
     let buckets = { deposit: 0, winnings: 0, bonus: 0 };
-    const referralWelcome = emailVerified && referrer ? Number(eco.referral.referred_signup_reward || 0) : 0;
-    const totalWelcomeBonus = emailVerified ? round2(Number(eco.bonus.signup_bonus || 0) + referralWelcome) : 0;
+    const referralWelcome = emailVerified && referrer ? Number(eco?.referral.referred_signup_reward || 0) : 0;
+    const totalWelcomeBonus = emailVerified ? round2(Number(eco?.bonus.signup_bonus || 0) + referralWelcome) : 0;
     if (totalWelcomeBonus > 0) {
       buckets = creditInTx(tx, {
         player_id: id, type: 'bonus', amount: totalWelcomeBonus, bucket: 'bonus',
@@ -81,9 +82,9 @@ export const createProfile = onCall(async req => {
         id, referrer_player_id: referrer.id, referred_player_id: id, status: 'joined',
         month: timestamp.slice(0, 7), created_at: timestamp, first_deposit_paid: false,
       });
-      if (eco.referral.referrer_signup_reward > 0) {
+      if (Number(eco?.referral.referrer_signup_reward || 0) > 0) {
         creditInTx(tx, {
-          player_id: Number(referrer.id), type: 'bonus', amount: eco.referral.referrer_signup_reward,
+          player_id: Number(referrer.id), type: 'bonus', amount: Number(eco?.referral.referrer_signup_reward || 0),
           bucket: 'bonus', reference_note: `Referral signup reward: ${username}`,
         }, readBuckets(referrerWalletSnap?.data()));
       }

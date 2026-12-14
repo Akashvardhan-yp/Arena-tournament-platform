@@ -42,7 +42,7 @@ export default function AdminGate({ children }: { children: ReactNode }) {
           const token = await currentUser.getIdTokenResult(true);
           const roles = ((token.claims.roles as string[]) || []).map(role => role.toLowerCase());
           const verifiedOwner = currentUser.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL && currentUser.emailVerified;
-          setIsAdmin(verifiedOwner || roles.includes('admin') || roles.includes('moderator'));
+          setIsAdmin(verifiedOwner || (currentUser.emailVerified && (roles.includes('admin') || roles.includes('moderator'))));
         } catch {
           setIsAdmin(false);
         } finally {

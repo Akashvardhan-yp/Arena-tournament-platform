@@ -846,10 +846,10 @@ export const core: Record<string, Handler> = {
       const oldSnaps = await Promise.all(oldRefs.map(ref => tx.get(ref)));
       if (!matchSnap.exists() || Number(matchSnap.data()?.tournament_id) !== tournamentId
         || matchSnap.data()?.status === 'completed') throw new Error('Match changed. Refresh and try again.');
+      await updateMatchStatsInTransaction(tx, matchSnap.data(), 'completed', winner.player_id);
       oldSnaps.forEach((snap, index) => { if (snap.exists()) tx.delete(oldRefs[index]); });
       const timestamp = new Date().toISOString();
       entries.forEach(entry => tx.set(doc(db, 'match_results', String(entry.id)), { ...entry, created_at: timestamp, updated_at: timestamp }));
-      await updateMatchStatsInTransaction(tx, matchSnap.data(), 'completed', winner.player_id);
       tx.update(matchRef, { winner_id: winner.player_id, status: 'completed', updated_at: timestamp });
     });
     return entries;
@@ -2799,77 +2799,6 @@ export const core: Record<string, Handler> = {
   },
   reviewDepositRequest: async () => {
     throw new Error('Cash deposit approvals are disabled for India pending legal review.');
-  },
-    const amount = Math.round(Number(p.amount) * 100) / 100;
-    const payoutMethod = String(p.payoutMethod || 'upi');
-    if (!Number.isFinite(amount) || amount < 50) throw new Error('Minimum withdrawal amount is ₹50.');
-    if (!['upi', 'redeem_code'].includes(payoutMethod)) throw new Error('Choose a supported manual withdrawal method.');
-    if (payoutMethod === 'upi' && !String(p.upiId || '').trim()) throw new Error('UPI ID is required.');
-    if (payoutMethod === 'redeem_code' && !String(p.gmail || '').trim()) throw new Error('Gmail address is required for a redeem-code withdrawal.');
-    const result = await call<{ id: number }>('requestWithdrawal', {
-      amount, payoutMethod, upiId: p.upiId, gmail: p.gmail,
-      referenceNote: p.referenceNote, name: p.name || profile.username,
-    });
-    return [{ id: result.id }];
-  },
-  cancelWithdrawalRequest: async (p, c) => {
-    const id = Number(p.id ?? p.transactionId);
-    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Withdrawal request not found.');
-    return call('cancelWithdrawal', { id });
-  },
-  completeDueTransfers: async () => [], // Transfers are paused in the Spark edition until a fully atomic transfer flow is deployed.
-
-  // ---------------- deposits: manual UPI and verified gateway modes ----------------
-  loadDepositModeSetting: async () => {
-    const setting = await one('settings', 'deposit_mode');
-    return [{ id: 'deposit_mode', deposit_mode: setting?.deposit_mode || 'manual_upi' }];
-  },
-  updateDepositModeSetting: async (p, c) => {
-    adminOnly(c);
-    const requestedMode = String(p.depositMode ?? p.mode ?? 'manual_upi');
-    if (!['manual_upi', 'gateway', 'both'].includes(requestedMode)) {
-      throw new Error('Choose Manual UPI, Gateway, or Both.');
-    }
-    await put('settings', { id: 'deposit_mode', deposit_mode: requestedMode, updated_by: c.email, updated_at: new Date().toISOString() });
-  },
-  reserveDepositUpi: async () => {
-    const settings = (await rows('upi_payment_settings'))
-      .filter(setting => setting.is_active === true)
-      .sort((a, b) => Number(b.is_primary === true) - Number(a.is_primary === true)
-        || Number(a.sort_order || 0) - Number(b.sort_order || 0));
-    const selected = settings[0];
-    if (!selected?.upi_id) throw new Error('No active manual UPI ID is configured by the administrator.');
-    return [{ id: selected.id, upi_id: selected.upi_id, qr_image_url: selected.qr_image_url || null, label: selected.label || null }];
-  },
-  reserveDepositGateway: async () => [await call('pickGateway', {})],
-  createDepositRequest: async (p, c) => {
-    const profile = await me(c);
-    if (!profile || profile.status !== 'active') throw new Error('An active player profile is required.');
-    const amount = Math.round(Number(p.amount) * 100) / 100;
-    if (!Number.isFinite(amount) || amount < 51 || amount > 200000) throw new Error('Deposit must be between ₹51 and ₹2,00,000.');
-    if (p.isManualUpi === true) {
-      const utr = String(p.utrNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-      if (utr.length < 4 || utr.length > 64) throw new Error('Enter a valid UTR/reference number.');
-      const payerUpiId = String(p.payerUpiId || '').trim();
-      if (!/^[\w.\-]{2,256}@[\w]{2,64}$/.test(payerUpiId)) throw new Error('Enter the UPI ID used to make the payment.');
-      const result = await call<{ id: number; status: string; method: string }>('submitDeposit', {
-        method: 'manual_upi', amount, clientRef: String(p.clientRef || `upi_${utr}`),
-        payerUpiId, utrNumber: utr, upiId: String(p.upiId || '').trim(),
-        referenceNote: p.referenceNote || null, sessionExpiresAt: p.sessionExpiresAt || null,
-      });
-      return [{ ...result, amount }];
-    }
-    const result = await call<{ id: number; status: string; method: string; checkoutUrl?: string; orderId?: string }>('submitDeposit', {
-      method: 'gateway', amount, clientRef: String(p.clientRef || `deposit_${Date.now()}`),
-      paymentGatewayId: String(p.paymentGatewayId || p.gatewayId || ''),
-    });
-    return [{ ...result, amount }];
-  },
-  reviewDepositRequest: async (p, c) => {
-    adminOnly(c);
-    const id = Number(p.id);
-    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Deposit request not found.');
-    return call('reviewDeposit', { id, status: p.status });
   },
 
   // ---------------- daily quest reward approval (Spark-safe manual review) ----------------

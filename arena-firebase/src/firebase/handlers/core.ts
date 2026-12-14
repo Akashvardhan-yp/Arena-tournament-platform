@@ -1,6 +1,7 @@
 import { orderBy, where, limit, runTransaction, collection, query, Timestamp, getDocs, serverTimestamp } from 'firebase/firestore';
 import { rows, one, put, patch, remove, newId, db, doc, setDoc, getDoc } from '../db';
 import type { Ctx, Handler } from './index';
+import { call } from '../config';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin && !c.staffPermissions?.length) throw new Error('Admins or assigned staff only'); };
 const me = async (c: Ctx) => (await rows('player_profiles', where('user_email', '==', c.email), limit(1)))[0];
@@ -151,6 +152,7 @@ const money2 = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
  * can resume by saving the tournament as cancelled again.
  */
 const cancelTournamentAndRefundSpark = async (tournamentId: number, c: Ctx) => {
+  return call('cancelTournamentAndRefund', { tournamentId });
   adminOnly(c);
   const legacyRef = doc(db, 'tournaments', String(tournamentId));
   const publicRef = doc(db, 'public_tournaments', String(tournamentId));
@@ -2013,6 +2015,13 @@ export const core: Record<string, Handler> = {
     const slots = requestedSlots;
     if (!Number.isFinite(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
       || slots.some((n: number) => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
+    const paidTournament = await one('public_tournaments', tournamentId);
+    if (Number(paidTournament?.entry_fee || 0) > 0) {
+      const held = await call<{ handled: boolean; slots?: Array<{ slot_number: number }> }>('holdPaidTournamentSlots', {
+        tournamentId, slotNumbers: slots,
+      });
+      if (held.handled) return held.slots || [];
+    }
     const tournamentRef = doc(db, 'public_tournaments', String(tournamentId));
     const profileRef = doc(db, 'player_profiles', String(profile.id));
     // Keep a compatibility read for older registrations with legacy document IDs.
@@ -2088,8 +2097,8 @@ export const core: Record<string, Handler> = {
       return { released };
     });
   },
-  confirmPaidSlotBooking: async () => {
-    throw new Error('Wallet-paid and coin-entry tournaments are paused in the Firebase Spark edition. No wallet money or coins will be deducted.');
+  confirmPaidSlotBooking: async (p) => {
+    return call('bookPaidTournamentSlot', p);
   },
   confirmFreeSlotBooking: async (p, c) => {
     const profile = await me(c);
@@ -2822,77 +2831,16 @@ export const core: Record<string, Handler> = {
     if (!['upi', 'redeem_code'].includes(payoutMethod)) throw new Error('Choose a supported manual withdrawal method.');
     if (payoutMethod === 'upi' && !String(p.upiId || '').trim()) throw new Error('UPI ID is required.');
     if (payoutMethod === 'redeem_code' && !String(p.gmail || '').trim()) throw new Error('Gmail address is required for a redeem-code withdrawal.');
-    const economy = (await one('settings', 'economy')) ?? {};
-    const dailyAmountCap = Number(economy.daily_withdrawal_amount_cap ?? 2000);
-    const dailyRequestCap = Number(economy.daily_withdrawal_request_cap ?? 2);
-    const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
-    const used = (await rows('wallet_transactions',
-      where('player_id', '==', profile.id),
-      where('type', '==', 'withdrawal'),
-      where('created_at', '>=', dayStart.toISOString())))
-      .filter(transaction => ['pending', 'approved'].includes(String(transaction.status)));
-    if (used.length >= dailyRequestCap) throw new Error('Daily withdrawal request limit reached.');
-    const usedAmount = used.reduce((sum, transaction) => sum + Number(transaction.amount || 0), 0);
-    if (usedAmount + amount > dailyAmountCap) throw new Error('Daily withdrawal amount limit reached.');
-    const id = newId();
-    const requestRef = doc(db, 'wallet_transactions', String(id));
-    const walletRef = doc(db, 'wallets', String(profile.id));
-    const now = new Date().toISOString();
-    const feePercent = Math.max(0, Number(economy.withdrawal_fee_percent || 0));
-    const fee = Math.round(amount * feePercent) / 100;
-    const minRemaining = Math.max(1, Number(economy.min_balance_after_withdrawal ?? 1));
-    await runTransaction(db, async tx => {
-      const walletSnap = await tx.get(walletRef);
-      if (!walletSnap.exists()) throw new Error('Your wallet is not ready. Contact the administrator.');
-      const winnings = Number(walletSnap.data().winnings || 0);
-      if (amount > Math.round((winnings - minRemaining) * 100) / 100) {
-        throw new Error('Insufficient withdrawable winnings. Deposits and bonus funds cannot be withdrawn.');
-      }
-      tx.set(walletRef, {
-        winnings: Math.round((winnings - amount) * 100) / 100,
-        last_withdrawal_request_id: String(id),
-        updated_at: now,
-      }, { merge: true });
-      tx.set(requestRef, {
-        id, player_id: profile.id, type: 'withdrawal', amount, status: 'pending', bucket: 'winnings',
-        fee_amount: fee, net_amount: Math.round((amount - fee) * 100) / 100,
-        reference_note: p.referenceNote || null,
-        upi_id: payoutMethod === 'upi' ? String(p.upiId || '').trim() : null,
-        payout_method: payoutMethod, payout_execution: 'manual',
-        gmail: payoutMethod === 'redeem_code' ? String(p.gmail || '').trim() : null,
-        name: String(p.name || profile.username || '').trim().slice(0, 100),
-        email: c.email, cancellable_until: Timestamp.fromDate(new Date(Date.now() + 150 * 60 * 1000)),
-        created_at: now, updated_at: now,
-      });
+    const result = await call<{ id: number }>('requestWithdrawal', {
+      amount, payoutMethod, upiId: p.upiId, gmail: p.gmail,
+      referenceNote: p.referenceNote, name: p.name || profile.username,
     });
-    return [{ id }];
+    return [{ id: result.id }];
   },
   cancelWithdrawalRequest: async (p, c) => {
-    const profile = await me(c);
-    if (!profile) throw new Error('Player profile not found.');
-    const id = String(p.id ?? p.transactionId ?? '');
-    if (!id) throw new Error('Withdrawal request not found.');
-    const requestRef = doc(db, 'wallet_transactions', id);
-    const walletRef = doc(db, 'wallets', String(profile.id));
-    return runTransaction(db, async tx => {
-      const [requestSnap, walletSnap] = await Promise.all([tx.get(requestRef), tx.get(walletRef)]);
-      const requestData = requestSnap.data();
-      if (!requestSnap.exists() || !walletSnap.exists() || requestData?.type !== 'withdrawal'
-        || requestData.status !== 'pending' || String(requestData.player_id) !== String(profile.id)) {
-        throw new Error('This withdrawal request can no longer be cancelled.');
-      }
-      const expires = requestData.cancellable_until?.toDate
-        ? requestData.cancellable_until.toDate().getTime()
-        : new Date(requestData.cancellable_until || 0).getTime();
-      if (!Number.isFinite(expires) || expires <= Date.now()) throw new Error('The withdrawal cancellation window has passed.');
-      tx.update(walletRef, {
-        winnings: Math.round((Number(walletSnap.data().winnings || 0) + Number(requestData.amount || 0)) * 100) / 100,
-        last_withdrawal_request_id: id,
-        updated_at: new Date().toISOString(),
-      });
-      tx.update(requestRef, { status: 'cancelled', updated_at: new Date().toISOString() });
-      return { ok: true };
-    });
+    const id = Number(p.id ?? p.transactionId);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Withdrawal request not found.');
+    return call('cancelWithdrawal', { id });
   },
   completeDueTransfers: async () => [], // Transfers are paused in the Spark edition until a fully atomic transfer flow is deployed.
 
@@ -2921,57 +2869,25 @@ export const core: Record<string, Handler> = {
   createDepositRequest: async (p, c) => {
     const profile = await me(c);
     if (!profile || profile.status !== 'active') throw new Error('An active player profile is required.');
-    if (p.isManualUpi !== true) throw new Error('Only manual UPI deposits are supported in the Firebase Spark edition.');
+    if (p.isManualUpi !== true) throw new Error('Only manual UPI deposits are enabled on the current configuration.');
     const amount = Math.round(Number(p.amount) * 100) / 100;
     if (!Number.isFinite(amount) || amount < 51 || amount > 200000) throw new Error('Deposit must be between ₹51 and ₹2,00,000.');
     const utr = String(p.utrNumber || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
     if (utr.length < 4 || utr.length > 64) throw new Error('Enter a valid UTR/reference number.');
     const payerUpiId = String(p.payerUpiId || '').trim();
     if (!/^[\w.\-]{2,256}@[\w]{2,64}$/.test(payerUpiId)) throw new Error('Enter the UPI ID used to make the payment.');
-    const id = `upi_${utr}`;
-    if (await one('wallet_transactions', id)) throw new Error('This UTR/reference number has already been submitted.');
-    const now = new Date().toISOString();
-    const record = {
-      id, player_id: profile.id, type: 'deposit', amount, status: 'pending', bucket: 'deposit',
-      fee_amount: 0, display_fee_amount: 0, net_amount: amount,
-      client_ref: String(p.clientRef || id), deposit_method: 'manual_upi',
-      upi_id: String(p.upiId || '').trim(), payer_upi_id: payerUpiId, utr_number: utr,
-      reference_note: p.referenceNote ? String(p.referenceNote).slice(0, 160) : null,
-      session_expires_at: p.sessionExpiresAt || null, created_at: now, updated_at: now,
-    };
-    await setDoc(doc(db, 'wallet_transactions', id), record);
-    return [{ id, status: 'pending', amount }];
+    const result = await call<{ id: number; status: string; method: string }>('submitDeposit', {
+      method: 'manual_upi', amount, clientRef: String(p.clientRef || `upi_${utr}`),
+      payerUpiId, utrNumber: utr, upiId: String(p.upiId || '').trim(),
+      referenceNote: p.referenceNote || null, sessionExpiresAt: p.sessionExpiresAt || null,
+    });
+    return [{ ...result, amount }];
   },
   reviewDepositRequest: async (p, c) => {
     adminOnly(c);
-    const id = String(p.id ?? '');
-    if (!id) throw new Error('Deposit request not found.');
-    const requestRef = doc(db, 'wallet_transactions', id);
-    return runTransaction(db, async tx => {
-      const requestSnap = await tx.get(requestRef);
-      const requestData = requestSnap.data();
-      if (!requestSnap.exists() || requestData?.type !== 'deposit' || requestData.status !== 'pending'
-        || requestData.deposit_method !== 'manual_upi') {
-        throw new Error('This manual UPI deposit is no longer pending.');
-      }
-      const approve = p.status === 'approved';
-      const now = new Date().toISOString();
-      if (approve) {
-        const walletRef = doc(db, 'wallets', String(requestData.player_id));
-        const walletSnap = await tx.get(walletRef);
-        const current = walletSnap.exists() ? walletSnap.data() : {};
-        const credit = Number(requestData.net_amount ?? requestData.amount);
-        if (!Number.isFinite(credit) || credit <= 0) throw new Error('Invalid deposit amount.');
-        tx.set(walletRef, {
-          deposit: Math.round((Number(current?.deposit || 0) + credit) * 100) / 100,
-          updated_at: now,
-        }, { merge: true });
-      }
-      tx.update(requestRef, {
-        status: approve ? 'approved' : 'rejected', reviewed_by: c.email, updated_at: now,
-      });
-      return { ok: true };
-    });
+    const id = Number(p.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Deposit request not found.');
+    return call('reviewDeposit', { id, status: p.status });
   },
 
   // ---------------- daily quest reward approval (Spark-safe manual review) ----------------
@@ -3040,34 +2956,9 @@ export const core: Record<string, Handler> = {
   },
   reviewWalletRequest: async (p, c) => {
     adminOnly(c);
-    const id = String(p.id ?? '');
-    if (!id) throw new Error('Withdrawal request not found.');
-    const requestRef = doc(db, 'wallet_transactions', id);
-    return runTransaction(db, async tx => {
-      const requestSnap = await tx.get(requestRef);
-      const requestData = requestSnap.data();
-      if (!requestSnap.exists() || requestData?.type !== 'withdrawal' || requestData.status !== 'pending') {
-        throw new Error('This withdrawal request is no longer pending.');
-      }
-      const approve = p.status === 'approved';
-      const now = new Date().toISOString();
-      if (!approve) {
-        const walletRef = doc(db, 'wallets', String(requestData.player_id));
-        const walletSnap = await tx.get(walletRef);
-        if (!walletSnap.exists()) throw new Error('Player wallet not found.');
-        tx.update(walletRef, {
-          winnings: Math.round((Number(walletSnap.data().winnings || 0) + Number(requestData.amount || 0)) * 100) / 100,
-          updated_at: now,
-        });
-      }
-      tx.update(requestRef, {
-        status: approve ? 'approved' : 'rejected',
-        reviewed_by: c.email,
-        redeem_code: p.redeemCode ? String(p.redeemCode).slice(0, 120) : requestData.redeem_code || null,
-        updated_at: now,
-      });
-      return { ok: true };
-    });
+    const id = Number(p.id);
+    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Withdrawal request not found.');
+    return call('reviewWithdrawal', { id, status: p.status, redeemCode: p.redeemCode });
   },
   loadAllPaymentGatewaySettings: async (p, c) => { adminOnly(c); return (await rows('payment_gateway_settings')).sort((a, b) => a.sort_order - b.sort_order).map(g => ({ ...g, api_key: '', api_key_present: !!g.api_key })); },
   createPaymentGatewaySetting: async (p, c) => {

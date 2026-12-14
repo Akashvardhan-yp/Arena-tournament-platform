@@ -405,7 +405,8 @@ service cloud.firestore {
     }
     match /player_profiles/{id} {
       allow read: if signedIn();
-      allow create: if signedIn()
+      allow create: if false /* player profiles are created by the trusted createProfile function */
+        && signedIn()
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.user_email == request.auth.token.email
         && request.resource.data.status == 'active'

@@ -8,6 +8,14 @@ service cloud.firestore {
         || (request.auth.token.email == 'akashvardhan2006@gmail.com' && request.auth.token.email_verified == true)
       );
     }
+    function staffHas(permission) {
+      return signedIn()
+        && exists(/databases/$(database)/documents/staff_members/$(request.auth.uid))
+        && get(/databases/$(database)/documents/staff_members/$(request.auth.uid)).data.active == true
+        && get(/databases/$(database)/documents/staff_members/$(request.auth.uid)).data.permissions is list
+        && get(/databases/$(database)/documents/staff_members/$(request.auth.uid)).data.permissions.hasAny([permission]);
+    }
+    function canManage(permission) { return isAdmin() || staffHas(permission); }
     function owns(playerId) {
       return signedIn() && get(/databases/$(database)/documents/player_profiles/$(string(playerId))).data.uid == request.auth.uid;
     }
@@ -28,10 +36,14 @@ service cloud.firestore {
       ].hasAny([col]);
     }
 
+    match /staff_members/{uid} {
+      allow read: if isAdmin() || (signedIn() && request.auth.uid == uid);
+      allow create, update, delete: if isAdmin();
+    }
     match /wallets/{id} {
-      allow read: if owns(id) || isAdmin();
-      allow create: if isAdmin();
-      allow update: if isAdmin() || (
+      allow read: if owns(id) || canManage('wallet_approvals');
+      allow create: if canManage('wallet_approvals');
+      allow update: if canManage('wallet_approvals') || (
         owns(id)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
           'winnings', 'last_withdrawal_request_id', 'updated_at'
@@ -65,8 +77,8 @@ service cloud.firestore {
       allow delete: if false;
     }
     match /wallet_transactions/{id} {
-      allow read: if owns(resource.data.player_id) || isAdmin();
-      allow create: if isAdmin() || (
+      allow read: if owns(resource.data.player_id) || canManage('wallet_approvals');
+      allow create: if canManage('wallet_approvals') || (
         signedIn()
         && request.resource.data.type == 'deposit'
         && request.resource.data.status == 'pending'
@@ -137,7 +149,7 @@ service cloud.firestore {
             && request.resource.data.gmail.size() <= 254)
         )
       );
-      allow update: if isAdmin() || (
+      allow update: if canManage('wallet_approvals') || (
         signedIn()
         && owns(resource.data.player_id)
         && resource.data.type == 'withdrawal'
@@ -150,15 +162,15 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/wallets/$(string(resource.data.player_id))).data.winnings
           == get(/databases/$(database)/documents/wallets/$(string(resource.data.player_id))).data.winnings + resource.data.amount
       );
-      allow delete: if isAdmin();
+      allow delete: if canManage('wallet_approvals');
     }
     match /referrals/{id} { allow read: if owns(resource.data.referrer_player_id) || owns(resource.data.referred_player_id) || isAdmin(); allow write: if false; }
     match /referral_payouts/{id} { allow read: if isAdmin(); allow write: if false; }
     match /affiliate_videos/{id} { allow read: if owns(resource.data.player_id) || isAdmin(); allow write: if false; }
     match /daily_quest_claim_requests/{id} {
-      allow read: if isAdmin() || resource == null || owns(resource.data.player_id);
+      allow read: if canManage('wallet_approvals') || resource == null || owns(resource.data.player_id);
       // Players may request the daily reward; only an admin can approve and credit it.
-      allow create: if isAdmin() || (
+      allow create: if canManage('wallet_approvals') || (
         signedIn()
         && request.resource.data.player_id is int
         && owns(request.resource.data.player_id)
@@ -176,7 +188,7 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/daily_quests/$(id)).data.checked_in == true
         && get(/databases/$(database)/documents/daily_quests/$(id)).data.claimed == false
       );
-      allow update: if isAdmin() || (
+      allow update: if canManage('wallet_approvals') || (
         signedIn()
         && owns(resource.data.player_id)
         && resource.data.status == 'rejected'
@@ -187,12 +199,12 @@ service cloud.firestore {
         && request.resource.data.kill_count is int
         && request.resource.data.created_at == request.time
       );
-      allow delete: if isAdmin();
+      allow delete: if canManage('wallet_approvals');
     }
     match /daily_quests/{id} {
-      allow read: if owns(resource.data.player_id) || isAdmin();
+      allow read: if owns(resource.data.player_id) || canManage('wallet_approvals');
       // One deterministic daily check-in, paired atomically with its 10-coin ledger row.
-      allow create: if isAdmin() || (
+      allow create: if canManage('wallet_approvals') || (
         signedIn()
         && request.resource.data.player_id is int
         && owns(request.resource.data.player_id)
@@ -220,12 +232,12 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin')).data.type == 'checkin'
         && getAfter(/databases/$(database)/documents/coin_transactions/$(id + '_checkin')).data.amount == 10
       );
-      allow update, delete: if isAdmin();
+      allow update, delete: if canManage('wallet_approvals');
     }
     match /coin_transactions/{id} {
-      allow read: if owns(resource.data.player_id) || isAdmin();
+      allow read: if owns(resource.data.player_id) || canManage('wallet_approvals');
       // Only the paired once-per-India-day check-in coin entry is writable by a player.
-      allow create: if isAdmin() || (
+      allow create: if canManage('wallet_approvals') || (
         signedIn()
         && request.resource.data.player_id is int
         && owns(request.resource.data.player_id)
@@ -243,7 +255,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/daily_quests/$(indiaDayKey(request.resource.data.player_id))).data.checked_in == true
         && getAfter(/databases/$(database)/documents/daily_quests/$(indiaDayKey(request.resource.data.player_id))).data.player_id == request.resource.data.player_id
       );
-      allow update, delete: if isAdmin();
+      allow update, delete: if canManage('wallet_approvals');
     }
     match /notifications/{id} {
       allow read: if owns(resource.data.player_id) || isAdmin();
@@ -283,10 +295,10 @@ service cloud.firestore {
         && existsAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid))
         && getAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid)).data.option_id == resource.data.id
         && getAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid)).data.player_uid == request.auth.uid;
-      allow create, delete: if isAdmin();
+      allow create, delete: if canManage('community');
     }
     match /poll_votes/{id} {
-      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow read: if canManage('community') || owns(resource.data.player_id);
       allow create: if signedIn()
         && owns(request.resource.data.player_id)
         && request.resource.data.player_uid == request.auth.uid
@@ -300,7 +312,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
     match /giveaway_entries/{id} {
-      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow read: if canManage('community') || owns(resource.data.player_id);
       allow create: if signedIn()
         && owns(request.resource.data.player_id)
         && request.resource.data.player_uid == request.auth.uid
@@ -308,11 +320,11 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/giveaways/$(string(request.resource.data.giveaway_id)))
         && get(/databases/$(database)/documents/giveaways/$(string(request.resource.data.giveaway_id))).data.status == 'active'
         && request.resource.data.keys().hasOnly(['id', 'giveaway_id', 'player_id', 'player_uid', 'created_at']);
-      allow update, delete: if isAdmin();
+      allow update, delete: if canManage('community');
     }
     match /giveaways/{id} {
       allow read: if signedIn();
-      allow update: if isAdmin() || (
+      allow update: if canManage('community') || (
         signedIn()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['entry_count', 'updated_at'])
         && request.resource.data.entry_count == (('entry_count' in resource.data) ? resource.data.entry_count : 0) + 1
@@ -467,7 +479,7 @@ service cloud.firestore {
     }
     match /registrations/{id} {
       // Player queries must be scoped to their own profile; admins retain full management access.
-      allow read: if isAdmin() || owns(resource.data.player_id);
+      allow read: if canManage('tournaments') || owns(resource.data.player_id);
       allow create: if signedIn()
         && owns(request.resource.data.player_id)
         && request.resource.data.booked_by_player_id == request.resource.data.player_id
@@ -490,7 +502,7 @@ service cloud.firestore {
           'id', 'tournament_id', 'player_id', 'slot_number', 'team_index', 'team_slot',
           'in_game_name', 'booked_by_player_id', 'amount_paid', 'registered_at', 'created_at', 'updated_at'
         ]);
-      allow update, delete: if isAdmin();
+      allow update, delete: if canManage('tournaments');
     }
     match /player_profiles/{id} {
       allow read: if signedIn();
@@ -516,22 +528,22 @@ service cloud.firestore {
           && request.resource.data.uid == request.auth.uid
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['uid', 'updated_at'])
         ) || (
-          isAdmin()
+          canManage('users')
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['is_program_partner', 'partner_status', 'updated_at'])
           && request.resource.data.is_program_partner is bool
           && request.resource.data.partner_status in ['none', 'active', 'suspended']
         ) || (
-          isAdmin()
+          canManage('users')
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updated_at'])
           && request.resource.data.status in ['active', 'suspended']
         ) || (
-          isAdmin()
+          canManage('users')
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['total_matches', 'total_wins', 'points', 'updated_at'])
           && request.resource.data.total_matches is int && request.resource.data.total_matches >= 0
           && request.resource.data.total_wins is int && request.resource.data.total_wins >= 0
           && request.resource.data.points is int && request.resource.data.points >= 0
         );
-      allow delete: if isAdmin();
+      allow delete: if canManage('users');
     }
 
     match /app_version_confirmations/{id} {
@@ -677,6 +689,17 @@ service cloud.firestore {
       allow read, write: if isAdmin();
     }
     match /app_versions/{id} { allow read: if true; allow write: if isAdmin(); }
+    match /games/{id} { allow read: if signedIn(); allow write: if canManage('games'); }
+    match /game_modes/{id} { allow read: if signedIn(); allow write: if canManage('games'); }
+    match /tournaments/{id} { allow read, write: if canManage('tournaments'); }
+    match /public_tournaments/{id} { allow read: if true; allow write: if canManage('tournaments'); }
+    match /tournament_categories/{id} { allow read: if signedIn(); allow write: if canManage('tournaments'); }
+    match /matches/{id} { allow read: if canManage('tournaments'); allow write: if canManage('tournaments'); }
+    match /match_results/{id} { allow read, write: if canManage('tournaments'); }
+    match /tournament_schedules/{id} { allow read, write: if canManage('tournament_schedules'); }
+    match /tournament_schedule_runs/{id} { allow read, write: if canManage('tournament_schedules'); }
+    match /community_posts/{id} { allow read: if signedIn(); allow write: if canManage('community'); }
+    match /polls/{id} { allow read: if signedIn(); allow write: if canManage('community'); }
     match /{col}/{id} {
       allow read: if col.matches('web_.*') || col == 'app_versions'
         || [

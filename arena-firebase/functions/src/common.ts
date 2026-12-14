@@ -8,6 +8,14 @@ export { FieldValue, HttpsError };
 
 export const now = () => new Date().toISOString();
 export const newId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
+export const stablePlayerId = (uid: string) => {
+  let hash = 14695981039346656037n;
+  for (let i = 0; i < uid.length; i++) {
+    hash ^= BigInt(uid.charCodeAt(i));
+    hash = (hash * 1099511628211n) & 0x1fffffffffffffn;
+  }
+  return Number(hash || 1n);
+};
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
 // ---------- Admin-managed economy (every charge / reward lives here) ----------

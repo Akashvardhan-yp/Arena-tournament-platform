@@ -1,7 +1,7 @@
 import { onCall } from 'firebase-functions/v2/https';
 import { Timestamp } from 'firebase-admin/firestore';
 import {
-  db, HttpsError, now, newId, round2, requireAuth, requireAdmin, myPlayer,
+  db, HttpsError, now, newId, round2, requireAuth, requireAdmin, requirePermission, requireAnyPermission, myPlayer,
   walletRef, readBuckets, debitForEntryInTx, notifyInTx, getEconomy,
 } from './common';
 
@@ -466,4 +466,86 @@ export const cancelTournamentAndRefund = onCall(async req => {
   }
 
   return { success: true, tournament_id: tournamentId, refunded, skipped, cancelled_by: email };
+});
+
+/** Reserve all free/Sunday-special slots using a protected system placeholder player. */
+export const reserveAllTournamentSlots = onCall(async req => {
+  await requireAnyPermission(req, ['tournaments', 'tournament_schedules']);
+  const tournamentId = Number(req.data?.tournamentId);
+  const slots: number[] = Array.isArray(req.data?.slotNumbers)
+    ? req.data.slotNumbers.map((value: unknown) => Number(value)) : [];
+  const teamIndexes: (number | null)[] = Array.isArray(req.data?.teamIndexes)
+    ? req.data.teamIndexes.map((value: unknown) => value == null ? null : Number(value)) : [];
+  const teamSlots: (string | null)[] = Array.isArray(req.data?.teamSlots)
+    ? req.data.teamSlots.map((value: unknown) => value == null ? null : String(value).slice(0, 8)) : [];
+  if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 400
+    || new Set(slots).size !== slots.length
+    || slots.some(slot => !Number.isSafeInteger(slot) || slot <= 0)
+    || teamIndexes.length !== slots.length || teamSlots.length !== slots.length
+    || teamIndexes.some(index => index !== null && (!Number.isSafeInteger(index) || index < 1))
+    || teamSlots.some(slot => slot !== null && !/^[A-D1-9]$/.test(slot))) {
+    throw new HttpsError('invalid-argument', 'Invalid reserved slot list.');
+  }
+
+  const publicRef = db.doc(`public_tournaments/${tournamentId}`);
+  const legacyRef = db.doc(`tournaments/${tournamentId}`);
+  const reservedEmail = 'system-reserved@arenaleague.internal';
+  const existingPlayer = await db.collection('player_profiles').where('user_email', '==', reservedEmail).limit(1).get();
+  const reservedId = existingPlayer.empty ? 9007199254740000 : Number(existingPlayer.docs[0].data().id);
+  if (!Number.isSafeInteger(reservedId) || reservedId <= 0) {
+    throw new HttpsError('failed-precondition', 'The system reserved-player record is invalid.');
+  }
+  const reservedRef = db.doc(`player_profiles/${reservedId}`);
+  const registrationRefs = slots.map(slot => db.doc(`registrations/${tournamentId}_${slot}`));
+  const timestamp = now();
+
+  return db.runTransaction(async tx => {
+    const [published, legacy, reservedPlayer, ...registrations] = await Promise.all([
+      tx.get(publicRef), tx.get(legacyRef), tx.get(reservedRef),
+      ...registrationRefs.map(ref => tx.get(ref)),
+    ]);
+    if (!published.exists && !legacy.exists) throw new HttpsError('not-found', 'Tournament not found.');
+    const tournament = (published.data() || legacy.data()) as any;
+    const capacity = Number(tournament.max_participants || 0);
+    if (!Number.isSafeInteger(capacity) || capacity < 1 || capacity > 400
+      || slots.length !== capacity || new Set(slots).size !== capacity
+      || slots.some(slot => slot > capacity)) {
+      throw new HttpsError('invalid-argument', 'Reserved slots must cover the tournament capacity exactly.');
+    }
+    if (!['upcoming', 'live'].includes(String(tournament.status))) {
+      throw new HttpsError('failed-precondition', 'Only upcoming or live tournaments can reserve slots.');
+    }
+    if (Number(tournament.entry_fee || 0) > 0 || Number(tournament.entry_coins || 0) > 0) {
+      throw new HttpsError('failed-precondition', 'Paid tournaments cannot be system-reserved.');
+    }
+    if (reservedPlayer.exists && reservedPlayer.data()?.user_email !== reservedEmail) {
+      throw new HttpsError('already-exists', 'Reserved-player ID collision.');
+    }
+    if (!reservedPlayer.exists) {
+      tx.create(reservedRef, {
+        id: reservedId, user_email: reservedEmail, username: 'Reserved Slots', status: 'active',
+        total_wins: 0, total_matches: 0, points: 0, referral_code: 'SYSTEM-RESERVED',
+        created_at: timestamp, updated_at: timestamp,
+      });
+    }
+
+    let reserved = 0;
+    let alreadyTaken = 0;
+    for (let i = 0; i < slots.length; i++) {
+      if (registrations[i].exists) { alreadyTaken++; continue; }
+      const slot = slots[i];
+      const registrationId = `${tournamentId}_${slot}`;
+      tx.create(registrationRefs[i], {
+        id: registrationId, tournament_id: tournamentId, player_id: reservedId,
+        slot_number: slot, team_index: teamIndexes[i], team_slot: teamSlots[i],
+        in_game_name: 'Reserved', booked_by_player_id: reservedId, amount_paid: 0,
+        payment_method: 'system_reserved', registered_at: timestamp,
+        created_at: timestamp, updated_at: timestamp, refund_status: 'not_refunded',
+      });
+      reserved++;
+    }
+    if (published.exists) tx.update(publicRef, { registered_count: capacity, updated_at: timestamp });
+    if (legacy.exists) tx.update(legacyRef, { registered_count: capacity, updated_at: timestamp });
+    return { success: true, reserved, already_taken: alreadyTaken, capacity };
+  });
 });

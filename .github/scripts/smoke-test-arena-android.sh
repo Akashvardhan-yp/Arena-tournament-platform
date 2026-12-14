@@ -24,6 +24,16 @@ if [[ -z "$PID" ]]; then
   exit 1
 fi
 
+# A background process is not a successful launch. Confirm the Arena activity
+# actually owns the foreground window after the startup wait.
+FOREGROUND="$(adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFocusedApp' | tail -2 || true)"
+if ! grep -q "com.arenaleague.app" <<< "$FOREGROUND"; then
+  echo "Arena League process is alive but does not own the foreground window."
+  echo "$FOREGROUND"
+  echo "::error::Arena League did not remain in the foreground on Android 10."
+  exit 1
+fi
+
 if grep -q "FATAL EXCEPTION" "$LOG"; then
   grep -nE "FATAL EXCEPTION|AndroidRuntime|Fatal signal" "$LOG" | tail -80
   echo "::error::Arena League reported a fatal Android exception during launch."

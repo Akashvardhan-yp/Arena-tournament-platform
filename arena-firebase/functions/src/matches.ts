@@ -1,6 +1,6 @@
 import { onCall } from 'firebase-functions/v2/https';
 import {
-  db, HttpsError, now, newId, round2, requireAdmin, readBuckets, creditInTx,
+  db, HttpsError, now, newId, round2, requireAdmin, readBuckets, creditInTx, notifyInTx,
 } from './common';
 
 export const uploadMatchResults = onCall(async req => {
@@ -77,6 +77,12 @@ export const uploadMatchResults = onCall(async req => {
         extra: { match_id: matchId },
       }, readBuckets(walletSnaps[index].data()));
     });
+    for (const playerId of playerIds) {
+      notifyInTx(tx, playerId, 'Match results published', 'Your match results are now available in Arena League.', 'success');
+    }
+    for (const [playerId, amount] of payouts) {
+      notifyInTx(tx, playerId, 'Prize credited', `₹${amount} has been added to your winnings.`, 'success');
+    }
     profileSnaps.forEach((snap, index) => {
       const profile = snap.data() as any;
       const playerId = participantIds[index];

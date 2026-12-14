@@ -4,7 +4,7 @@ import path from 'path';
 
 // The original UI imports data hooks from '@arena/firebase-data'. We keep every UI
 // file untouched and swap that module for a Firebase-backed implementation.
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react()],
   resolve: {
     alias: {
@@ -12,5 +12,10 @@ export default defineConfig({
       '@': path.resolve(__dirname, 'src'),
     },
   },
-  build: { target: 'es2020', chunkSizeWarningLimit: 900 },
-});
+  build: {
+    target: 'es2020',
+    chunkSizeWarningLimit: 900,
+    minify: 'esbuild',
+  },
+  esbuild: { drop: mode === 'production' ? ['console', 'debugger'] : [] },
+}));

@@ -2,7 +2,7 @@ import { orderBy, where, limit, runTransaction, collection, query, Timestamp, ge
 import { rows, one, put, patch, remove, newId, db, doc, setDoc, getDoc } from '../db';
 import type { Ctx, Handler } from './index';
 
-const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Admins only'); };
+const adminOnly = (c: Ctx) => { if (!c.isAdmin && !c.staffPermissions?.length) throw new Error('Admins or assigned staff only'); };
 const me = async (c: Ctx) => (await rows('player_profiles', where('user_email', '==', c.email), limit(1)))[0];
 // Stable, collision-resistant numeric ID derived from Firebase UID. Multiple screens can
 // initialise the same player concurrently, so the same account must always write one doc.

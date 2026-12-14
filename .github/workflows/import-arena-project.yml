@@ -97,7 +97,7 @@ jobs:
           mkdir -p ./dist
           cp -R ../website/dist/. ./dist/
           test -s ./dist/index.html
-          npx --yes firebase-tools deploy --only hosting,firestore:rules --project "$FIREBASE_PROJECT_ID" --non-interactive
+          npx --yes firebase-tools deploy --only hosting,firestore:rules,firestore:indexes,storage --project "$FIREBASE_PROJECT_ID" --non-interactive
 
 
   functions-check:

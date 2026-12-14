@@ -26,3 +26,4 @@ export const setUserRole = onCall(async req => {
 export * from './push';
 
 export * from './matches';
+export * from './analytics';

@@ -6,6 +6,7 @@ import AppLayout from '@/app/components/AppLayout';
 import RequireAdmin from '@/app/components/RequireAdmin';
 import { CartProvider } from '@/app/lib/CartContext';
 import RouteFallback from '@/app/components/RouteFallback';
+import PushRegistration from '@/app/components/PushRegistration';
 import { useEffect, useRef } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
@@ -111,6 +112,7 @@ function App() {
   return (
     <BrowserRouter>
       <NativeLifecycle />
+      <PushRegistration />
       <CartProvider>
         <Suspense fallback={<RouteFallback />}>
           <Routes>

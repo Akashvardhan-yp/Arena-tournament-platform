@@ -1,7 +1,8 @@
 import { orderBy, where, limit, runTransaction, collection, query, Timestamp, getDocs, serverTimestamp } from 'firebase/firestore';
 import { rows, one, put, patch, remove, newId, db, doc, setDoc, getDoc } from '../db';
 import type { Ctx, Handler } from './index';
-import { call } from '../config';
+import { call, storage } from '../config';
+import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin && !c.staffPermissions?.length) throw new Error('Admins or assigned staff only'); };
 const me = async (c: Ctx) => (await rows('player_profiles', where('user_email', '==', c.email), limit(1)))[0];
@@ -421,6 +422,19 @@ const cancelTournamentAndRefundSpark = async (tournamentId: number, c: Ctx) => {
 };
 
 export const core: Record<string, Handler> = {
+  uploadMediaPhoto: async (p, c) => {
+    adminOnly(c);
+    const file = p.file;
+    if (!file || typeof file.arrayBuffer !== 'function' || typeof file.type !== 'string'
+      || !file.type.startsWith('image/') || Number(file.size || 0) <= 0 || Number(file.size) > 5 * 1024 * 1024) {
+      throw new Error('Choose an image file up to 5 MB.');
+    }
+    const key = String(p.key || '').replace(/^\\/+/, '');
+    if (!key || key.includes('..') || key.startsWith('/') || key.length > 300) throw new Error('Invalid upload path.');
+    const safePath = `media/${key.replace(/[^a-zA-Z0-9._/-]/g, '_')}`;
+    const uploaded = await uploadBytes(storageRef(storage, safePath), file, { contentType: file.type });
+    return { item: { assetUrl: await getDownloadURL(uploaded.ref) } };
+  },
   // ---------------- profile ----------------
   loadMyProfile: async (p, c) => {
     const pr = await me(c); if (!pr) return [];

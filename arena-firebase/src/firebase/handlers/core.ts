@@ -2388,78 +2388,22 @@ export const core: Record<string, Handler> = {
   claimDailyCheckIn: async (_p, c) => {
     const profile = await me(c);
     if (!profile) throw new Error('Player profile not found.');
-    const today = indiaCalendarDay(0);
-    const yesterday = indiaCalendarDay(-1);
-    const dayId = String(profile.id) + '_' + today.midnightMs;
-    const questRef = doc(db, 'daily_quests', dayId);
-    const coinRef = doc(db, 'coin_transactions', dayId + '_checkin');
-    const yesterdayRef = doc(db, 'daily_quests', String(profile.id) + '_' + yesterday.midnightMs);
-    return runTransaction(db, async tx => {
-      const [todayQuest, todayCoin, previousQuest] = await Promise.all([
-        tx.get(questRef), tx.get(coinRef), tx.get(yesterdayRef),
-      ]);
-      if (todayQuest.exists() && todayQuest.data()?.checked_in === true && todayCoin.exists()) {
-        return { success: true, alreadyCheckedIn: true, streak: Number(todayQuest.data()?.checkin_streak || 1), coinsAwarded: 0 };
-      }
-      if (todayQuest.exists() || todayCoin.exists()) {
-        throw new Error('Your check-in record needs administrator review. Please contact support; no extra coins were added.');
-      }
-      const streak = previousQuest.exists() && previousQuest.data()?.checked_in === true
-        ? Number(previousQuest.data()?.checkin_streak || 0) + 1 : 1;
-      const stamp = serverTimestamp();
-      tx.set(questRef, {
-        id: dayId, player_id: Number(profile.id), quest_date: today.key, checked_in: true,
-        checkin_streak: streak, join_count: 0, win_count: 0, kill_count: 0,
-        claimed: false, claimed_at: null, created_at: stamp, updated_at: stamp,
-      });
-      tx.set(coinRef, {
-        id: dayId + '_checkin', player_id: Number(profile.id), type: 'checkin', amount: 10,
-        reference_note: 'Daily check-in',
-        expires_at: new Date(Date.now() + 28 * 86400000).toISOString(),
-        created_at: stamp,
-      });
-      return { success: true, alreadyCheckedIn: false, streak, coinsAwarded: 10 };
-    });
+    return call('claimDailyCheckIn', {});
   },
   claimDailyQuestReward: async (_p, c) => {
     const profile = await me(c);
     if (!profile) throw new Error('Player profile not found.');
-    const progress = await dailyQuestProgress(Number(profile.id));
-    if (!progress.checkedIn) throw new Error('Check in first to unlock the daily quest reward request.');
-    if (!progress.eligible) {
-      throw new Error(`Daily quest not complete yet. Join: ${progress.joinCount}/5, top-3 finishes: ${progress.winCount}/5, kills: ${progress.killCount}/15.`);
-    }
-    const questRef = doc(db, 'daily_quests', progress.dayId);
-    const requestRef = doc(db, 'daily_quest_claim_requests', progress.dayId);
-    return runTransaction(db, async tx => {
-      const [questSnap, requestSnap] = await Promise.all([tx.get(questRef), tx.get(requestRef)]);
-      if (!questSnap.exists() || questSnap.data()?.checked_in !== true) throw new Error('Daily check-in not found.');
-      if (questSnap.data()?.claimed === true) throw new Error('The 100-coin reward has already been claimed today.');
-      if (requestSnap.exists()) {
-        const previousStatus = requestSnap.data()?.status;
-        if (previousStatus === 'pending') return { success: true, alreadyPending: true };
-        if (previousStatus !== 'rejected') throw new Error('This daily reward has already been reviewed.');
-        tx.update(requestRef, {
-          status: 'pending', join_count: progress.joinCount, win_count: progress.winCount,
-          kill_count: progress.killCount, created_at: serverTimestamp(),
-        });
-        return { success: true, requested: true, resubmitted: true, coinsRequested: 100 };
-      }
-      tx.set(requestRef, {
-        id: progress.dayId, player_id: Number(profile.id), quest_date: progress.questDate,
-        status: 'pending', join_count: progress.joinCount, win_count: progress.winCount,
-        kill_count: progress.killCount, created_at: serverTimestamp(),
-      });
-      return { success: true, requested: true, coinsRequested: 100 };
-    });
+    return call('claimDailyQuestReward', {});
   },
-  subscribeArenaPass: async (_p, c) => {
-    if (!(await me(c))) throw new Error('Player profile not found.');
-    throw new Error('Arena Pass purchases are paused on Firebase Spark because payment and membership activation need trusted server verification.');
+  subscribeArenaPass: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) throw new Error('Player profile not found.');
+    return call('subscribeArenaPass', { planId: p.planId, durationKey: p.durationKey });
   },
-  cancelArenaPassSubscription: async (_p, c) => {
-    if (!(await me(c))) throw new Error('Player profile not found.');
-    throw new Error('Arena Pass subscription changes are temporarily unavailable on the Firebase Spark edition. Contact the administrator for help.');
+  cancelArenaPassSubscription: async (p, c) => {
+    const profile = await me(c);
+    if (!profile) throw new Error('Player profile not found.');
+    return call('cancelArenaPassSubscription', { subscriptionId: p.subscriptionId });
   },
   loadLeaderboardUnlockStatus: async (p, c) => {
     const profile = await me(c);

@@ -428,57 +428,11 @@ export const core: Record<string, Handler> = {
     return [{ ...pr, favorite_game_name: g?.name ?? null }];
   },
   createMyProfile: async (p, c) => {
-    if (!c.email) throw new Error('A signed-in email account is required to create a player profile');
-    const existing = await me(c);
-    if (existing) {
-      if (existing.uid === c.uid) return { id: existing.id };
-      if (!existing.uid && c.emailVerified) {
-        await patch('player_profiles', existing.id, { uid: c.uid });
-        return { id: existing.id };
-      }
-      throw new Error('A profile already exists for this email. Verify the email address and sign in again.');
-    }
-
-    const requestedName = String(p.username || c.email.split('@')[0]).trim().slice(0, 24);
-    const username = requestedName.length >= 3 ? requestedName : `Player${c.uid.slice(0, 4)}`;
-
-    let referredByPlayerId: number | null = null;
-    const referralCode = String(p.referredByCode || '').trim().toUpperCase();
-    if (referralCode) {
-      const referrers = await rows('player_profiles', where('referral_code', '==', referralCode), limit(1));
-      if (referrers[0] && referrers[0].uid !== c.uid) referredByPlayerId = referrers[0].id;
-    }
-
-    const id = stablePlayerId(c.uid);
-    const profileRef = doc(db, 'player_profiles', String(id));
-    const existingAtStableId = await one('player_profiles', id);
-    if (existingAtStableId) {
-      if (existingAtStableId.uid === c.uid) return { id };
-      throw new Error('Could not safely create your player profile. Please contact Arena League support.');
-    }
-
-    // Stable UID-derived code and Auth creation timestamp make concurrent first-login
-    // writes identical. This prevents duplicate hooks from tripping profile update rules.
-    const code = `AP-${id.toString(36).toUpperCase()}`;
-    const createdAt = c.createdAt || new Date().toISOString();
-    await setDoc(profileRef, {
-      id,
-      uid: c.uid,
-      user_email: c.email,
-      username,
-      avatar_url: p.avatarUrl ?? null,
-      favorite_game_id: null,
-      bio: null,
-      status: 'active',
-      total_wins: 0,
-      total_matches: 0,
-      points: 0,
-      referral_code: code,
-      referred_by_player_id: referredByPlayerId,
-      created_at: createdAt,
-      updated_at: createdAt,
-    }, { merge: true });
-    return { id };
+    if (!c.emailVerified) throw new Error('Verify your email before creating a player profile.');
+    const result = await call<{ id: number }>('createProfile', {
+      username: p.username, avatarUrl: p.avatarUrl, referredByCode: p.referredByCode,
+    });
+    return { id: result.id };
   },
   updateMyProfile: async (p, c) => {
     const profile = await me(c);
@@ -823,80 +777,7 @@ export const core: Record<string, Handler> = {
   // Result rows are the trusted source used by the daily quest progress checker.
   uploadMatchResults: async (p, c) => {
     adminOnly(c);
-    const matchId = Number(p.matchId), tournamentId = Number(p.tournamentId);
-    const playerIds = Array.isArray(p.playerIds) ? p.playerIds.map(Number) : [];
-    const ranks = Array.isArray(p.rankPositions) ? p.rankPositions.map(Number) : [];
-    const kills = Array.isArray(p.kills) ? p.kills.map(Number) : [];
-    const killAmounts = Array.isArray(p.killAmounts) ? p.killAmounts.map(Number) : [];
-    const rankPrizes = Array.isArray(p.rankPrizeAmounts) ? p.rankPrizeAmounts.map(Number) : [];
-    const count = playerIds.length;
-    if (!Number.isSafeInteger(matchId) || matchId <= 0 || !Number.isSafeInteger(tournamentId) || tournamentId <= 0
-      || count < 1 || count > 80 || [ranks, kills, killAmounts, rankPrizes].some(a => a.length !== count)) {
-      throw new Error('Match results are incomplete or invalid.');
-    }
-    if (new Set(playerIds).size !== count || playerIds.some(id => !Number.isSafeInteger(id) || id <= 0)
-      || ranks.some(n => !Number.isInteger(n) || n <= 0)
-            || kills.some(n => !Number.isInteger(n) || n < 0)
-      || killAmounts.some(n => !Number.isFinite(n) || n < 0)
-      || rankPrizes.some(n => !Number.isFinite(n) || n < 0)) {
-      throw new Error('Enter a unique rank and valid non-negative kills and prize amounts for each player.');
-    }
-    const [match, registrations, oldResults, oldPrizes] = await Promise.all([
-      one('matches', matchId),
-      rows('registrations', where('tournament_id', '==', tournamentId)),
-      rows('match_results', where('match_id', '==', matchId)),
-      rows('wallet_transactions', where('match_id', '==', matchId)),
-    ]);
-    if (!match || Number(match.tournament_id) !== tournamentId) throw new Error('Match or tournament not found.');
-    const registrationByPlayer = new Map(registrations.map(r => [String(r.player_id), r]));
-    if (playerIds.some(id => !registrationByPlayer.has(String(id)))) {
-      throw new Error('Every player in the uploaded results must be registered for this tournament.');
-    }
-    const entries = playerIds.map((playerId, index) => {
-      const registration = registrationByPlayer.get(String(playerId));
-      const payoutPlayerId = Number(registration?.booked_by_player_id || playerId);
-      const totalPayout = money2(kills[index] * killAmounts[index] + rankPrizes[index]);
-      return {
-        id: newId(), match_id: matchId, player_id: playerId, rank_position: ranks[index],
-        kills: kills[index], kill_amount: money2(killAmounts[index]),
-        rank_prize_amount: money2(rankPrizes[index]), total_payout: totalPayout,
-        payout_player_id: payoutPlayerId,
-      };
-    });
-    const winner = entries.find(entry => entry.rank_position === 1);
-    if (!winner) throw new Error('Assign rank 1 to the match winner.');
-    const payouts = new Map<number, number>();
-    for (const entry of entries) if (entry.total_payout > 0) {
-      payouts.set(entry.payout_player_id, money2((payouts.get(entry.payout_player_id) || 0) + entry.total_payout));
-    }
-    const newPrizeRows = [...payouts.entries()].map(([playerId, amount]) => ({
-      id: newId(), player_id: playerId, type: 'prize', amount, status: 'approved',
-      reference_note: 'Match winnings', tournament_id: tournamentId, match_id: matchId,
-      created_at: new Date().toISOString(), updated_at: new Date().toISOString(),
-    }));
-    const matchRef = doc(db, 'matches', String(matchId));
-    const oldResultRefs = oldResults.map(result => doc(db, 'match_results', String(result.id)));
-    const oldPrizeRefs = oldPrizes.filter(prize => prize.type === 'prize').map(prize => doc(db, 'wallet_transactions', String(prize.id)));
-    const newWinnerId = winner.player_id;
-    await runTransaction(db, async tx => {
-      const matchSnap = await tx.get(matchRef);
-      const oldResultSnaps = await Promise.all(oldResultRefs.map(ref => tx.get(ref)));
-      const oldPrizeSnaps = await Promise.all(oldPrizeRefs.map(ref => tx.get(ref)));
-      if (!matchSnap.exists() || Number(matchSnap.data()?.tournament_id) !== tournamentId
-        || String(matchSnap.data()?.updated_at || '') !== String(match.updated_at || '')) {
-        throw new Error('The match changed while results were being saved. Refresh and try again.');
-      }
-      await updateMatchStatsInTransaction(tx, matchSnap.data(), 'completed', newWinnerId);
-      oldResultSnaps.forEach((snap, index) => { if (snap.exists()) tx.delete(oldResultRefs[index]); });
-      oldPrizeSnaps.forEach((snap, index) => { if (snap.exists()) tx.delete(oldPrizeRefs[index]); });
-      const now = new Date().toISOString();
-      entries.forEach(entry => tx.set(doc(db, 'match_results', String(entry.id)), {
-        ...entry, created_at: now, updated_at: now,
-      }));
-      newPrizeRows.forEach(prize => tx.set(doc(db, 'wallet_transactions', String(prize.id)), prize));
-      tx.update(matchRef, { winner_id: newWinnerId, status: 'completed', updated_at: now });
-    });
-    return entries.map(entry => ({ ...entry, payout_player_id: entry.payout_player_id }));
+    return call('uploadMatchResults', p);
   },
   // ---------------- match results, app version and public information ----------------
   loadMatchResults: async p => {

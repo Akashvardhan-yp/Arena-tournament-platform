@@ -11,6 +11,7 @@ fi
 
 adb install -r "$APK"
 adb logcat -c
+adb shell wm dismiss-keyguard >/dev/null 2>&1 || true
 adb shell monkey -p com.arenaleague.app -c android.intent.category.LAUNCHER 1
 sleep 20
 
@@ -30,7 +31,7 @@ FOREGROUND="$(adb shell dumpsys window 2>/dev/null | grep -E 'mCurrentFocus|mFoc
 if ! grep -q "com.arenaleague.app" <<< "$FOREGROUND"; then
   echo "Arena League process is alive but does not own the foreground window."
   echo "$FOREGROUND"
-  echo "::error::Arena League did not remain in the foreground on Android 10."
+  echo "::error::Arena League did not remain in the foreground on Android API ${ANDROID_API_LEVEL:-29}."
   exit 1
 fi
 

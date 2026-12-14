@@ -164,6 +164,9 @@ jobs:
           # Generate real density-specific launcher PNGs as well as the adaptive vector icon.
           # The PNG fallback is important on Android launchers that do not resolve adaptive XML.
           python3 -m pip install --quiet Pillow
+          # Avoid duplicate Android resources: keep adaptive XML for API 26+ and PNGs for legacy launchers.
+          rm -f android/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+          find android/app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi} -name 'ic_launcher.xml' -delete
           python3 - <<'PY'
           from pathlib import Path
           from PIL import Image
@@ -203,11 +206,11 @@ jobs:
           required = [
               "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",
               "android/app/src/main/res/drawable/ic_launcher_foreground.xml",
-              "android/app/src/main/res/mipmap-mdpi/ic_launcher.xml",
-              "android/app/src/main/res/mipmap-hdpi/ic_launcher.xml",
-              "android/app/src/main/res/mipmap-xhdpi/ic_launcher.xml",
-              "android/app/src/main/res/mipmap-xxhdpi/ic_launcher.xml",
-              "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.xml",
+              "android/app/src/main/res/mipmap-mdpi/ic_launcher.png",
+              "android/app/src/main/res/mipmap-hdpi/ic_launcher.png",
+              "android/app/src/main/res/mipmap-xhdpi/ic_launcher.png",
+              "android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png",
+              "android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png",
           ]
           missing = [p for p in required if not Path(p).is_file()]
           if missing:

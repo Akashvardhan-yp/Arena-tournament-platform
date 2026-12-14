@@ -290,12 +290,12 @@ service cloud.firestore {
 
     match /poll_options/{id} {
       allow read: if signedIn();
-      allow update: if signedIn()
+      allow update: if canManage('community') || (signedIn()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['vote_count'])
         && request.resource.data.vote_count == (('vote_count' in resource.data) ? resource.data.vote_count : 0) + 1
         && existsAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid))
         && getAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid)).data.option_id == resource.data.id
-        && getAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid)).data.player_uid == request.auth.uid;
+        && getAfter(/databases/$(database)/documents/poll_votes/$(string(resource.data.poll_id) + '_' + request.auth.uid)).data.player_uid == request.auth.uid);
       allow create, delete: if canManage('community');
     }
     match /poll_votes/{id} {
@@ -333,6 +333,7 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/giveaway_entries/$(string(resource.data.id) + '_' + request.auth.uid)).data.giveaway_id == resource.data.id
         && getAfter(/databases/$(database)/documents/giveaway_entries/$(string(resource.data.id) + '_' + request.auth.uid)).data.player_uid == request.auth.uid
       );
+      allow create, delete: if canManage('community');
     }
     match /support_conversations/{id} {
       allow read: if isAdmin() || owns(resource.data.player_id);

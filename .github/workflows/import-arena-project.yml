@@ -278,7 +278,7 @@ jobs:
                   else:
                       attrs += " " + value
               return "<application" + attrs + ">"
-          source, count = re.subn(r"<application\\b([^>]*)>", set_launcher_icon, source, count=1)
+          source, count = re.subn(r"<application\b([^>]*)>", set_launcher_icon, source, count=1)
           if count != 1 or '@mipmap/ic_launcher' not in source:
               raise SystemExit("Could not re-apply Arena League launcher icon after Capacitor sync")
           manifest.write_text(source)
@@ -295,7 +295,7 @@ jobs:
               raise SystemExit("Launcher icon resources missing after Capacitor sync: " + ", ".join(missing))
           print("Arena League launcher icon verified after Capacitor sync.")
           PY
-          cd android && ./gradlew assembleDebug
+          (cd android && ./gradlew assembleDebug)
           cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ArenaLeague.apk
       - name: Upload Android APK
         uses: actions/upload-artifact@v4

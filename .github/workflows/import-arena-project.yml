@@ -97,13 +97,23 @@ jobs:
           mkdir -p ./dist
           cp -R ../website/dist/. ./dist/
           test -s ./dist/index.html
-          npx --yes firebase-tools deploy --only hosting,firestore:rules,firestore:indexes,storage --project "$FIREBASE_PROJECT_ID" --non-interactive
+          npx --yes firebase-tools deploy --only hosting,firestore:rules,firestore:indexes --project "$FIREBASE_PROJECT_ID" --non-interactive
 
 
   functions-check:
     name: Type-check Firebase Cloud Functions
     runs-on: ubuntu-latest
     steps:
+      - name: Deploy Firebase Storage rules when the Storage API is enabled
+        if: ${{ secrets.DEPLOY_STORAGE_RULES == 'true' }}
+        working-directory: arena-firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+        run: |
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
+          npx --yes firebase-tools deploy --only storage --project "$FIREBASE_PROJECT_ID" --non-interactive
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:

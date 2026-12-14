@@ -1,5 +1,4 @@
-// Firebase Spark build: app features use Auth, Firestore, Hosting and Storage only.
-// No Cloud Functions endpoint is initialised or called from this client.
+// Firebase client configuration. Sensitive operations are sent to trusted callable Functions.
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
@@ -19,18 +18,17 @@ export const app = initializeApp(firebaseConfig);
 export const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
 export const db = getFirestore(app);
 export const storage = getStorage(app);
-export class SparkPlanFeatureUnavailableError extends Error {
-  readonly code = 'spark/unsupported';
-  constructor(feature: string) {
-    super(`${feature} is unavailable in the Firebase Spark edition because it needs a trusted server function. No wallet balance was changed.`);
-    this.name = 'SparkPlanFeatureUnavailableError';
-  }
-}
-
 // Trusted callable backend. Deploy Functions on Firebase Blaze before enabling money actions.
 const functions = getFunctions(app, 'us-central1');
 export const call = async <T = any>(name: string, data?: any): Promise<T> => {
-  const callable = httpsCallable(functions, name);
-  const response = await callable(data ?? {});
-  return response.data as T;
+  try {
+    const callable = httpsCallable(functions, name);
+    const response = await callable(data ?? {});
+    return response.data as T;
+  } catch (error: any) {
+    if (error?.code === 'functions/not-found' || error?.code === 'functions/unavailable') {
+      throw new Error('This secure action is not deployed yet. It requires Firebase Blaze and deployed Cloud Functions. No wallet balance was changed.');
+    }
+    throw error;
+  }
 };

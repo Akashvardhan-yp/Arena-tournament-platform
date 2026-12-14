@@ -66,15 +66,16 @@ export default function AdminGate({ children }: { children: ReactNode }) {
     finally { setBusy(false); }
   };
 
-  const confirmAdminSession = async () => {
+  const confirmAdminSession = async (provider?: 'email' | 'google') => {
     if (!user) return;
     setBusy(true);
     try {
       const providers = user.providerData.map(item => item.providerId);
-      if (providers.includes('password')) {
+      const selectedProvider = provider || (providers.includes('password') ? 'email' : 'google');
+      if (selectedProvider === 'email' && providers.includes('password')) {
         if (!user.email || !password) throw new Error('Enter your password again to confirm admin access.');
         await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
-      } else if (providers.includes('google.com')) {
+      } else if (selectedProvider === 'google' && providers.includes('google.com')) {
         await reauthenticateWithPopup(user, new GoogleAuthProvider());
       } else {
         throw new Error('This sign-in method cannot re-verify the admin session. Sign in again with email/password or Google.');
@@ -101,10 +102,10 @@ export default function AdminGate({ children }: { children: ReactNode }) {
               <Input type="password" autoComplete="current-password" placeholder="Re-enter admin password" value={password} onChange={event => setPassword(event.target.value)} />
             )}
             {user.providerData.some(item => item.providerId === 'google.com') && (
-              <Button className="w-full" variant="outline" disabled={busy} onClick={confirmAdminSession}>Verify with Google</Button>
+              <Button className="w-full" variant="outline" disabled={busy} onClick={() => confirmAdminSession('google')}>Verify with Google</Button>
             )}
             {user.providerData.some(item => item.providerId === 'password') && (
-              <Button className="w-full" disabled={busy || !password} onClick={confirmAdminSession}>Confirm admin access</Button>
+              <Button className="w-full" disabled={busy || !password} onClick={() => confirmAdminSession('email')}>Confirm admin access</Button>
             )}
             <Button className="w-full" variant="ghost" onClick={() => signOut(auth)}>Sign out</Button>
           </>

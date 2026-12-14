@@ -46,6 +46,7 @@ const StoreOrders = lazy(() => import('@/app/pages/shop/StoreOrders'));
 const Wishlist = lazy(() => import('@/app/pages/shop/Wishlist'));
 
 const AdminDashboard = lazy(() => import('@/app/pages/admin/AdminDashboard'));
+const AdminStaff = lazy(() => import('@/app/pages/admin/AdminStaff'));
 const AdminGames = lazy(() => import('@/app/pages/admin/AdminGames'));
 const AdminGameModes = lazy(() => import('@/app/pages/admin/AdminGameModes'));
 const AdminTournaments = lazy(() => import('@/app/pages/admin/AdminTournaments'));
@@ -115,6 +116,7 @@ function App() {
 
               <Route path="admin" element={<RequireAdmin />}>
                 <Route index element={<AdminDashboard />} />
+                <Route path="staff" element={<AdminStaff />} />
                 <Route path="games" element={<AdminGames />} />
                 <Route path="game-modes" element={<AdminGameModes />} />
                 <Route path="tournaments" element={<AdminTournaments />} />

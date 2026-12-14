@@ -1,7 +1,7 @@
 import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { createHmac, timingSafeEqual } from 'crypto';
 import {
-  db, HttpsError, now, newId, round2, getEconomy, requireAuth, requireAdmin, myPlayer,
+  db, HttpsError, now, newId, stablePlayerId, round2, getEconomy, requireAuth, requireAdmin, myPlayer,
   walletRef, readBuckets, creditInTx, bumpInTx, notifyInTx,
 } from './common';
 import { createGatewayOrder } from './gateways';

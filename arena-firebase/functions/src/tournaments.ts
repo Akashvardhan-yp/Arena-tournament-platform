@@ -1,7 +1,7 @@
 import { onCall } from 'firebase-functions/v2/https';
 import { Timestamp } from 'firebase-admin/firestore';
 import {
-  db, HttpsError, now, newId, round2, requireAuth, requireAdmin, requirePermission, requireAnyPermission, myPlayer,
+  db, HttpsError, now, newId, round2, requireAuth, requireAdmin, requireAnyPermission, myPlayer,
   walletRef, readBuckets, debitForEntryInTx, notifyInTx, getEconomy,
 } from './common';
 
@@ -483,7 +483,7 @@ export const reserveAllTournamentSlots = onCall(async req => {
     || slots.some(slot => !Number.isSafeInteger(slot) || slot <= 0)
     || teamIndexes.length !== slots.length || teamSlots.length !== slots.length
     || teamIndexes.some(index => index !== null && (!Number.isSafeInteger(index) || index < 1))
-    || teamSlots.some(slot => slot !== null && !/^[A-D1-9]$/.test(slot))) {
+    || teamSlots.some(slot => slot !== null && !/^(?:[A-D]|[1-9]\\d{0,2})$/.test(slot))) {
     throw new HttpsError('invalid-argument', 'Invalid reserved slot list.');
   }
 

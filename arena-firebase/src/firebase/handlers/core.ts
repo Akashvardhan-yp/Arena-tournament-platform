@@ -459,7 +459,7 @@ export const core: Record<string, Handler> = {
       await runTransaction(db, async tx => {
         const [profileSnap, walletSnap] = await Promise.all([tx.get(profileRef), tx.get(walletRef)]);
         if (!profileSnap.exists()) {
-          tx.create(profileRef, {
+          tx.set(profileRef, {
             id, uid: c.uid, user_email: c.email,
             username: String(p.username || c.email.split('@')[0]).trim().slice(0, 24),
             avatar_url: p.avatarUrl || null, favorite_game_id: null, bio: null,
@@ -473,7 +473,7 @@ export const core: Record<string, Handler> = {
           tx.update(profileRef, { uid: c.uid, updated_at: timestamp });
         }
         if (!walletSnap.exists()) {
-          tx.create(walletRef, { deposit: 0, winnings: 0, bonus: 0, updated_at: timestamp });
+          tx.set(walletRef, { deposit: 0, winnings: 0, bonus: 0, updated_at: timestamp });
         }
       });
       return { id };

@@ -165,7 +165,8 @@ jobs:
           # The PNG fallback is important on Android launchers that do not resolve adaptive XML.
           python3 -m pip install --quiet --break-system-packages Pillow
           # Remove Capacitor's generated default launcher assets so they cannot shadow Arena League.
-          find android/app/src/main/res -type f \\( -name 'ic_launcher.webp' -o -name 'ic_launcher_round.webp' \\) -delete
+          find android/app/src/main/res -type f -name 'ic_launcher.webp' -delete
+          find android/app/src/main/res -type f -name 'ic_launcher_round.webp' -delete
           # Keep adaptive XML for API 26+ and density PNGs for older launchers.
           rm -f android/app/src/main/res/mipmap-anydpi/ic_launcher.xml
           find android/app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi} -name 'ic_launcher.xml' -delete

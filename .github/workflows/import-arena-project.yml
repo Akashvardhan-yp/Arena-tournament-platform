@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: arena-league-build-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   website-deploy:

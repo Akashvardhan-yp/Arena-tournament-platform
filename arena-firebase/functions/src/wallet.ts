@@ -8,13 +8,23 @@ import { createGatewayOrder } from './gateways';
 
 // ---------------------------------------------------------------- profile
 export const createProfile = onCall(async req => {
-  const { uid, email } = requireAuth(req);
+  // Profile bootstrap is the only callable that permits an unverified email. It creates
+  // an empty wallet/profile so players can enter the app; all money actions still use
+  // requireAuth(), which continues to enforce verified email.
+  if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in required');
+  const uid = req.auth.uid;
+  const email = String(req.auth.token.email || '').trim().toLowerCase();
+  if (!email) throw new HttpsError('failed-precondition', 'Sign in with an email address to create your player profile.');
+  const emailVerified = req.auth.token.email_verified === true;
   const eco = await getEconomy();
   const existing = await db.collection('player_profiles').where('user_email', '==', email).limit(1).get();
   if (!existing.empty) {
     const existingProfile = existing.docs[0];
     if (existingProfile.data().uid && existingProfile.data().uid !== uid) throw new HttpsError('permission-denied', 'This player profile belongs to another account.');
-    if (!existingProfile.data().uid) await existingProfile.ref.update({ uid, updated_at: now() });
+    if (!existingProfile.data().uid) {
+      if (!emailVerified) throw new HttpsError('failed-precondition', 'Verify your email before linking an existing player profile.');
+      await existingProfile.ref.update({ uid, updated_at: now() });
+    }
     const existingId = Number(existingProfile.data().id);
     const existingWallet = walletRef(existingId);
     await db.runTransaction(async tx => {
@@ -27,7 +37,9 @@ export const createProfile = onCall(async req => {
   const username = String(req.data?.username || email.split('@')[0]).trim().slice(0, 24);
   const refCode = req.data?.referredByCode ? String(req.data.referredByCode).trim().toUpperCase() : null;
   let referrer: any = null;
-  if (refCode) {
+  // Referral/signup rewards are issued only after email verification to prevent
+  // unverified throwaway accounts from farming wallet bonuses.
+  if (refCode && emailVerified) {
     const match = await db.collection('player_profiles').where('referral_code', '==', refCode).limit(1).get();
     if (!match.empty && match.docs[0].data().user_email !== email) referrer = match.docs[0].data();
   }
@@ -53,8 +65,8 @@ export const createProfile = onCall(async req => {
       created_at: timestamp, updated_at: timestamp,
     });
     let buckets = { deposit: 0, winnings: 0, bonus: 0 };
-    const referralWelcome = referrer ? Number(eco.referral.referred_signup_reward || 0) : 0;
-    const totalWelcomeBonus = round2(Number(eco.bonus.signup_bonus || 0) + referralWelcome);
+    const referralWelcome = emailVerified && referrer ? Number(eco.referral.referred_signup_reward || 0) : 0;
+    const totalWelcomeBonus = emailVerified ? round2(Number(eco.bonus.signup_bonus || 0) + referralWelcome) : 0;
     if (totalWelcomeBonus > 0) {
       buckets = creditInTx(tx, {
         player_id: id, type: 'bonus', amount: totalWelcomeBonus, bucket: 'bonus',

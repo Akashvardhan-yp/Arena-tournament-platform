@@ -1,6 +1,7 @@
 // Firebase client configuration. Sensitive operations are sent to trusted callable Functions.
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence } from 'firebase/auth';
+import { Capacitor } from '@capacitor/core';
 import { getFirestore } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
 import { getFunctions, httpsCallable } from 'firebase/functions';
@@ -14,8 +15,15 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FB_APP_ID,
 };
 export const app = initializeApp(firebaseConfig);
-// Persist native WebView sessions in IndexedDB, with localStorage fallback.
-export const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence] });
+// Android System WebView has reliable persistent localStorage, while IndexedDB can be
+// unavailable or evicted on some older devices. Use Firebase's browser persistence on
+// native Capacitor so a successful sign-in survives activity recreation/app relaunch.
+// Keep IndexedDB + localStorage fallback for ordinary browsers.
+export const auth = initializeAuth(app, {
+  persistence: Capacitor.isNativePlatform()
+    ? browserLocalPersistence
+    : [indexedDBLocalPersistence, browserLocalPersistence],
+});
 export const db = getFirestore(app);
 export const storage = getStorage(app);
 // Trusted callable backend. Deploy Functions on Firebase Blaze before enabling money actions.

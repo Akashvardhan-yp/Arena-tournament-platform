@@ -55,6 +55,7 @@ export async function getEconomy(): Promise<Economy> {
 // ---------- auth helpers ----------
 export function requireAuth(req: CallableRequest) {
   if (!req.auth) throw new HttpsError('unauthenticated', 'Sign in required');
+  if (req.auth.token.email_verified !== true) throw new HttpsError('failed-precondition', 'Verify your email before using Arena League.');
   return { uid: req.auth.uid, email: String(req.auth.token.email || '').toLowerCase() };
 }
 export function requireAdmin(req: CallableRequest) {

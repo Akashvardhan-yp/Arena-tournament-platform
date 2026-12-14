@@ -154,7 +154,7 @@ export default function AppLayout() {
     );
   }
 
-  if (!isAdmin && profile && latestVersion && !latestVersionLoading && !confirmationLoading && !confirmationRows?.[0]) {
+  if (!showAdmin && profile && latestVersion && !latestVersionLoading && !confirmationLoading && !confirmationRows?.[0]) {
     return (
       <AppUpdateGate
         version={latestVersion}
@@ -192,7 +192,7 @@ export default function AppLayout() {
               )}
             </NavLink>
           ))}
-          {isAdmin && (
+          {showAdmin && (
             <div className="mt-4 border-t border-border pt-4">
               <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                 Admin
@@ -355,7 +355,7 @@ export default function AppLayout() {
                 <p className="mb-1 px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
                   Admin
                 </p>
-                {adminNav.map(item => (
+                {visibleAdminNav.map(item => (
                   <button
                     key={item.to}
                     type="button"

@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: arena-league-build-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   website-deploy:
@@ -550,6 +550,7 @@ jobs:
           path: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
           if-no-files-found: error
       - name: Smoke-test APK launch on Android 10 emulator
+        timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 29

@@ -25,8 +25,6 @@ export default function PartnerProgramVideos() {
     { viewerPlayerId: profile?.id ?? null, search: search.trim() || null },
   );
 
-  const isPartner = !!profile?.is_program_partner;
-
   const [eligibilityRows] = useLoadAction(
     loadCreatorUploadEligibility,
     [],
@@ -35,7 +33,8 @@ export default function PartnerProgramVideos() {
   );
   const eligibility = eligibilityRows?.[0];
   const isAdminUploader = !!eligibility?.is_admin;
-  const canUpload = isAdminUploader || isPartner;
+  const isApprovedPartner = eligibility?.is_program_partner === true;
+  const canUpload = isAdminUploader || isApprovedPartner;
   const canUploadNow = eligibility?.can_upload_now ?? true;
   const nextUploadAt = eligibility?.next_upload_at ?? null;
 

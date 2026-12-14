@@ -56,22 +56,7 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     }
   };
   if (!ready) return <LoadingScreen />;
-  if (user && !user.emailVerified) {
-    return (
-      <div className="relative flex min-h-screen items-center justify-center bg-background p-4">
-        <Card className="relative z-10 w-full max-w-sm rounded-3xl">
-          <CardContent className="space-y-4 p-6 text-center">
-            <div className="text-lg font-semibold">Verify your email</div>
-            <p className="text-sm text-muted-foreground">Verify your email address before using Arena League. Check your inbox, then return and sign in again.</p>
-            <Button className="w-full" disabled={busy} onClick={() => run(() => sendEmailVerification(auth.currentUser!), 'other')}>Resend verification email</Button>
-            <Button className="w-full" variant="outline" disabled={busy} onClick={() => run(() => auth.signOut(), 'other')}>Sign out</Button>
-          </CardContent>
-        </Card>
-      </div>
-    );
-  }
-  if (user && (profileLoading || profileCheckedUid !== user.uid)) return <LoadingScreen />;
-  if (user && playerProfile?.status === 'suspended') {
+  if (user && !profileLoading && playerProfile?.status === 'suspended') {
     return (
       <div className="relative flex min-h-screen items-center justify-center bg-background p-4">
         <Card className="relative z-10 w-full max-w-sm rounded-3xl">

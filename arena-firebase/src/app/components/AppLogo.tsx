@@ -37,7 +37,7 @@ export default function AppLogo({ size = 'md', showWordmark = true, className }:
         <>
           <span className="relative flex aspect-square shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-fuchsia-500 to-purple-700 text-white shadow-sm" style={{ height: size === 'sm' ? 32 : size === 'md' ? 40 : 56 }}>
             <Trophy className="h-1/2 w-1/2" />
-            <Star className="absolute left-1/2 top-[43%] h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 fill-amber-300 text-amber-100" />
+            <Star className="absolute left-1/2 top-[43%] h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 fill-white text-white" />
           </span>
           {showWordmark && (
             <span className="truncate text-lg font-extrabold tracking-tight text-foreground">

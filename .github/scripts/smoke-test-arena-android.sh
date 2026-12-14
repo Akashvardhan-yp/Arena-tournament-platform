@@ -40,4 +40,4 @@ if grep -q "FATAL EXCEPTION" "$LOG"; then
   exit 1
 fi
 
-echo "Arena League remained running for 20 seconds on Android 10 (PID: $PID)."
+echo "Arena League remained in the foreground for 20 seconds on Android API ${ANDROID_API_LEVEL:-29} (PID: $PID)."

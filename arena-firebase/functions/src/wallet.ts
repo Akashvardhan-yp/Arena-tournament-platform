@@ -15,6 +15,12 @@ export const createProfile = onCall(async req => {
     const existingProfile = existing.docs[0];
     if (existingProfile.data().uid && existingProfile.data().uid !== uid) throw new HttpsError('permission-denied', 'This player profile belongs to another account.');
     if (!existingProfile.data().uid) await existingProfile.ref.update({ uid, updated_at: now() });
+    const existingId = Number(existingProfile.data().id);
+    const existingWallet = walletRef(existingId);
+    await db.runTransaction(async tx => {
+      const snap = await tx.get(existingWallet);
+      if (!snap.exists) tx.create(existingWallet, { deposit: 0, winnings: 0, bonus: 0, updated_at: now() });
+    });
     return { id: existingProfile.data().id };
   }
 

@@ -5,6 +5,13 @@ import { call, storage } from '../config';
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Administrators only'); };
+const ensureFirebaseStorageUploadsEnabled = () => {
+  if (import.meta.env.VITE_FIREBASE_STORAGE_ENABLED !== 'true') {
+    throw new Error(
+      'File uploads are disabled in this Firebase Spark-compatible build. Firebase Cloud Storage requires the Blaze plan. Use an existing HTTPS media URL instead; no upload was attempted.',
+    );
+  }
+};
 const requirePermission = (c: Ctx, permission: string) => {
   if (!c.isAdmin && !c.staffPermissions?.includes(permission)) {
     throw new Error(`You do not have the ${permission.replace(/_/g, ' ')} permission.`);
@@ -165,6 +172,7 @@ const money2 = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100;
 export const core: Record<string, Handler> = {
   uploadMediaPhoto: async (p, c) => {
     if (!c.isAdmin) throw new Error('Only administrators can upload shared media.');
+    ensureFirebaseStorageUploadsEnabled();
     const file = p.file;
     if (!file || typeof file.arrayBuffer !== 'function' || typeof file.type !== 'string'
       || !file.type.startsWith('image/') || Number(file.size || 0) <= 0 || Number(file.size) > 5 * 1024 * 1024) {
@@ -176,6 +184,14 @@ export const core: Record<string, Handler> = {
     const safePath = `media/${key.split('/').map((part) => part.replace(/[^a-zA-Z0-9._-]/g, '_')).join('/')}`;
     const uploaded = await uploadBytes(storageRef(storage, safePath), file, { contentType: file.type });
     return { item: { assetUrl: await getDownloadURL(uploaded.ref) } };
+  },
+  uploadCreatorFeedImage: async () => {
+    ensureFirebaseStorageUploadsEnabled();
+    throw new Error('Creator image uploads are not enabled in the Firebase Spark build. Use an existing HTTPS image URL instead.');
+  },
+  uploadPartnerProgramVideo: async () => {
+    ensureFirebaseStorageUploadsEnabled();
+    throw new Error('Partner video uploads are not enabled in the Firebase Spark build. Use a hosted video URL instead.');
   },
   // ---------------- profile ----------------
   loadMyProfile: async (p, c) => {

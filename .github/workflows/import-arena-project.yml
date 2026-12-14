@@ -299,12 +299,15 @@ jobs:
               p.write_text(s)
           PY
       - name: Configure native Firebase and Google Sign-In
-        if: ${{ secrets.GOOGLE_WEB_CLIENT_ID != '' && secrets.GOOGLE_SERVICES_JSON_BASE64 != '' }}
         working-directory: arena-firebase
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
+          if [ -z "$GOOGLE_WEB_CLIENT_ID" ] || [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::warning::Skipping native Google Sign-In / Firebase Messaging configuration because the required secrets are not set."
+            exit 0
+          fi
           python3 - <<'PY'
           import base64, json, os, re
           from pathlib import Path

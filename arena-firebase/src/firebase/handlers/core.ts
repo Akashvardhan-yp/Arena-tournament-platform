@@ -423,7 +423,7 @@ const cancelTournamentAndRefundSpark = async (tournamentId: number, c: Ctx) => {
 
 export const core: Record<string, Handler> = {
   uploadMediaPhoto: async (p, c) => {
-    adminOnly(c);
+    if (!c.isAdmin) throw new Error('Only administrators can upload shared media.');
     const file = p.file;
     if (!file || typeof file.arrayBuffer !== 'function' || typeof file.type !== 'string'
       || !file.type.startsWith('image/') || Number(file.size || 0) <= 0 || Number(file.size) > 5 * 1024 * 1024) {

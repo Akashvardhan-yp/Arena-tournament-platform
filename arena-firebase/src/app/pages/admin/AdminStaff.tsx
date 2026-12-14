@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
-import { ShieldCheck, UserPlus, Trash2, RefreshCw } from 'lucide-react';
+import { collection, deleteDoc, doc, getDocs, query, serverTimestamp, setDoc, updateDoc, where } from 'firebase/firestore';
+import { ShieldCheck, UserPlus, Trash2, RefreshCw, Ban, RotateCcw } from 'lucide-react';
 import { db } from '@/firebase/config';
 import { useUser } from '@arena/firebase-data';
 import PageHeader from '@/app/components/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 
 const PERMISSIONS = [
@@ -28,6 +29,7 @@ export default function AdminStaff() {
   const [members, setMembers] = useState<StaffMember[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [updatingUid, setUpdatingUid] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
@@ -73,8 +75,22 @@ export default function AdminStaff() {
     } finally { setSaving(false); }
   };
 
+  const setStaffActive = async (member: StaffMember, active: boolean) => {
+    setUpdatingUid(member.uid);
+    try {
+      await updateDoc(doc(db, 'staff_members', member.uid), {
+        active, updated_at: serverTimestamp(), updated_by: user?.uid || null,
+        ...(active ? { reactivated_at: serverTimestamp() } : { suspended_at: serverTimestamp() }),
+      });
+      toast.success(active ? 'Staff access reactivated.' : 'Staff access suspended.');
+      await load();
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not update staff access.');
+    } finally { setUpdatingUid(null); }
+  };
+
   const removeStaff = async (member: StaffMember) => {
-    if (!window.confirm(`Remove staff access for ${member.email}?`)) return;
+    if (!window.confirm(`Permanently remove staff access for ${member.email}?`)) return;
     try {
       await deleteDoc(doc(db, 'staff_members', member.uid));
       toast.success('Staff access removed.');
@@ -84,7 +100,7 @@ export default function AdminStaff() {
 
   return (
     <div className="mx-auto w-full max-w-6xl p-3 sm:p-4 md:p-8">
-      <PageHeader title="Staff Management" description="Assign limited access to existing Arena League accounts. Only the owner/admin can grant or revoke staff permissions." />
+      <PageHeader title="Staff Management" description="Add staff, assign limited permissions, suspend or reactivate access, and review the complete staff list. Only the owner/admin can manage staff." />
       <Card className="mb-6">
         <CardContent className="space-y-4 p-5">
           <div className="flex items-center gap-2 font-semibold"><UserPlus className="h-5 w-5" /> Add staff member</div>
@@ -106,7 +122,10 @@ export default function AdminStaff() {
         </CardContent>
       </Card>
       <div className="mb-3 flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Current staff</h2>
+        <div>
+          <h2 className="text-lg font-semibold">Staff list</h2>
+          <p className="text-xs text-muted-foreground">{members.length} staff account(s)</p>
+        </div>
         <Button size="sm" variant="outline" onClick={() => void load()} disabled={loading}><RefreshCw className="mr-2 h-4 w-4" /> Refresh</Button>
       </div>
       {loading ? <p className="text-sm text-muted-foreground">Loading staff…</p> : members.length === 0 ? (
@@ -116,7 +135,10 @@ export default function AdminStaff() {
           {members.map(member => (
             <Card key={member.uid}><CardContent className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
-                <p className="break-all font-medium">{member.email}</p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <p className="break-all font-medium">{member.email}</p>
+                  <Badge variant={member.active ? 'default' : 'destructive'}>{member.active ? 'Active' : 'Suspended'}</Badge>
+                </div>
                 <p className="mt-1 text-xs text-muted-foreground">Player ID: {member.player_id ?? '—'}</p>
                 <div className="mt-2 flex flex-wrap gap-1">
                   {(member.permissions || []).map(permission => {
@@ -125,12 +147,19 @@ export default function AdminStaff() {
                   })}
                 </div>
               </div>
-              <Button size="sm" variant="destructive" onClick={() => void removeStaff(member)}><Trash2 className="mr-2 h-4 w-4" /> Remove access</Button>
+              <div className="flex flex-wrap gap-2">
+                {member.active ? (
+                  <Button size="sm" variant="outline" disabled={updatingUid === member.uid} onClick={() => void setStaffActive(member, false)}><Ban className="mr-2 h-4 w-4" /> Suspend</Button>
+                ) : (
+                  <Button size="sm" variant="outline" disabled={updatingUid === member.uid} onClick={() => void setStaffActive(member, true)}><RotateCcw className="mr-2 h-4 w-4" /> Reactivate</Button>
+                )}
+                <Button size="sm" variant="destructive" onClick={() => void removeStaff(member)}><Trash2 className="mr-2 h-4 w-4" /> Remove</Button>
+              </div>
             </CardContent></Card>
           ))}
         </div>
       )}
-      <p className="mt-5 text-xs text-muted-foreground">Staff must sign in with the same email they registered with. Permissions are stored separately from player profiles and cannot be granted by a player account.</p>
+      <p className="mt-5 text-xs text-muted-foreground">Staff must sign in with the same verified email they registered with. Suspended staff keep their record but all assigned access is disabled until an admin reactivates them.</p>
     </div>
   );
 }

@@ -409,6 +409,7 @@ service cloud.firestore {
       // bound to the authenticated UID and token email; linking an older unclaimed
       // profile remains verification-gated in the update rule below.
       allow create: if signedIn()
+        && string(request.resource.data.id) == id
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.user_email == request.auth.token.email
         && request.resource.data.status == 'active'

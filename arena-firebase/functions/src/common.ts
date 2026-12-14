@@ -76,18 +76,21 @@ export function requireAdmin(req: CallableRequest) {
   return a;
 }
 
-export async function requirePermission(req: CallableRequest, permission: string) {
+export async function requireAnyPermission(req: CallableRequest, permissions: string[]) {
   const a = requireAuth(req);
   const roles: string[] = ((req.auth!.token as any).roles || []).map((r: string) => r.toLowerCase());
   const verifiedOwner = a.email === 'akashvardhan2006@gmail.com';
   if (verifiedOwner || roles.some(r => r === 'admin' || r === 'moderator')) return a;
   const staff = await db.doc(`staff_members/${a.uid}`).get();
   const data: any = staff.exists ? staff.data() : null;
-  if (data?.active !== true || !Array.isArray(data.permissions) || !data.permissions.includes(permission)) {
-    throw new HttpsError('permission-denied', `Missing staff permission: ${permission}`);
+  if (data?.active !== true || !Array.isArray(data.permissions)
+    || !permissions.some(permission => data.permissions.includes(permission))) {
+    throw new HttpsError('permission-denied', `Missing staff permission: ${permissions.join(' or ')}`);
   }
   return a;
 }
+export const requirePermission = (req: CallableRequest, permission: string) =>
+  requireAnyPermission(req, [permission]);
 export async function myPlayer(email: string) {
   const q = await db.collection('player_profiles').where('user_email', '==', email).limit(1).get();
   if (q.empty) throw new HttpsError('failed-precondition', 'Profile not created yet');

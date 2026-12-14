@@ -15,7 +15,7 @@ const config: CapacitorConfig = {
     },
     Keyboard: { resize: 'body', resizeOnFullScreen: true },
     SplashScreen: {
-      launchShowDuration: 1500,
+      launchShowDuration: 0,
       launchAutoHide: true,
       showSpinner: false,
       backgroundColor: '#8B25D6',

@@ -694,10 +694,10 @@ service cloud.firestore {
     match /tournaments/{id} { allow read, write: if canManage('tournaments'); }
     match /public_tournaments/{id} { allow read: if true; allow write: if canManage('tournaments'); }
     match /tournament_categories/{id} { allow read: if signedIn(); allow write: if canManage('tournaments'); }
-    match /matches/{id} { allow read: if canManage('tournaments'); allow write: if canManage('tournaments'); }
-    match /match_results/{id} { allow read, write: if canManage('tournaments'); }
-    match /tournament_schedules/{id} { allow read, write: if canManage('tournament_schedules'); }
-    match /tournament_schedule_runs/{id} { allow read, write: if canManage('tournament_schedules'); }
+    match /matches/{id} { allow read: if signedIn(); allow write: if canManage('tournaments'); }
+    match /match_results/{id} { allow read: if signedIn(); allow write: if canManage('tournaments'); }
+    match /tournament_schedules/{id} { allow read: if signedIn(); allow write: if canManage('tournament_schedules'); }
+    match /tournament_schedule_runs/{id} { allow read: if signedIn(); allow write: if canManage('tournament_schedules'); }
     match /community_posts/{id} { allow read: if signedIn(); allow write: if canManage('community'); }
     match /polls/{id} { allow read: if signedIn(); allow write: if canManage('community'); }
     match /{col}/{id} {

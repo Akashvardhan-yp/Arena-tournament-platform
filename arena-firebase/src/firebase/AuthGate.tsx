@@ -3,7 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLoadAction } from '@arena/firebase-data';
 import loadMyProfile from '@/actions/loadMyProfile';
-import { GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithCredential, sendEmailVerification } from 'firebase/auth';
+import { GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithCredential, sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { Capacitor } from '@capacitor/core';
 import { auth } from './config';
@@ -32,6 +32,20 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
 
   if (!ready) return <LoadingScreen />;
+  if (user && !user.emailVerified) {
+    return (
+      <div className="relative flex min-h-screen items-center justify-center bg-background p-4">
+        <Card className="relative z-10 w-full max-w-sm rounded-3xl">
+          <CardContent className="space-y-4 p-6 text-center">
+            <div className="text-lg font-semibold">Verify your email</div>
+            <p className="text-sm text-muted-foreground">Verify your email address before using Arena League. Check your inbox, then return and sign in again.</p>
+            <Button className="w-full" disabled={busy} onClick={() => run(() => sendEmailVerification(auth.currentUser!), 'other')}>Resend verification email</Button>
+            <Button className="w-full" variant="outline" disabled={busy} onClick={() => run(() => auth.signOut(), 'other')}>Sign out</Button>
+          </CardContent>
+        </Card>
+      </div>
+    );
+  }
   if (user && (profileLoading || profileCheckedUid !== user.uid)) return <LoadingScreen />;
   if (user && playerProfile?.status === 'suspended') {
     return (
@@ -73,6 +87,12 @@ export default function AuthGate({ children }: { children: ReactNode }) {
     } finally {
       setBusy(false);
     }
+  };
+  const resetPassword = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedEmail) { toast.error('Enter your email address first.'); return; }
+    await run(() => sendPasswordResetEmail(auth, normalizedEmail), 'other');
+    toast.success('If an account exists for this email, a password reset link has been sent.');
   };
   const signUp = async () => {
     const normalizedEmail = email.trim().toLowerCase();
@@ -121,6 +141,9 @@ export default function AuthGate({ children }: { children: ReactNode }) {
                 : signUp(), mode === 'in' ? 'signin' : 'other')}>
               {mode === 'in' ? 'Sign in' : 'Create account'}
             </Button>
+            <button type="button" className="w-full text-center text-xs text-muted-foreground underline" onClick={resetPassword}>
+              Forgot password?
+            </button>
             <button type="button" className="w-full text-center text-xs text-muted-foreground underline" onClick={() => setMode(mode === 'in' ? 'up' : 'in')}>
               {mode === 'in' ? 'New here? Create an account' : 'Have an account? Sign in'}
             </button>

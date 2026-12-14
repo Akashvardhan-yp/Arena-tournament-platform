@@ -7,11 +7,13 @@ function loadArenaPassSubscribers() {
     datasourceName: 'Arena League DB',
     query: `
       SELECT * FROM (
-SELECT s.*, p.username, p.user_email, pl.name AS plan_name, pl.tier_key,
-        pl.price AS plan_price, pl.badge_label
+SELECT s.*, p.username, p.user_email,
+        COALESCE(pl.name, 'Legacy membership') AS plan_name, pl.tier_key,
+        pl.price AS plan_price, pl.badge_label,
+        COUNT(*) OVER() AS total_count
       FROM arena_pass_subscriptions s
       JOIN player_profiles p ON p.id = s.player_id
-      JOIN arena_pass_plans pl ON pl.id = s.plan_id
+      LEFT JOIN arena_pass_plans pl ON pl.id = s.plan_id
       WHERE (COALESCE({{params.search}}, '') = ''
         OR p.username ILIKE {{ '%' + params.search + '%' }}
         OR p.user_email ILIKE {{ '%' + params.search + '%' }})

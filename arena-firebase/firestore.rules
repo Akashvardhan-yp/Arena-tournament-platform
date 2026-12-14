@@ -10,6 +10,7 @@ service cloud.firestore {
     }
     function staffHas(permission) {
       return signedIn()
+        && request.auth.token.email_verified == true
         && exists(/databases/$(database)/documents/staff_members/$(request.auth.uid))
         && get(/databases/$(database)/documents/staff_members/$(request.auth.uid)).data.active == true
         && get(/databases/$(database)/documents/staff_members/$(request.auth.uid)).data.permissions is list

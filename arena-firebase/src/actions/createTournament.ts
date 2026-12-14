@@ -4,11 +4,12 @@ function createTournament() {
   return action('createTournament', 'SQL', {
     datasourceName: 'Arena League DB',
     query: `
-      INSERT INTO tournaments (game_id, title, mode_id, status, entry_fee, prize_pool, max_participants, rules, banner_url, start_time, end_time, is_featured, is_sunday_special, entry_coins, arena_pass_eligible, arena_pass_early_access, room_id, room_password)
+      INSERT INTO tournaments (game_id, title, mode_id, status, category, entry_fee, prize_pool, max_participants, rules, banner_url, start_time, end_time, is_featured, is_sunday_special, entry_coins, arena_pass_eligible, arena_pass_early_access, room_id, room_password)
       SELECT {{params.gameId}}::int,
         {{params.title}},
         {{params.modeId}}::int,
         {{params.status}},
+        COALESCE(NULLIF({{params.category}}, ''), 'regular'),
         {{params.entryFee}}::numeric,
         {{params.prizePool}}::numeric,
         {{params.maxParticipants}}::int,

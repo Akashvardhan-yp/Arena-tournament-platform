@@ -160,7 +160,8 @@ export const core: Record<string, Handler> = {
       || !file.type.startsWith('image/') || Number(file.size || 0) <= 0 || Number(file.size) > 5 * 1024 * 1024) {
       throw new Error('Choose an image file up to 5 MB.');
     }
-    const key = String(p.key || '').replace(/^\\/+/, '');
+    let key = String(p.key || '');
+    while (key.startsWith('/')) key = key.slice(1);
     if (!key || key.includes('..') || key.startsWith('/') || key.length > 300) throw new Error('Invalid upload path.');
     const safePath = `media/${key.split('/').map((part) => part.replace(/[^a-zA-Z0-9._-]/g, '_')).join('/')}`;
     const uploaded = await uploadBytes(storageRef(storage, safePath), file, { contentType: file.type });

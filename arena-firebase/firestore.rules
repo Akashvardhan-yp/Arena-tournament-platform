@@ -405,8 +405,10 @@ service cloud.firestore {
     }
     match /player_profiles/{id} {
       allow read: if signedIn();
+      // New players may enter the app before verifying email. Profiles are still
+      // bound to the authenticated UID and token email; linking an older unclaimed
+      // profile remains verification-gated in the update rule below.
       allow create: if signedIn()
-        && request.auth.token.email_verified == true
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.user_email == request.auth.token.email
         && request.resource.data.status == 'active'

@@ -71,7 +71,7 @@ onAuthStateChanged(auth, async fb => {
   const staffData = staffResult.status === 'fulfilled' && staffResult.value.exists()
     ? staffResult.value.data()
     : null;
-  const staffPermissions = fb.emailVerified && staffData?.active !== false && Array.isArray(staffData?.permissions)
+  const staffPermissions = fb.emailVerified && staffData?.active === true && Array.isArray(staffData?.permissions)
     ? staffData.permissions.filter((value): value is string => typeof value === 'string')
     : [];
   current = { ...baseUser, roles, staffPermissions };

@@ -6,6 +6,40 @@ import AppLayout from '@/app/components/AppLayout';
 import RequireAdmin from '@/app/components/RequireAdmin';
 import { CartProvider } from '@/app/lib/CartContext';
 import RouteFallback from '@/app/components/RouteFallback';
+import { useEffect, useRef } from 'react';
+import { App as NativeApp } from '@capacitor/app';
+import { Capacitor } from '@capacitor/core';
+import { StatusBar, Style } from '@capacitor/status-bar';
+import { useNavigate } from 'react-router-dom';
+
+function NativeLifecycle() {
+  const navigate = useNavigate();
+  const lastBackAt = useRef(0);
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    void StatusBar.setOverlaysWebView({ overlay: false });
+    void StatusBar.setStyle({ style: Style.Dark });
+    const listener = NativeApp.addListener('backButton', ({ canGoBack }) => {
+      const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]');
+      if (dialog) {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        return;
+      }
+      if (canGoBack || window.location.pathname !== '/') {
+        navigate(-1);
+        return;
+      }
+      const now = Date.now();
+      if (now - lastBackAt.current < 2000) void NativeApp.exitApp();
+      else {
+        lastBackAt.current = now;
+        window.dispatchEvent(new CustomEvent('arena:back-to-exit'));
+      }
+    });
+    return () => { void listener.then(handle => handle.remove()); };
+  }, [navigate]);
+  return null;
+}
 
 const Home = lazy(() => import('@/app/pages/Home'));
 const Games = lazy(() => import('@/app/pages/Games'));
@@ -76,6 +110,7 @@ const AdminStoreOrderDetail = lazy(() => import('@/app/pages/admin/shop/AdminSto
 function App() {
   return (
     <BrowserRouter>
+      <NativeLifecycle />
       <CartProvider>
         <Suspense fallback={<RouteFallback />}>
           <Routes>

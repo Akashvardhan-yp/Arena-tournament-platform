@@ -371,11 +371,10 @@ export const core: Record<string, Handler> = {
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
     if(status==='cancelled' && (Number(previous.entry_fee||0)>0 || Number(previous.entry_coins||0)>0 || Number(previous.prize_pool||0)>0)) {
-      const stamp = new Date().toISOString();
-      const [legacy, published] = await Promise.all([one('tournaments', id), one('public_tournaments', id)]);
-      if (legacy) await patch('tournaments', id, { status: 'cancelled', cancellation_refund_status: 'manual_review_required', updated_at: stamp });
-      if (published) await patch('public_tournaments', id, { status: 'cancelled', cancellation_refund_status: 'manual_review_required', updated_at: stamp });
-      return { ok: true, refund_status: 'manual_review_required', refunded: 0, skipped: 0, failed: 0 };
+      if (!c.isAdmin) throw new Error('Only an administrator can cancel a paid tournament and issue automatic refunds.');
+      // Never mark a paid tournament cancelled without completing the trusted refund path.
+      // The callable closes bookings and returns each paid player's wallet/coin entry once.
+      return call('cancelTournamentAndRefund', { tournamentId: id });
     }
     if(entryFee>0||entryCoins>0||prizePool>0)
       throw new Error('For India compliance, only free-entry tournaments with no cash prize can be published.');

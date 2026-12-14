@@ -510,6 +510,39 @@ jobs:
           PY
           (cd android && ./gradlew assembleDebug)
           cp android/app/build/outputs/apk/debug/app-debug.apk android/app/build/outputs/apk/debug/ArenaLeague.apk
+          # Inspect the packaged APK itself, not only the generated source resources.
+          python3 - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+          from PIL import Image
+          import io
+          apk = Path("android/app/build/outputs/apk/debug/ArenaLeague.apk")
+          if not apk.is_file() or apk.stat().st_size < 1000000:
+              raise SystemExit("Arena League APK missing or unexpectedly small")
+          with ZipFile(apk) as archive:
+              names = set(archive.namelist())
+              required = [
+                  "res/drawable/splash.png",
+                  "res/drawable/arena_league_foreground.png",
+                  "res/mipmap-anydpi-v26/ic_launcher.xml",
+                  "res/mipmap-anydpi-v26/ic_launcher_round.xml",
+              ]
+              missing = [name for name in required if name not in names]
+              if missing:
+                  raise SystemExit("Packaged APK is missing branded resources: " + ", ".join(missing))
+              splash = Image.open(io.BytesIO(archive.read("res/drawable/splash.png"))).convert("RGB")
+              corner = splash.getpixel((0, 0))
+              if corner != (23, 0, 47):
+                  raise SystemExit(f"Packaged splash is not Arena League purple at its edge: {corner}")
+              density_icons = [n for n in names if n.startswith("res/mipmap-") and n.endswith("/ic_launcher.png")]
+              if len(density_icons) < 5:
+                  raise SystemExit("Packaged APK does not contain all five Arena League launcher icon densities")
+              for name in density_icons:
+                  icon = Image.open(io.BytesIO(archive.read(name)))
+                  if icon.size[0] < 48 or icon.size[1] < 48:
+                      raise SystemExit(f"Packaged launcher image is unexpectedly small: {name}")
+          print(f"Verified branded splash, adaptive icons, and {len(density_icons)} packaged launcher density icons in {apk.name}.")
+          PY
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:

@@ -57,9 +57,10 @@ export const createProfile = onCall(async req => {
 // Two methods are kept: 'manual_upi' (player pays admin UPI, enters UTR, admin approves)
 // and 'gateway' (any gateway the admin configured; credited only by verified webhook).
 export const submitDeposit = onCall(async req => {
-  const { email } = requireAuth(req);
+  const { email, uid } = requireAuth(req);
   const eco = await getEconomy();
   const p = await myPlayer(email);
+  if (p.uid && p.uid !== uid) throw new HttpsError('permission-denied', 'Player profile does not belong to this account.');
   const depositMode = (await db.doc('settings/deposit_mode').get()).data()?.deposit_mode ?? 'manual_upi';
   const method = String(req.data?.method || 'manual_upi');
   if (!['manual_upi', 'gateway'].includes(method) || (depositMode !== method && depositMode !== 'both')) {
@@ -81,8 +82,17 @@ export const submitDeposit = onCall(async req => {
   const id = newId();
   if (method === 'manual_upi') {
     if (!req.data?.payerUpiId || !req.data?.utrNumber) throw new HttpsError('invalid-argument', 'UPI id and UTR required');
-    await db.doc(`wallet_transactions/${id}`).set({ ...base, id, status: 'pending', deposit_method: 'manual_upi',
-      upi_id: req.data.upiId || null, payer_upi_id: req.data.payerUpiId, utr_number: req.data.utrNumber });
+    const utr = String(req.data.utrNumber || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const payerUpiId = String(req.data.payerUpiId || '').trim();
+    if (utr.length < 4 || utr.length > 64 || !/^[\\w.\\-]{2,256}@[\\w]{2,64}$/.test(payerUpiId)) {
+      throw new HttpsError('invalid-argument', 'Enter a valid UTR and payer UPI ID.');
+    }
+    await db.runTransaction(async tx => {
+      const duplicateUtr = await tx.get(db.collection('wallet_transactions').where('utr_number', '==', utr).limit(1));
+      if (!duplicateUtr.empty) throw new HttpsError('already-exists', 'This UTR/reference number has already been submitted.');
+      tx.create(db.doc(`wallet_transactions/${id}`), { ...base, id, status: 'pending', deposit_method: 'manual_upi',
+        upi_id: req.data.upiId || null, payer_upi_id: payerUpiId, utr_number: utr });
+    });
     return { id, status: 'pending', method: 'manual_upi' };
   }
   // Gateway checkout is currently implemented only for ZapUPI. No wallet credit occurs
@@ -225,15 +235,25 @@ export const requestWithdrawal = onCall(async req => {
   }
   const amount = round2(+req.data?.amount);
   if (!(amount >= eco.min_withdrawal)) throw new HttpsError('invalid-argument', `Minimum withdrawal is ₹${eco.min_withdrawal}`);
+  if (payoutMethod === 'upi') {
+    const upiId = String(req.data?.upiId || '').trim();
+    if (!/^[\\w.\\-]{2,256}@[\\w]{2,64}$/.test(upiId)) throw new HttpsError('invalid-argument', 'Enter a valid UPI ID.');
+  } else {
+    const gmail = String(req.data?.gmail || '').trim();
+    if (gmail.length < 5 || gmail.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(gmail)) {
+      throw new HttpsError('invalid-argument', 'Enter a valid email address for your redeem code.');
+    }
+  }
   const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
-  const used = await db.collection('wallet_transactions').where('player_id', '==', p.id).where('type', '==', 'withdrawal')
-    .where('created_at', '>=', dayStart.toISOString()).get();
-  const live = used.docs.map(d => d.data()).filter((d: any) => ['pending', 'approved'].includes(d.status));
-  if (live.length >= eco.daily_withdrawal_request_cap) throw new HttpsError('resource-exhausted', 'Daily withdrawal request limit reached');
-  if (live.reduce((s, d: any) => s + d.amount, 0) + amount > eco.daily_withdrawal_amount_cap) throw new HttpsError('resource-exhausted', 'Daily withdrawal amount limit reached');
-
   const id = newId();
   await db.runTransaction(async tx => {
+    const used = await tx.get(db.collection('wallet_transactions').where('player_id', '==', p.id)
+      .where('type', '==', 'withdrawal').where('created_at', '>=', dayStart.toISOString()));
+    const live = used.docs.map(d => d.data()).filter((d: any) => ['pending', 'approved'].includes(d.status));
+    if (live.length >= eco.daily_withdrawal_request_cap) throw new HttpsError('resource-exhausted', 'Daily withdrawal request limit reached');
+    if (live.reduce((s, d: any) => s + Number(d.amount || 0), 0) + amount > eco.daily_withdrawal_amount_cap) {
+      throw new HttpsError('resource-exhausted', 'Daily withdrawal amount limit reached');
+    }
     const w = await tx.get(walletRef(p.id));
     const b = readBuckets(w.data());
     // Only winnings can leave the platform. Deposits and bonus are never withdrawable.
@@ -244,7 +264,7 @@ export const requestWithdrawal = onCall(async req => {
       id, player_id: p.id, type: 'withdrawal', amount, status: 'pending', bucket: 'winnings', fee_amount: fee, net_amount: round2(amount - fee),
       reference_note: req.data?.referenceNote || null, upi_id: req.data?.upiId || null, payout_method: payoutMethod,
       payout_execution: 'manual', // Approval records a manually completed transfer; it never sends funds.
-      gmail: req.data?.gmail || null, cancellable_until: new Date(Date.now() + eco.withdrawal_cancel_minutes * 60000).toISOString(),
+      gmail: req.data?.gmail || null, name: String(req.data?.name || p.username || '').trim().slice(0, 100), email, cancellable_until: new Date(Date.now() + eco.withdrawal_cancel_minutes * 60000).toISOString(),
       created_at: now(), updated_at: now(),
     });
   });

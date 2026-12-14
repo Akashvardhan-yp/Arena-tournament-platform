@@ -40,6 +40,7 @@ const emptyForm = {
   title: '',
   modeId: '',
   status: 'upcoming',
+  category: 'regular',
   entryFee: '0',
   prizePool: '0',
   maxParticipants: '16',
@@ -113,6 +114,7 @@ export default function AdminTournaments() {
       title: t.title,
       modeId: t.mode_id ? String(t.mode_id) : '',
       status: t.status,
+      category: t.category ?? 'regular',
       entryFee: String(t.entry_fee),
       prizePool: String(t.prize_pool),
       maxParticipants: String(t.max_participants),
@@ -139,6 +141,7 @@ export default function AdminTournaments() {
       title: form.title,
       modeId: form.modeId || null,
       status: form.status,
+      category: form.category,
       entryFee: form.entryFee || '0',
       prizePool: form.prizePool || '0',
       maxParticipants: form.maxParticipants || '0',
@@ -302,6 +305,17 @@ export default function AdminTournaments() {
               </div>
             </div>
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="space-y-1.5">
+                <Label>Tournament Type</Label>
+                <Select value={form.category} onValueChange={v => setForm({ ...form, category: v })}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="regular">Regular</SelectItem>
+                    <SelectItem value="igl">IGL — Long-term special match</SelectItem>
+                  </SelectContent>
+                </Select>
+                {form.category === 'igl' ? <p className="text-xs text-muted-foreground">IGL matches can be published months ahead. Players will see the scheduled date and available booking slots in advance.</p> : null}
+              </div>
               <div className="space-y-1.5">
                 <Label>Status</Label>
                 <Select value={form.status} onValueChange={v => setForm({ ...form, status: v })}>

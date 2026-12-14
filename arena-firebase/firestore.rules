@@ -20,6 +20,9 @@ service cloud.firestore {
     function owns(playerId) {
       return signedIn() && get(/databases/$(database)/documents/player_profiles/$(string(playerId))).data.uid == request.auth.uid;
     }
+    function ownsAfter(playerId) {
+      return signedIn() && getAfter(/databases/$(database)/documents/player_profiles/$(string(playerId))).data.uid == request.auth.uid;
+    }
     // India-local calendar day, derived from Firestore server request time.
     function indiaDayKey(playerId) {
       return string(playerId) + '_' + string((request.time + duration.value(330, 'm')).date().toMillis());
@@ -54,8 +57,13 @@ service cloud.firestore {
     }
     match /wallets/{id} {
       allow read: if owns(id) || canManage('wallet_approvals');
-      // Wallet balances are mutated only by Admin SDK Cloud Functions.
-      allow create, update, delete: if false;
+      // Players may create an empty wallet alongside their own profile; only Functions can mutate balances.
+      allow create: if ownsAfter(id)
+        && request.resource.data.deposit == 0
+        && request.resource.data.winnings == 0
+        && request.resource.data.bonus == 0
+        && request.resource.data.keys().hasOnly(['deposit', 'winnings', 'bonus', 'updated_at']);
+      allow update, delete: if false;
     }
     match /wallet_transactions/{id} {
       allow read: if owns(resource.data.player_id) || canManage('wallet_approvals');
@@ -359,8 +367,8 @@ service cloud.firestore {
     }
     match /player_profiles/{id} {
       allow read: if signedIn();
-      allow create: if false /* player profiles are created by the trusted createProfile function */
-        && signedIn()
+      allow create: if signedIn()
+        && request.auth.token.email_verified == true
         && request.resource.data.uid == request.auth.uid
         && request.resource.data.user_email == request.auth.token.email
         && request.resource.data.status == 'active'

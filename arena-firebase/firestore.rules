@@ -569,7 +569,12 @@ service cloud.firestore {
           'store_categories', 'store_products', 'store_product_variants'
         ].hasAny([col])
         || (signedIn() && !isPrivateCollection(col));
-      allow write: if isAdmin();
+      allow write: if isAdmin() && ![
+        'wallets', 'wallet_transactions', 'coin_transactions', 'daily_quests',
+        'referrals', 'referral_payouts', 'affiliate_videos', 'arena_pass_subscriptions',
+        'arena_pass_discounted_entries', 'pass_coupons', 'arena_pass_referral_rewards',
+        'device_tokens'
+      ].hasAny([col]);
     }
   }
 }

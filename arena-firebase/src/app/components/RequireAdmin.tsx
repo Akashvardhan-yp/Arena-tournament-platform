@@ -14,7 +14,7 @@ export default function RequireAdmin() {
   const location = useLocation();
   const [sending, setSending] = useState(false);
   const isAdmin = !!user && (
-    user.roles?.some(role => ['admin', 'moderator'].includes(role.toLowerCase()))
+    (user.emailVerified && user.roles?.some(role => ['admin', 'moderator'].includes(role.toLowerCase())))
     || (user.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL && user.emailVerified)
   );
   const path = location.pathname;

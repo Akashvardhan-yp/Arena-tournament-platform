@@ -53,7 +53,7 @@ onAuthStateChanged(auth, async fb => {
   try {
     const staff = await getDoc(doc(db, 'staff_members', fb.uid));
     const data = staff.exists() ? staff.data() : null;
-    if (data?.active !== false && Array.isArray(data?.permissions)) staffPermissions = data.permissions.filter((value): value is string => typeof value === 'string');
+    if (fb.emailVerified && data?.active !== false && Array.isArray(data?.permissions)) staffPermissions = data.permissions.filter((value): value is string => typeof value === 'string');
   } catch (error) {
     console.warn('Could not load staff permissions; continuing without staff access:', error);
   }

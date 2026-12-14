@@ -12,6 +12,7 @@ import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { useNavigate } from 'react-router-dom';
+import { toast } from 'sonner';
 
 function NativeLifecycle() {
   const navigate = useNavigate();
@@ -34,7 +35,7 @@ function NativeLifecycle() {
       if (now - lastBackAt.current < 2000) void NativeApp.exitApp();
       else {
         lastBackAt.current = now;
-        window.dispatchEvent(new CustomEvent('arena:back-to-exit'));
+        toast.info('Press back again to exit Arena League.');
       }
     });
     return () => { void listener.then(handle => handle.remove()); };

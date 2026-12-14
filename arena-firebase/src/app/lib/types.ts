@@ -106,7 +106,8 @@ export type TournamentCategory =
   | 'premium'
   | 'challenger'
   | 'elite'
-  | 'creator';
+  | 'creator'
+  | 'igl';
 export type ArenaPassDurationKey = 'monthly' | '3_months' | '6_months' | 'yearly';
 
 export interface ArenaPassPlanDuration {

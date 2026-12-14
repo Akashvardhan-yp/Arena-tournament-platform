@@ -155,7 +155,7 @@ jobs:
       - name: Install Android SDK packages
         run: sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
-      - name: Validate Firebase and Google Android configuration
+      - name: Validate Firebase web configuration and optional Google Sign-In
         env:
           VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
           VITE_FB_AUTH_DOMAIN: ${{ secrets.VITE_FB_AUTH_DOMAIN }}
@@ -166,7 +166,7 @@ jobs:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID GOOGLE_WEB_CLIENT_ID GOOGLE_SERVICES_JSON_BASE64; do
+          for key in VITE_FB_API_KEY VITE_FB_AUTH_DOMAIN VITE_FB_PROJECT_ID VITE_FB_STORAGE_BUCKET VITE_FB_SENDER_ID VITE_FB_APP_ID; do
             value="${!key}"
             value="${value#"${value%%[![:space:]]*}"}"
             value="${value%"${value##*[![:space:]]}"}"
@@ -190,13 +190,18 @@ jobs:
             echo "::error::Firebase project secret does not match the Arena League project."
             exit 1
           fi
-          if [[ ! "$GOOGLE_WEB_CLIENT_ID" =~ ^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]]; then
-            echo "::error::GOOGLE_WEB_CLIENT_ID must be the OAuth 2.0 Web application client ID from Google Cloud Console."
-            exit 1
-          fi
-          if ! printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode >/dev/null 2>&1; then
-            echo "::error::GOOGLE_SERVICES_JSON_BASE64 must be the base64-encoded google-services.json from Firebase."
-            exit 1
+          if [ -n "$GOOGLE_WEB_CLIENT_ID" ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            if [[ ! "$GOOGLE_WEB_CLIENT_ID" =~ ^[0-9]+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$ ]]; then
+              echo "::error::GOOGLE_WEB_CLIENT_ID is not a valid OAuth 2.0 Web application client ID."
+              exit 1
+            fi
+            if ! printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode >/dev/null 2>&1; then
+              echo "::error::GOOGLE_SERVICES_JSON_BASE64 is not valid base64."
+              exit 1
+            fi
+            echo "Google Sign-In and native Firebase configuration are available."
+          else
+            echo "::warning::Google Sign-In / FCM native config is absent. Building APK with those integrations unconfigured; add both secrets to enable them."
           fi
       - name: Install app dependencies and add Android platform
         working-directory: arena-firebase
@@ -294,6 +299,7 @@ jobs:
               p.write_text(s)
           PY
       - name: Configure native Firebase and Google Sign-In
+        if: ${{ secrets.GOOGLE_WEB_CLIENT_ID != '' && secrets.GOOGLE_SERVICES_JSON_BASE64 != '' }}
         working-directory: arena-firebase
         env:
           GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}

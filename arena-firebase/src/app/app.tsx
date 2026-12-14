@@ -7,7 +7,7 @@ import RequireAdmin from '@/app/components/RequireAdmin';
 import { CartProvider } from '@/app/lib/CartContext';
 import RouteFallback from '@/app/components/RouteFallback';
 import PushRegistration from '@/app/components/PushRegistration';
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { StatusBar, Style } from '@capacitor/status-bar';

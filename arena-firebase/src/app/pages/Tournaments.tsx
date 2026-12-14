@@ -45,7 +45,8 @@ export default function Tournaments() {
       return at - bt;
     };
     const live = list.filter(t => t.status === 'live').sort(byTime);
-    const upcoming = list.filter(t => t.status === 'upcoming').sort(byTime);
+    const upcoming = list.filter(t => t.status === 'upcoming' && t.category !== 'igl').sort(byTime);
+    const igl = list.filter(t => t.status === 'upcoming' && t.category === 'igl').sort(byTime);
     const completed = list
       .filter(t => t.status === 'completed' || t.status === 'cancelled')
       .sort((a, b) => {
@@ -53,7 +54,7 @@ export default function Tournaments() {
         const bt = b.start_time ? new Date(b.start_time).getTime() : -Infinity;
         return bt - at;
       });
-    return { live, upcoming, completed };
+    return { live, igl, upcoming, completed };
   }, [tournaments]);
 
   return (
@@ -125,6 +126,18 @@ export default function Tournaments() {
                 {groups.live.map(t => (
                   <TournamentCard key={t.id} tournament={t} />
                 ))}
+              </div>
+            </section>
+          )}
+
+          {groups.igl.length > 0 && (
+            <section>
+              <h2 className="mb-3 flex items-center gap-2 text-sm font-semibold text-amber-600">
+                <CalendarClock className="h-4 w-4" /> IGL — Long-term Special Matches
+              </h2>
+              <p className="mb-3 text-xs text-muted-foreground">Scheduled well in advance. Check each match date and book an available slot early.</p>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {groups.igl.map(t => <TournamentCard key={t.id} tournament={t} />)}
               </div>
             </section>
           )}

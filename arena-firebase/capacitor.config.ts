@@ -1,4 +1,6 @@
 import type { CapacitorConfig } from '@capacitor/cli';
+
+// OAuth client ID is injected by CI; credentials are never committed.
 const config: CapacitorConfig = {
   appId: 'com.arenaleague.app',
   appName: 'Arena League',
@@ -6,6 +8,11 @@ const config: CapacitorConfig = {
   android: { allowMixedContent: false },
   // Do not display Capacitor's default branded splash while the app starts.
   plugins: {
+    GoogleAuth: {
+      serverClientId: process.env.GOOGLE_WEB_CLIENT_ID || process.env.VITE_GOOGLE_WEB_CLIENT_ID || '',
+      scopes: ['profile', 'email'],
+      forceCodeForRefreshToken: true,
+    },
     SplashScreen: {
       launchShowDuration: 0,
       launchAutoHide: true,

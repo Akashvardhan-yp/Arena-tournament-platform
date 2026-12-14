@@ -3,7 +3,8 @@
 // action('name', ...). We only use the NAME and look up a Firebase implementation in handlers/.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
-import { auth } from './config';
+import { doc, getDoc } from 'firebase/firestore';
+import { auth, db } from './config';
 import { HANDLERS, type Ctx } from './handlers';
 
 export function action(name: string, _type?: string, _cfg?: unknown) {
@@ -11,7 +12,7 @@ export function action(name: string, _type?: string, _cfg?: unknown) {
 }
 
 // ---------------- user (Firebase Auth + custom-claim roles) ----------------
-type AppUser = { uid: string; email: string; name: string; emailVerified: boolean; createdAt: string; roles: string[]; logout: () => Promise<void> } | null;
+type AppUser = { uid: string; email: string; name: string; emailVerified: boolean; createdAt: string; roles: string[]; staffPermissions: string[]; logout: () => Promise<void> } | null;
 let current: AppUser = null;
 let ready = false;
 const listeners = new Set<() => void>();
@@ -42,11 +43,19 @@ onAuthStateChanged(auth, async fb => {
   // Use the cached/current token first. A forced refresh during app startup can leave
   // Android stuck on the loading screen when the device has a flaky connection.
   let roles: string[] = [];
+  let staffPermissions: string[] = [];
   try {
     const token = await fb.getIdTokenResult();
     roles = (token.claims.roles as string[]) || [];
   } catch (error) {
     console.error('Could not read Firebase account roles; continuing as a normal player:', error);
+  }
+  try {
+    const staff = await getDoc(doc(db, 'staff_members', fb.uid));
+    const data = staff.exists() ? staff.data() : null;
+    if (data?.active !== false && Array.isArray(data?.permissions)) staffPermissions = data.permissions.filter((value): value is string => typeof value === 'string');
+  } catch (error) {
+    console.warn('Could not load staff permissions; continuing without staff access:', error);
   }
   if (revision !== authRevision) return;
 
@@ -57,6 +66,7 @@ onAuthStateChanged(auth, async fb => {
     emailVerified: fb.emailVerified,
     createdAt: fb.metadata.creationTime || fb.metadata.lastSignInTime || new Date().toISOString(),
     roles,
+    staffPermissions,
     logout: () => signOut(auth),
   };
   ready = true;
@@ -66,7 +76,7 @@ const subscribe = (l: () => void) => { listeners.add(l); return () => listeners.
 export const useUser = () => useSyncExternalStore(subscribe, () => current);
 export const useAuthReady = () => useSyncExternalStore(subscribe, () => ready);
 
-const ctx = (): Ctx => ({ uid: current!.uid, email: current!.email, emailVerified: current!.emailVerified, createdAt: current!.createdAt, roles: current!.roles,
+const ctx = (): Ctx => ({ uid: current!.uid, email: current!.email, emailVerified: current!.emailVerified, createdAt: current!.createdAt, roles: current!.roles, staffPermissions: current!.staffPermissions,
   isAdmin: current!.roles.some(r => ['admin', 'moderator'].includes(r.toLowerCase()))
     || (current!.email === 'akashvardhan2006@gmail.com' && current!.emailVerified) });
 

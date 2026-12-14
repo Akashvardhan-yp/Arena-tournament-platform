@@ -16,27 +16,23 @@ import { toast } from 'sonner';
 
 function NativeLifecycle() {
   const navigate = useNavigate();
-  const lastBackAt = useRef(0);
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     void StatusBar.setOverlaysWebView({ overlay: false });
     void StatusBar.setStyle({ style: Style.Dark });
-    const listener = NativeApp.addListener('backButton', ({ canGoBack }) => {
+    const listener = NativeApp.addListener('backButton', () => {
       const dialog = document.querySelector('[role="dialog"], [role="alertdialog"]');
       if (dialog) {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
         return;
       }
-      if (canGoBack || window.location.pathname !== '/') {
+      // Use the app router for back navigation. Never exit the native app from
+      // the root screen: repeated Android back presses must not appear as a logout.
+      if (window.location.pathname !== '/') {
         navigate(-1);
         return;
       }
-      const now = Date.now();
-      if (now - lastBackAt.current < 2000) void NativeApp.exitApp();
-      else {
-        lastBackAt.current = now;
-        toast.info('Press back again to exit Arena League.');
-      }
+      toast.info('You are at Arena League home.');
     });
     return () => { void listener.then(handle => handle.remove()); };
   }, [navigate]);

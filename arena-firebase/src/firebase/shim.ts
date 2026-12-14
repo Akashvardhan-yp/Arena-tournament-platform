@@ -77,7 +77,7 @@ export const useUser = () => useSyncExternalStore(subscribe, () => current);
 export const useAuthReady = () => useSyncExternalStore(subscribe, () => ready);
 
 const ctx = (): Ctx => ({ uid: current!.uid, email: current!.email, emailVerified: current!.emailVerified, createdAt: current!.createdAt, roles: current!.roles, staffPermissions: current!.staffPermissions,
-  isAdmin: current!.roles.some(r => ['admin', 'moderator'].includes(r.toLowerCase()))
+  isAdmin: (current!.emailVerified && current!.roles.some(r => ['admin', 'moderator'].includes(r.toLowerCase())))
     || (current!.email === 'akashvardhan2006@gmail.com' && current!.emailVerified) });
 
 async function run(fn: () => { name: string }, params: any) {

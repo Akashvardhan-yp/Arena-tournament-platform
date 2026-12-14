@@ -19,7 +19,7 @@ type Overview = {
 
 export default function AdminDashboard() {
   const user = useUser();
-  const isAdmin = !!user && (user.roles?.some(role => ['admin', 'moderator'].includes(role.toLowerCase())) || (user.email?.trim().toLowerCase() === 'akashvardhan2006@gmail.com' && user.emailVerified));
+  const isAdmin = !!user && ((user.emailVerified && user.roles?.some(role => ['admin', 'moderator'].includes(role.toLowerCase()))) || (user.email?.trim().toLowerCase() === 'akashvardhan2006@gmail.com' && user.emailVerified));
   const [rows, loading, error]: [Overview[], boolean, Error | null, () => Promise<void>] = useLoadAction(
     loadAnalyticsOverview,
     [],

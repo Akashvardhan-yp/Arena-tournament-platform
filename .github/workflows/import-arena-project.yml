@@ -101,9 +101,34 @@ jobs:
 
 
   functions-check:
-    name: Type-check Firebase Cloud Functions
+    name: Build and deploy Firebase Cloud Functions
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: arena-firebase/functions/package-lock.json
+      - name: Install Functions dependencies
+        working-directory: arena-firebase/functions
+        run: npm ci
+      - name: Compile Firebase Cloud Functions
+        working-directory: arena-firebase/functions
+        run: npm run build
+      - name: Deploy Firebase Cloud Functions
+        working-directory: arena-firebase
+        env:
+          FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
+          FIREBASE_PROJECT_ID: ${{ secrets.VITE_FB_PROJECT_ID }}
+        run: |
+          if [ -z "$FIREBASE_SERVICE_ACCOUNT_JSON" ] || [ -z "$FIREBASE_PROJECT_ID" ]; then
+            echo "::error::Firebase deployment secrets are missing."
+            exit 1
+          fi
+          printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
+          export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
+          npx --yes firebase-tools deploy --only functions --project "$FIREBASE_PROJECT_ID" --non-interactive
       - name: Deploy Firestore indexes when index-admin permission is granted
         if: ${{ vars.DEPLOY_FIRESTORE_INDEXES == 'true' }}
         working-directory: arena-firebase
@@ -124,16 +149,6 @@ jobs:
           printf '%s' "$FIREBASE_SERVICE_ACCOUNT_JSON" > "$RUNNER_TEMP/firebase-service-account.json"
           export GOOGLE_APPLICATION_CREDENTIALS="$RUNNER_TEMP/firebase-service-account.json"
           npx --yes firebase-tools deploy --only storage --project "$FIREBASE_PROJECT_ID" --non-interactive
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Install Functions dependencies
-        working-directory: arena-firebase/functions
-        run: npm install
-      - name: Compile Firebase Cloud Functions
-        working-directory: arena-firebase/functions
-        run: npm run build
 
   android-apk:
     name: Build Android APK

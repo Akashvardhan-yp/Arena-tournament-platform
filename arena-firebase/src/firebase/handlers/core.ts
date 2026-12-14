@@ -469,6 +469,8 @@ export const core: Record<string, Handler> = {
           });
         } else if (profileSnap.data()?.uid && profileSnap.data()?.uid !== c.uid) {
           throw new Error('This player profile belongs to another account.');
+        } else if (!profileSnap.data()?.uid) {
+          tx.update(profileRef, { uid: c.uid, updated_at: timestamp });
         }
         if (!walletSnap.exists()) {
           tx.create(walletRef, { deposit: 0, winnings: 0, bonus: 0, updated_at: timestamp });

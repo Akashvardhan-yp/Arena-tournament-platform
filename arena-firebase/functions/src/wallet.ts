@@ -232,9 +232,10 @@ export const gatewayWebhook = onRequest(async (req, res) => {
 
 // ---------------------------------------------------------------- withdrawals (WINNINGS ONLY)
 export const requestWithdrawal = onCall(async req => {
-  const { email } = requireAuth(req);
+  const { email, uid } = requireAuth(req);
   const eco = await getEconomy();
   const p = await myPlayer(email);
+  if (p.uid && p.uid !== uid) throw new HttpsError('permission-denied', 'Player profile does not belong to this account.');
   const payoutMethod = String(req.data?.payoutMethod || 'upi');
   if (!['upi', 'redeem_code'].includes(payoutMethod)) {
     throw new HttpsError('failed-precondition', 'Automatic gateway payouts are not connected. Choose a manual payout method.');
@@ -278,8 +279,9 @@ export const requestWithdrawal = onCall(async req => {
 });
 
 export const cancelWithdrawal = onCall(async req => {
-  const { email } = requireAuth(req);
+  const { email, uid } = requireAuth(req);
   const p = await myPlayer(email);
+  if (p.uid && p.uid !== uid) throw new HttpsError('permission-denied', 'Player profile does not belong to this account.');
   const ref = db.doc(`wallet_transactions/${Number(req.data?.id)}`);
   await db.runTransaction(async tx => {
     const s = await tx.get(ref); const d: any = s.data();

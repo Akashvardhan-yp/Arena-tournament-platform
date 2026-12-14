@@ -4,7 +4,17 @@ import type { Ctx, Handler } from './index';
 import { call, storage } from '../config';
 import { ref as storageRef, uploadBytes, getDownloadURL } from 'firebase/storage';
 
-const adminOnly = (c: Ctx) => { if (!c.isAdmin && !c.staffPermissions?.length) throw new Error('Admins or assigned staff only'); };
+const adminOnly = (c: Ctx) => { if (!c.isAdmin) throw new Error('Administrators only'); };
+const requirePermission = (c: Ctx, permission: string) => {
+  if (!c.isAdmin && !c.staffPermissions?.includes(permission)) {
+    throw new Error(`You do not have the ${permission.replace(/_/g, ' ')} permission.`);
+  }
+};
+const requireAnyPermission = (c: Ctx, permissions: string[]) => {
+  if (!c.isAdmin && !permissions.some(permission => c.staffPermissions?.includes(permission))) {
+    throw new Error('You do not have permission to access this section.');
+  }
+};
 const me = async (c: Ctx) => (await rows('player_profiles', where('user_email', '==', c.email), limit(1)))[0];
 // Stable, collision-resistant numeric ID derived from Firebase UID. Multiple screens can
 // initialise the same player concurrently, so the same account must always write one doc.
@@ -56,7 +66,7 @@ const updateMatchStatsInTransaction = async (tx: any, match: any, nextStatus: st
 };
 
 const monthDepositData = async (p: any, c: Ctx) => {
-  adminOnly(c);
+  requirePermission(c, 'wallet_approvals');
   const rawMonth = String(p.monthStart || new Date().toISOString()).slice(0, 7);
   const parts = rawMonth.split('-').map(Number);
   const year = parts[0], month = parts[1];
@@ -304,7 +314,7 @@ export const core: Record<string, Handler> = {
       });
   },
   loadAnalyticsOverview: async (_p,c) => {
-    adminOnly(c);
+    requirePermission(c, 'dashboard');
     const [legacyTournaments,publicTournaments,players,wallet,registrations,posts,polls,giveaways]=await Promise.all([
       rows('tournaments'),rows('public_tournaments'),rows('player_profiles'),rows('wallet_transactions'),
       rows('registrations'),rows('community_posts'),rows('polls'),rows('giveaways'),
@@ -323,7 +333,7 @@ export const core: Record<string, Handler> = {
     }];
   },
   createTournament: async (p,c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournaments');
     const gameId=Number(p.gameId), modeId=p.modeId==null||p.modeId===''?null:Number(p.modeId);
     const title=String(p.title||'').trim().slice(0,120);
     const status=String(p.status||'upcoming');
@@ -352,7 +362,7 @@ export const core: Record<string, Handler> = {
     return {id};
   },
   updateTournament: async (p,c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournaments');
     const id=Number(p.id);
     if(!Number.isInteger(id)||id<=0)throw new Error('Invalid tournament');
     const previous=await one('tournaments',id)??await one('public_tournaments',id);
@@ -395,7 +405,7 @@ export const core: Record<string, Handler> = {
     return {ok:true};
   },
   deleteTournament: async (p,c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournaments');
     const id=Number(p.id);
     if(!Number.isInteger(id)||id<=0)throw new Error('Invalid tournament');
     const tournament=await one('tournaments',id)??await one('public_tournaments',id);
@@ -540,7 +550,7 @@ export const core: Record<string, Handler> = {
   // Spark Firestore implementation of admin-uploaded match ranks and kills.
   // Result rows are the trusted source used by the daily quest progress checker.
   uploadMatchResults: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournaments');
     const matchId = Number(p.matchId), tournamentId = Number(p.tournamentId);
     const playerIds = Array.isArray(p.playerIds) ? p.playerIds.map(Number) : [];
     const ranks = Array.isArray(p.rankPositions) ? p.rankPositions.map(Number) : [];
@@ -1376,7 +1386,7 @@ export const core: Record<string, Handler> = {
     });
   },
   createCommunityPost: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'community');
     const title = String(p.title || '').trim().slice(0, 120);
     const body = String(p.body || '').trim().slice(0, 5000);
     if (!title || !body) throw new Error('Post title and message are required');
@@ -1406,7 +1416,7 @@ export const core: Record<string, Handler> = {
     return { id: postId, pollId };
   },
   updateCommunityPost: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'community');
     const id = Number(p.id), title = String(p.title || '').trim().slice(0, 120);
     const body = String(p.body || '').trim().slice(0, 5000);
     if (!Number.isFinite(id) || id <= 0 || !title || !body) throw new Error('Invalid post details');
@@ -1416,7 +1426,7 @@ export const core: Record<string, Handler> = {
     return { ok: true };
   },
   deleteCommunityPost: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'community');
     const id = Number(p.id);
     if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid post id');
     await patch('community_posts', id, { is_active: false });
@@ -1850,12 +1860,12 @@ export const core: Record<string, Handler> = {
   },
   // ---------------- admin catalog management ----------------
   loadAllGames: async (p, c) => {
-    adminOnly(c);
+    requireAnyPermission(c, ['games', 'tournaments', 'tournament_schedules']);
     return (await rows('games')).sort((a, b) =>
       Number(a.sort_order || 0) - Number(b.sort_order || 0) || String(a.name).localeCompare(String(b.name)));
   },
   createGame: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'games');
     const name = String(p.name || '').trim().slice(0, 80);
     const slug = String(p.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
     if (name.length < 2 || slug.length < 2) throw new Error('Enter a valid game name and URL slug');
@@ -1867,7 +1877,7 @@ export const core: Record<string, Handler> = {
     }) };
   },
   updateGame: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'games');
     const id = Number(p.id), name = String(p.name || '').trim().slice(0, 80);
     const slug = String(p.slug || '').trim().toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '').slice(0, 80);
     if (!Number.isFinite(id) || id <= 0 || name.length < 2 || slug.length < 2) throw new Error('Invalid game details');
@@ -1880,14 +1890,14 @@ export const core: Record<string, Handler> = {
     return { ok: true };
   },
   deleteGame: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'games');
     const id = Number(p.id);
     if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid game id');
     await patch('games', id, { is_active: false });
     return { archived: true };
   },
   loadAllGameModes: async (p, c) => {
-    adminOnly(c);
+    requireAnyPermission(c, ['games', 'tournaments', 'tournament_schedules']);
     const [modes, games] = await Promise.all([rows('game_modes'), rows('games')]);
     const names = new Map(games.map(g => [String(g.id), g.name]));
     return modes.sort((a, b) => Number(a.sort_order || 0) - Number(b.sort_order || 0) || String(a.name).localeCompare(String(b.name)))
@@ -1895,7 +1905,7 @@ export const core: Record<string, Handler> = {
       .map(m => ({ ...m, game_name: names.get(String(m.game_id)) ?? null }));
   },
   createGameMode: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'games');
     const gameId = Number(p.gameId), teamSize = Number(p.teamSize), name = String(p.name || '').trim().slice(0, 80);
     if (!Number.isFinite(gameId) || gameId <= 0 || !Number.isInteger(teamSize) || teamSize < 1 || teamSize > 100 || name.length < 2) {
       throw new Error('Enter a valid game, mode name, and team size');
@@ -1907,7 +1917,7 @@ export const core: Record<string, Handler> = {
     }) };
   },
   updateGameMode: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'games');
     const id = Number(p.id), gameId = Number(p.gameId), teamSize = Number(p.teamSize);
     const name = String(p.name || '').trim().slice(0, 80);
     if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(gameId) || gameId <= 0
@@ -1922,7 +1932,7 @@ export const core: Record<string, Handler> = {
     return { ok: true };
   },
   deleteGameMode: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'games');
     const id = Number(p.id);
     if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid game mode id');
     await patch('game_modes', id, { is_active: false });
@@ -1964,7 +1974,7 @@ export const core: Record<string, Handler> = {
     return { archived: true };
   },
   loadTournamentSchedules: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournament_schedules');
     const [schedules, games, modes] = await Promise.all([rows('tournament_schedules'), rows('games'), rows('game_modes')]);
     const gameById = new Map(games.map(g => [String(g.id), g]));
     const modeById = new Map(modes.map(m => [String(m.id), m]));
@@ -1978,7 +1988,7 @@ export const core: Record<string, Handler> = {
       }));
   },
   createTournamentSchedule: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournament_schedules');
     const gameId = Number(p.gameId), modeId = p.modeId == null || p.modeId === '' ? null : Number(p.modeId);
     const maxParticipants = Number(p.maxParticipants);
     const time = String(p.dailyTime || '');
@@ -1995,7 +2005,7 @@ export const core: Record<string, Handler> = {
     }) };
   },
   updateTournamentSchedule: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournament_schedules');
     const id = Number(p.id), gameId = Number(p.gameId), modeId = p.modeId == null || p.modeId === '' ? null : Number(p.modeId);
     const maxParticipants = Number(p.maxParticipants), time = String(p.dailyTime || '');
     if (!Number.isFinite(id) || id <= 0 || !Number.isFinite(gameId) || gameId <= 0
@@ -2013,7 +2023,7 @@ export const core: Record<string, Handler> = {
     return { ok: true };
   },
   deleteTournamentSchedule: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournament_schedules');
     const id = Number(p.id);
     if (!Number.isFinite(id) || id <= 0) throw new Error('Invalid schedule id');
     await patch('tournament_schedules', id, { is_active: false });
@@ -2077,7 +2087,7 @@ export const core: Record<string, Handler> = {
     return { ok: true };
   },
   loadDueTournamentSchedules: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournament_schedules');
     const todayDate = String(p.todayDate || new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date()));
     if (!/^\d{4}-\d{2}-\d{2}$/.test(todayDate)) throw new Error('Invalid date');
     const [schedules, modes, runs] = await Promise.all([
@@ -2091,7 +2101,7 @@ export const core: Record<string, Handler> = {
     }));
   },
   generateScheduledTournaments: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'tournament_schedules');
     const scheduleId = Number(p.scheduleId);
     const todayDate = String(p.todayDate || '');
     if (!Number.isFinite(scheduleId) || scheduleId <= 0 || !/^\d{4}-\d{2}-\d{2}$/.test(todayDate)) {
@@ -2456,7 +2466,7 @@ export const core: Record<string, Handler> = {
     return result;
   },
   loadAllPlayers: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'users');
     const q = String(p.search || '').toLowerCase();
     const all = (await rows('player_profiles', orderBy('created_at', 'desc')))
       .filter(r => !q || r.username?.toLowerCase().includes(q) || r.user_email?.toLowerCase().includes(q));
@@ -2464,7 +2474,7 @@ export const core: Record<string, Handler> = {
   },
 
   updatePlayerStatus: async (p,c) => {
-    adminOnly(c);
+    requirePermission(c, 'users');
     const id = Number(p.id), status = String(p.status||'');
     if (!Number.isInteger(id) || id <= 0 || !['active','suspended'].includes(status)) {
       throw new Error('Choose a valid player status.');
@@ -2538,7 +2548,7 @@ export const core: Record<string, Handler> = {
 
   // ---------------- daily quest reward approval (Spark-safe manual review) ----------------
   loadDailyQuestClaims: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'wallet_approvals');
     const [claims, players] = await Promise.all([
       rows('daily_quest_claim_requests', orderBy('created_at', 'desc'), limit(200)),
       rows('player_profiles'),
@@ -2551,7 +2561,7 @@ export const core: Record<string, Handler> = {
     }));
   },
   reviewDailyQuestClaim: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'wallet_approvals');
     const id = String(p.id || '');
     if (!id || !['approved', 'rejected'].includes(String(p.status))) throw new Error('Invalid daily quest review.');
     const claimRef = doc(db, 'daily_quest_claim_requests', id);
@@ -2594,7 +2604,7 @@ export const core: Record<string, Handler> = {
 
   // ---------------- admin wallet + gateways ----------------
   loadAllWalletRequests: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'wallet_approvals');
     const [tx, players] = await Promise.all([rows('wallet_transactions', orderBy('created_at', 'desc'), limit(500)), rows('player_profiles')]);
     const by = new Map(players.map(x => [x.id, x]));
     return tx.filter(t => ['deposit', 'withdrawal'].includes(t.type) && (!p.status || t.status === p.status))
@@ -2764,7 +2774,7 @@ export const core: Record<string, Handler> = {
     await patch('upi_rotation_settings', p.id, { rotate_usage: !!p.rotateUsage, updated_by: c.email });
   },
   loadPendingDeposits: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'wallet_approvals');
     const [transactions, players] = await Promise.all([
       rows('wallet_transactions', where('type', '==', 'deposit'), limit(500)),
       rows('player_profiles'),

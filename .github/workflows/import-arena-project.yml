@@ -365,7 +365,7 @@ jobs:
           # Sync web assets and native plugins first; then re-apply the launcher manifest
           # so Capacitor cannot replace the Arena League icon with its default Android icon.
           npm run cap:sync
-          # Rebuild launcher + splash resources after Capacitor sync so its default artwork cannot return.
+          # Rebuild launcher + splash resources after Capacitor sync so Capacitor defaults cannot return.
           python3 -m pip install --quiet --break-system-packages cairosvg Pillow
           python3 - <<'PY'
           from pathlib import Path
@@ -379,12 +379,10 @@ jobs:
           icon_svg = Path("public/arena-league-icon.svg")
           if not icon_svg.is_file():
               raise SystemExit("Approved Arena League icon SVG is missing")
-
-          # Rasterize the approved Arena League mark once; reuse this exact artwork everywhere.
           icon_bytes = cairosvg.svg2png(url=str(icon_svg), output_width=512, output_height=512)
           icon = Image.open(io.BytesIO(icon_bytes)).convert("RGBA")
 
-          # Legacy/MIUI launchers use density-specific PNG resources.
+          # Legacy Xiaomi/MIUI launchers read the density-specific PNGs.
           for density, size in {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}.items():
               folder = res / f"mipmap-{density}"
               folder.mkdir(parents=True, exist_ok=True)
@@ -392,7 +390,7 @@ jobs:
               raster.save(folder / "ic_launcher.png", optimize=True)
               raster.save(folder / "ic_launcher_round.png", optimize=True)
 
-          # Adaptive icon foreground is the real approved artwork, not Capacitor's generated robot.
+          # Adaptive launcher foreground, Android 8+.
           foreground = res / "drawable" / "arena_league_foreground.png"
           foreground.parent.mkdir(parents=True, exist_ok=True)
           icon.resize((432, 432), Image.Resampling.LANCZOS).save(foreground, optimize=True)
@@ -406,15 +404,16 @@ jobs:
           for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
               (adaptive / name).write_text(adaptive_xml)
 
-          # Replace every Capacitor splash bitmap in all resource qualifiers, keeping its dimensions.
+          # Capacitor ships a blue logo in res/drawable/splash.png and its
+          # portrait/landscape density variants. Replace every such image.
           splash_files = list(res.rglob("splash.png"))
           if not splash_files:
               splash_files = [res / "drawable" / "splash.png"]
           for splash_path in splash_files:
               splash_path.parent.mkdir(parents=True, exist_ok=True)
               if splash_path.is_file():
-                  with Image.open(splash_path) as existing:
-                      width, height = existing.size
+                  with Image.open(splash_path) as old:
+                      width, height = old.size
               else:
                   width, height = 480, 320
               canvas = Image.new("RGBA", (width, height), (23, 0, 47, 255))
@@ -423,37 +422,30 @@ jobs:
               canvas.alpha_composite(mark, ((width-mark_size)//2, (height-mark_size)//2))
               canvas.convert("RGB").save(splash_path, format="PNG", optimize=True)
 
-          # Android 12+ has a system-owned splash window. Override the launch activity's
-          # theme to use the same Arena League mark and purple background.
-          manifest = android / "AndroidManifest.xml"
-          if not manifest.is_file():
-              raise SystemExit("AndroidManifest.xml missing after Capacitor sync")
-          tree = ET.parse(manifest)
-          root = tree.getroot()
-          ns = "{http://schemas.android.com/apk/res/android}"
-          launch_theme = None
-          for activity in root.iter("activity"):
-              intent_actions = [x.attrib.get(ns + "name") for x in activity.iter("action")]
-              intent_categories = [x.attrib.get(ns + "name") for x in activity.iter("category")]
-              if "android.intent.action.MAIN" in intent_actions and "android.intent.category.LAUNCHER" in intent_categories:
-                  launch_theme = activity.attrib.get(ns + "theme")
-                  break
-          theme_name = (launch_theme or "@style/AppTheme.NoActionBarLaunch").split("/")[-1]
-          theme_name = theme_name.replace(".", "_") if not theme_name.replace(".", "").replace("_", "").isalnum() else theme_name
-          v31 = res / "values-v31"
-          v31.mkdir(parents=True, exist_ok=True)
-          splash_theme = v31 / "styles.xml"
-          splash_theme.write_text(f'''<?xml version="1.0" encoding="utf-8"?>
-          <resources>
-              <style name="{theme_name}" parent="@android:style/Theme.Material.Light.NoActionBar">
-                  <item name="android:windowSplashScreenBackground">#17002f</item>
-                  <item name="android:windowSplashScreenAnimatedIcon">@drawable/arena_league_foreground</item>
-                  <item name="android:windowSplashScreenAnimationDuration">0</item>
-                  <item name="android:windowBackground">#17002f</item>
-              </style>
-          </resources>''')
+          # Correct the actual Capacitor launch theme. On Android 10 the compatibility
+          # splash uses android:background; Android 12+ reads the windowSplashScreen items.
+          styles_path = res / "values" / "styles.xml"
+          if not styles_path.is_file():
+              raise SystemExit("Capacitor values/styles.xml missing after sync")
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          styles_tree = ET.parse(styles_path)
+          styles_root = styles_tree.getroot()
+          launch_style = next((s for s in styles_root.findall("style") if s.get("name") == "AppTheme.NoActionBarLaunch"), None)
+          if launch_style is None:
+              launch_style = ET.SubElement(styles_root, "style", {"name":"AppTheme.NoActionBarLaunch", "parent":"Theme.SplashScreen"})
+          def set_item(name, value):
+              item = next((i for i in launch_style.findall("item") if i.get("name") == name), None)
+              if item is None:
+                  item = ET.SubElement(launch_style, "item", {"name":name})
+              item.text = value
+          set_item("android:background", "@drawable/splash")
+          set_item("android:windowSplashScreenBackground", "#17002f")
+          set_item("android:windowSplashScreenAnimatedIcon", "@drawable/arena_league_foreground")
+          set_item("android:windowSplashScreenAnimationDuration", "0")
+          set_item("postSplashScreenTheme", "@style/AppTheme.NoActionBar")
+          styles_tree.write(styles_path, encoding="utf-8", xml_declaration=True)
 
-          # Verify no native splash resource was left untouched or omitted.
+          # Fail the build if the approved icon or branded splash is absent.
           required = [
               res / "drawable" / "splash.png",
               res / "drawable" / "arena_league_foreground.png",
@@ -465,7 +457,7 @@ jobs:
           if missing:
               raise SystemExit("Arena League native branding resources missing: " + ", ".join(missing))
           print(f"Replaced {len(splash_files)} Capacitor splash image(s) with Arena League branding.")
-          print("Arena League adaptive, MIUI legacy, and Android 12+ splash artwork verified.")
+          print("Arena League legacy/adaptive launcher icons and Android launch theme verified.")
           PY
           # Give every CI APK a monotonically increasing Android versionCode and visible versionName.
           python3 - <<'PY'

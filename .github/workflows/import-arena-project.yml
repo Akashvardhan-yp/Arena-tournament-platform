@@ -383,7 +383,7 @@ jobs:
           if count != 1 or '@mipmap/ic_launcher' not in source:
               raise SystemExit("Could not re-apply Arena League launcher icon after Capacitor sync")
           if 'android.permission.POST_NOTIFICATIONS' not in source:
-              source = source.replace('</manifest>', '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\\n</manifest>')
+              source = source.replace('</manifest>', '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n</manifest>')
           manifest.write_text(source)
           required = [
               "android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml",

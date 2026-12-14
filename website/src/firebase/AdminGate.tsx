@@ -1,8 +1,10 @@
-// The original /admin page had no login of its own (UI Bakery protected it). On Firebase it is
-// gated twice: here in the UI, and by firestore.rules (only admins can write web_* collections).
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link } from 'react-router-dom';
-import { GoogleAuthProvider, onAuthStateChanged, sendEmailVerification, signInWithEmailAndPassword, signInWithPopup, signOut, type User } from 'firebase/auth';
+import {
+  GoogleAuthProvider, EmailAuthProvider, browserSessionPersistence, onAuthStateChanged,
+  reauthenticateWithCredential, reauthenticateWithPopup, sendEmailVerification,
+  setPersistence, signInWithEmailAndPassword, signInWithPopup, signOut, type User,
+} from 'firebase/auth';
 import { auth } from './config';
 import AppLogo from '@/app/components/AppLogo';
 import { Button } from '@/components/ui/button';
@@ -13,50 +15,118 @@ import { toast } from 'sonner';
 const OWNER_ADMIN_EMAIL = 'akashvardhan2006@gmail.com';
 
 export default function AdminGate({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null | undefined>(undefined);
-  const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [reauthenticated, setReauthenticated] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
 
-  useEffect(() => onAuthStateChanged(auth, async u => {
-    setUser(u);
-    if (!u) { setIsAdmin(false); return; }
-    setIsAdmin(null);
-    const t = await u.getIdTokenResult(true);
-    const roles = ((t.claims.roles as string[]) || []).map(r => r.toLowerCase());
-    const isVerifiedOwner = u.email?.toLowerCase() === OWNER_ADMIN_EMAIL && u.emailVerified;
-    setIsAdmin(isVerifiedOwner || roles.includes('admin') || roles.includes('moderator'));
-  }), []);
+  useEffect(() => {
+    let unsubscribe: (() => void) | undefined;
+    let cancelled = false;
+    setPersistence(auth, browserSessionPersistence).then(() => {
+      if (cancelled) return;
+      unsubscribe = onAuthStateChanged(auth, async currentUser => {
+        setUser(currentUser);
+        setReauthenticated(false);
+        setPassword('');
+        if (!currentUser) {
+          setIsAdmin(false);
+          setAuthReady(true);
+          return;
+        }
+        setAuthReady(false);
+        try {
+          const token = await currentUser.getIdTokenResult(true);
+          const roles = ((token.claims.roles as string[]) || []).map(role => role.toLowerCase());
+          const verifiedOwner = currentUser.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL && currentUser.emailVerified;
+          setIsAdmin(verifiedOwner || roles.includes('admin') || roles.includes('moderator'));
+        } catch {
+          setIsAdmin(false);
+        } finally {
+          setAuthReady(true);
+        }
+      });
+    }).catch(error => {
+      toast.error(error?.message || 'Could not start a secure admin session.');
+      setAuthReady(true);
+    });
+    return () => { cancelled = true; unsubscribe?.(); };
+  }, []);
 
-  const fail = (e: any) => toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', ''));
+  const fail = (error: any) => toast.error(String(error?.message || 'Sign-in failed').replace('Firebase: ', ''));
+  const signIn = async (provider: 'email' | 'google') => {
+    setBusy(true);
+    try {
+      if (provider === 'google') await signInWithPopup(auth, new GoogleAuthProvider());
+      else await signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password);
+    } catch (error) { fail(error); }
+    finally { setBusy(false); }
+  };
 
-  if (user === undefined || (user && isAdmin === null)) return <p className="p-8 text-sm text-muted-foreground">Checking access…</p>;
-  if (user && isAdmin) return <>{children}</>;
+  const confirmAdminSession = async () => {
+    if (!user) return;
+    setBusy(true);
+    try {
+      const providers = user.providerData.map(item => item.providerId);
+      if (providers.includes('password')) {
+        if (!user.email || !password) throw new Error('Enter your password again to confirm admin access.');
+        await reauthenticateWithCredential(user, EmailAuthProvider.credential(user.email, password));
+      } else if (providers.includes('google.com')) {
+        await reauthenticateWithPopup(user, new GoogleAuthProvider());
+      } else {
+        throw new Error('This sign-in method cannot re-verify the admin session. Sign in again with email/password or Google.');
+      }
+      setPassword('');
+      setReauthenticated(true);
+      toast.success('Admin session verified. This session ends when the browser is closed.');
+    } catch (error) { fail(error); }
+    finally { setBusy(false); }
+  };
+
+  if (!authReady) return <p className="p-8 text-sm text-muted-foreground">Checking secure admin access…</p>;
+  if (user && isAdmin && reauthenticated) return <>{children}</>;
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-neutral-50 p-4">
       <Card className="w-full max-w-sm"><CardContent className="space-y-4 p-6">
         <div className="flex justify-center"><AppLogo size="md" /></div>
-        {user ? (
+        <h1 className="text-center text-lg font-semibold">Arena League Admin</h1>
+        {user && isAdmin ? (
           <>
-            {user.email?.toLowerCase() === OWNER_ADMIN_EMAIL && !user.emailVerified ? (
+            <p className="text-center text-sm text-muted-foreground">Confirm your identity again before opening admin controls.</p>
+            {user.providerData.some(item => item.providerId === 'password') && (
+              <Input type="password" autoComplete="current-password" placeholder="Re-enter admin password" value={password} onChange={event => setPassword(event.target.value)} />
+            )}
+            {user.providerData.some(item => item.providerId === 'google.com') && (
+              <Button className="w-full" variant="outline" disabled={busy} onClick={confirmAdminSession}>Verify with Google</Button>
+            )}
+            {user.providerData.some(item => item.providerId === 'password') && (
+              <Button className="w-full" disabled={busy || !password} onClick={confirmAdminSession}>Confirm admin access</Button>
+            )}
+            <Button className="w-full" variant="ghost" onClick={() => signOut(auth)}>Sign out</Button>
+          </>
+        ) : user ? (
+          <>
+            {user.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL && !user.emailVerified ? (
               <>
-                <p className="text-center text-sm text-muted-foreground">Verify the administrator email address before opening the management panel.</p>
-                <Button className="w-full" variant="outline" onClick={() => sendEmailVerification(user).then(() => toast.success('Verification email sent.')).catch(fail)}>
-                  Resend verification email
-                </Button>
+                <p className="text-center text-sm text-muted-foreground">Verify the owner email address before opening the management panel.</p>
+                <Button className="w-full" variant="outline" onClick={() => sendEmailVerification(user).then(() => toast.success('Verification email sent.')).catch(fail)}>Resend verification email</Button>
               </>
             ) : (
-              <p className="text-center text-sm text-muted-foreground">{user.email} doesn't have admin access.</p>
+              <p className="text-center text-sm text-muted-foreground">This signed-in account does not have administrator access.</p>
             )}
             <Button className="w-full" variant="outline" onClick={() => signOut(auth)}>Sign out</Button>
           </>
         ) : (
           <>
-            <Button className="w-full" variant="outline" onClick={() => signInWithPopup(auth, new GoogleAuthProvider()).catch(fail)}>Continue with Google</Button>
-            <Input type="email" placeholder="Admin email" value={email} onChange={e => setEmail(e.target.value)} />
-            <Input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
-            <Button className="w-full" disabled={!email || !password} onClick={() => signInWithEmailAndPassword(auth, email.trim(), password).catch(fail)}>Sign in</Button>
+            <p className="text-center text-sm text-muted-foreground">Sign in with the authorized administrator account.</p>
+            <Button className="w-full" variant="outline" disabled={busy} onClick={() => signIn('google')}>Continue with Google</Button>
+            <Input type="email" autoComplete="username" placeholder="Admin email" value={email} onChange={event => setEmail(event.target.value)} />
+            <Input type="password" autoComplete="current-password" placeholder="Admin password" value={password} onChange={event => setPassword(event.target.value)} />
+            <Button className="w-full" disabled={busy || !email || !password} onClick={() => signIn('email')}>Sign in</Button>
           </>
         )}
         <Button asChild variant="ghost" className="w-full"><Link to="/">Back to site</Link></Button>

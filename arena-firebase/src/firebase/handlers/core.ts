@@ -315,22 +315,9 @@ export const core: Record<string, Handler> = {
   },
   loadAnalyticsOverview: async (_p,c) => {
     requirePermission(c, 'dashboard');
-    const [legacyTournaments,publicTournaments,players,wallet,registrations,posts,polls,giveaways]=await Promise.all([
-      rows('tournaments'),rows('public_tournaments'),rows('player_profiles'),rows('wallet_transactions'),
-      rows('registrations'),rows('community_posts'),rows('polls'),rows('giveaways'),
-    ]);
-    const tournamentRows=legacyTournaments.length?legacyTournaments:publicTournaments;
-    return [{
-      active_tournaments:tournamentRows.filter(t=>['live','upcoming'].includes(String(t.status))).length,
-      total_players:players.length,
-      pending_wallet_requests:wallet.filter(w=>w.status==='pending').length,
-      total_deposits:wallet.filter(w=>w.status==='approved'&&w.type==='deposit')
-        .reduce((sum,w)=>sum+Number(w.amount||0),0),
-      total_registrations:registrations.length,
-      total_community_posts:posts.length,
-      active_polls:polls.filter(p=>p.status==='active').length,
-      active_giveaways:giveaways.filter(g=>g.status==='active').length,
-    }];
+    // Return aggregate metrics from a trusted callable; do not expose wallet rows or
+    // player-level financial records to staff who only have dashboard permission.
+    return [await call('getStaffDashboardMetrics')];
   },
   createTournament: async (p,c) => {
     requirePermission(c, 'tournaments');

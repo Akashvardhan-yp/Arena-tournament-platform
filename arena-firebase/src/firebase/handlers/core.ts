@@ -520,16 +520,6 @@ export const core: Record<string, Handler> = {
         'is_sunday_special','team_size_override','category','created_at','updated_at',
         'arena_pass_eligible','arena_pass_early_access'];
       for(const tournament of legacy){
-        // Resume an interrupted or previously flagged refund run when an admin opens tournaments.
-        if(tournament.status==='cancelled'
-          && (Number(tournament.entry_fee||0)>0 || Number(tournament.entry_coins||0)>0)
-          && tournament.cancellation_refund_status!=='completed'){
-          try {
-            await cancelTournamentAndRefundSpark(Number(tournament.id),c);
-          } catch(error) {
-            console.error('Could not resume tournament cancellation refunds:',error);
-          }
-        }
         const safe=Object.fromEntries(fields.filter(field=>tournament[field]!==undefined)
           .map(field=>[field,tournament[field]]));
         safe.registered_count=registrations.filter(r=>String(r.tournament_id)===String(tournament.id)).length;
@@ -562,6 +552,7 @@ export const core: Record<string, Handler> = {
     const modeById=new Map(modes.map(m=>[String(m.id),m]));
     const roomById=new Map(privateRooms.map(room=>[String(room.tournament_id??room.id),room]));
     return tournaments
+      .filter(t=>c.isAdmin || (Number(t.entry_fee||0)===0 && Number(t.entry_coins||0)===0 && Number(t.prize_pool||0)===0))
       .filter(t=>!p.gameId||String(t.game_id)===String(p.gameId))
       .filter(t=>!p.status||String(t.status)===String(p.status))
       .filter(t=>!p.modeId||String(t.mode_id)===String(p.modeId))
@@ -612,8 +603,8 @@ export const core: Record<string, Handler> = {
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
-    if(entryFee>0||entryCoins>0||p.isSundaySpecial===true)
-      throw new Error('The Firebase Spark edition can publish free standard tournaments only. Paid and coin-entry tournaments are paused to protect player funds.');
+    if(entryFee>0||entryCoins>0||prizePool>0)
+      throw new Error('For India compliance, only free-entry tournaments with no cash prize can be published.');
     const id=newId(), now=new Date().toISOString();
     const data={id,game_id:gameId,title,mode_id:modeId,status,entry_fee:entryFee,prize_pool:prizePool,
       max_participants:maxParticipants,rules:p.rules??null,banner_url:p.bannerUrl??null,
@@ -647,18 +638,11 @@ export const core: Record<string, Handler> = {
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
-    // On Spark, an admin starts (or resumes) deterministic per-player refunds when cancelling.
-    // Entry terms are never changed as part of the cancellation operation.
-    if(status==='cancelled'){
-      if(entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)
-        || requestedSundaySpecial!==(previous.is_sunday_special===true))
-        throw new Error('Keep the original entry fee and entry type unchanged when cancelling this tournament.');
-      const settlement = await cancelTournamentAndRefundSpark(id,c);
-      return {ok:settlement.success, refund_status:settlement.refund_status,
-        refunded:settlement.refunded, skipped:settlement.skipped, failed:settlement.failed};
+    if(status==='cancelled' && (Number(previous.entry_fee||0)>0 || Number(previous.entry_coins||0)>0 || Number(previous.prize_pool||0)>0)) {
+      throw new Error('This legacy paid tournament requires legal and financial reconciliation before cancellation. Do not process player funds from the app.');
     }
-    if(entryFee>0||entryCoins>0||p.isSundaySpecial===true)
-      throw new Error('The Firebase Spark edition can publish free standard tournaments only. Paid and coin-entry tournaments are paused.');
+    if(entryFee>0||entryCoins>0||prizePool>0)
+      throw new Error('For India compliance, only free-entry tournaments with no cash prize can be published.');
     const registeredPlayers = await rows('registrations', where('tournament_id', '==', id));
     if(registeredPlayers.length && (Number(previous.entry_fee||0)>0 || Number(previous.entry_coins||0)>0 || previous.is_sunday_special===true)
       && (entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)))
@@ -822,7 +806,53 @@ export const core: Record<string, Handler> = {
   // Result rows are the trusted source used by the daily quest progress checker.
   uploadMatchResults: async (p, c) => {
     adminOnly(c);
-    return call('uploadMatchResults', p);
+    const matchId = Number(p.matchId), tournamentId = Number(p.tournamentId);
+    const playerIds = Array.isArray(p.playerIds) ? p.playerIds.map(Number) : [];
+    const ranks = Array.isArray(p.rankPositions) ? p.rankPositions.map(Number) : [];
+    const kills = Array.isArray(p.kills) ? p.kills.map(Number) : [];
+    const killAmounts = Array.isArray(p.killAmounts) ? p.killAmounts.map(Number) : [];
+    const rankPrizes = Array.isArray(p.rankPrizeAmounts) ? p.rankPrizeAmounts.map(Number) : [];
+    const count = playerIds.length;
+    if (!Number.isSafeInteger(matchId) || matchId <= 0 || !Number.isSafeInteger(tournamentId) || tournamentId <= 0
+      || count < 1 || count > 80 || [ranks, kills, killAmounts, rankPrizes].some(values => values.length !== count)) {
+      throw new Error('Match results are incomplete or invalid.');
+    }
+    if (new Set(playerIds).size !== count || playerIds.some(id => !Number.isSafeInteger(id) || id <= 0)
+      || ranks.some(value => !Number.isInteger(value) || value <= 0)
+      || kills.some(value => !Number.isInteger(value) || value < 0)
+      || killAmounts.some(value => !Number.isFinite(value) || value !== 0)
+      || rankPrizes.some(value => !Number.isFinite(value) || value !== 0)) {
+      throw new Error('Cash prizes are disabled in India. Enter results with zero cash payout amounts.');
+    }
+    const [match, registrations, oldResults] = await Promise.all([
+      one('matches', matchId), rows('registrations', where('tournament_id', '==', tournamentId)),
+      rows('match_results', where('match_id', '==', matchId)),
+    ]);
+    if (!match || Number(match.tournament_id) !== tournamentId) throw new Error('Match or tournament not found.');
+    if (match.status === 'completed') throw new Error('This match is already completed.');
+    const registrationByPlayer = new Map(registrations.map(registration => [String(registration.player_id), registration]));
+    if (playerIds.some(id => !registrationByPlayer.has(String(id)))) throw new Error('Every player must be registered for this tournament.');
+    const entries = playerIds.map((playerId, index) => ({
+      id: newId(), match_id: matchId, player_id: playerId, rank_position: ranks[index],
+      kills: kills[index], kill_amount: 0, rank_prize_amount: 0, total_payout: 0,
+      payout_player_id: Number(registrationByPlayer.get(String(playerId))?.booked_by_player_id || playerId),
+    }));
+    const winner = entries.find(entry => entry.rank_position === 1);
+    if (!winner) throw new Error('Assign rank 1 to the match winner.');
+    const matchRef = doc(db, 'matches', String(matchId));
+    const oldRefs = oldResults.map(result => doc(db, 'match_results', String(result.id)));
+    await runTransaction(db, async tx => {
+      const matchSnap = await tx.get(matchRef);
+      const oldSnaps = await Promise.all(oldRefs.map(ref => tx.get(ref)));
+      if (!matchSnap.exists() || Number(matchSnap.data()?.tournament_id) !== tournamentId
+        || matchSnap.data()?.status === 'completed') throw new Error('Match changed. Refresh and try again.');
+      oldSnaps.forEach((snap, index) => { if (snap.exists()) tx.delete(oldRefs[index]); });
+      const timestamp = new Date().toISOString();
+      entries.forEach(entry => tx.set(doc(db, 'match_results', String(entry.id)), { ...entry, created_at: timestamp, updated_at: timestamp }));
+      await updateMatchStatsInTransaction(tx, matchSnap.data(), 'completed', winner.player_id);
+      tx.update(matchRef, { winner_id: winner.player_id, status: 'completed', updated_at: timestamp });
+    });
+    return entries;
   },
   // ---------------- match results, app version and public information ----------------
   loadMatchResults: async p => {
@@ -1942,11 +1972,8 @@ export const core: Record<string, Handler> = {
     if (!Number.isFinite(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
       || slots.some((n: number) => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
     const paidTournament = await one('public_tournaments', tournamentId);
-    if (Number(paidTournament?.entry_fee || 0) > 0) {
-      const held = await call<{ handled: boolean; slots?: Array<{ slot_number: number }> }>('holdPaidTournamentSlots', {
-        tournamentId, slotNumbers: slots,
-      });
-      if (held.handled) return held.slots || [];
+    if (Number(paidTournament?.entry_fee || 0) > 0 || Number(paidTournament?.entry_coins || 0) > 0 || Number(paidTournament?.prize_pool || 0) > 0) {
+      throw new Error('Paid-entry and cash-prize tournaments are unavailable in India. Only free tournaments can be joined.');
     }
     const tournamentRef = doc(db, 'public_tournaments', String(tournamentId));
     const profileRef = doc(db, 'player_profiles', String(profile.id));
@@ -1968,10 +1995,9 @@ export const core: Record<string, Handler> = {
       if (!profileSnap.exists() || profileSnap.data().status !== 'active') throw new Error('Player account is not active');
       const tournament = tournamentSnap.data();
       const category = String(tournament.category || 'open').toLowerCase();
-      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
-        || tournament.is_sunday_special === true
-        || !['open', 'normal', 'standard', 'free'].includes(category)) {
-        throw new Error('Firebase Spark supports free standard tournaments only. Paid, coin-entry and restricted bookings are paused so wallet funds cannot be deducted insecurely.');
+      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0 || Number(tournament.prize_pool || 0) !== 0
+        || !['open', 'normal', 'standard', 'free', 'igl', 'special'].includes(category)) {
+        throw new Error('Only free-entry, non-cash-prize tournaments are available.');
       }
       const capacity = Number(tournament.max_participants || 0);
       const now = Date.now();
@@ -2023,8 +2049,8 @@ export const core: Record<string, Handler> = {
       return { released };
     });
   },
-  confirmPaidSlotBooking: async (p) => {
-    return call('bookPaidTournamentSlot', p);
+  confirmPaidSlotBooking: async () => {
+    throw new Error('Paid-entry tournaments are disabled in India pending legal review.');
   },
   confirmFreeSlotBooking: async (p, c) => {
     const profile = await me(c);
@@ -2050,10 +2076,9 @@ export const core: Record<string, Handler> = {
       const tournament = tournamentSnap.data();
       const category = String(tournament.category || 'open').toLowerCase();
       if (!['upcoming', 'live'].includes(tournament.status)) throw new Error('Tournament is not open for booking');
-      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
-        || tournament.is_sunday_special === true
-        || !['open', 'normal', 'standard', 'free'].includes(category)) {
-        throw new Error('This booking path supports only standard free tournaments. Paid, coin-entry, and restricted tournaments are disabled.');
+      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0 || Number(tournament.prize_pool || 0) !== 0
+        || !['open', 'normal', 'standard', 'free', 'igl', 'special'].includes(category)) {
+        throw new Error('Only free-entry, non-cash-prize tournaments can be booked.');
       }
       const capacity = Number(tournament.max_participants || 0);
       if (capacity > 0 && slotNumber > capacity) throw new Error('Slot number is outside the tournament capacity');
@@ -2419,12 +2444,70 @@ export const core: Record<string, Handler> = {
   claimDailyCheckIn: async (_p, c) => {
     const profile = await me(c);
     if (!profile) throw new Error('Player profile not found.');
-    return call('claimDailyCheckIn', {});
+    const today = indiaCalendarDay(0);
+    const yesterday = indiaCalendarDay(-1);
+    const dayId = String(profile.id) + '_' + today.midnightMs;
+    const questRef = doc(db, 'daily_quests', dayId);
+    const coinRef = doc(db, 'coin_transactions', dayId + '_checkin');
+    const yesterdayRef = doc(db, 'daily_quests', String(profile.id) + '_' + yesterday.midnightMs);
+    return runTransaction(db, async tx => {
+      const [todayQuest, todayCoin, previousQuest] = await Promise.all([
+        tx.get(questRef), tx.get(coinRef), tx.get(yesterdayRef),
+      ]);
+      if (todayQuest.exists() && todayQuest.data()?.checked_in === true && todayCoin.exists()) {
+        return { success: true, alreadyCheckedIn: true, streak: Number(todayQuest.data()?.checkin_streak || 1), coinsAwarded: 0 };
+      }
+      if (todayQuest.exists() || todayCoin.exists()) {
+        throw new Error('Your check-in record needs administrator review. Please contact support; no extra coins were added.');
+      }
+      const streak = previousQuest.exists() && previousQuest.data()?.checked_in === true
+        ? Number(previousQuest.data()?.checkin_streak || 0) + 1 : 1;
+      const stamp = serverTimestamp();
+      tx.set(questRef, {
+        id: dayId, player_id: Number(profile.id), quest_date: today.key, checked_in: true,
+        checkin_streak: streak, join_count: 0, win_count: 0, kill_count: 0,
+        claimed: false, claimed_at: null, created_at: stamp, updated_at: stamp,
+      });
+      tx.set(coinRef, {
+        id: dayId + '_checkin', player_id: Number(profile.id), type: 'checkin', amount: 10,
+        reference_note: 'Daily check-in',
+        expires_at: new Date(Date.now() + 28 * 86400000).toISOString(),
+        created_at: stamp,
+      });
+      return { success: true, alreadyCheckedIn: false, streak, coinsAwarded: 10 };
+    });
   },
   claimDailyQuestReward: async (_p, c) => {
     const profile = await me(c);
     if (!profile) throw new Error('Player profile not found.');
-    return call('claimDailyQuestReward', {});
+    const progress = await dailyQuestProgress(Number(profile.id));
+    if (!progress.checkedIn) throw new Error('Check in first to unlock the daily quest reward request.');
+    if (!progress.eligible) {
+      throw new Error(`Daily quest not complete yet. Join: ${progress.joinCount}/5, top-3 finishes: ${progress.winCount}/5, kills: ${progress.killCount}/15.`);
+    }
+    const questRef = doc(db, 'daily_quests', progress.dayId);
+    const requestRef = doc(db, 'daily_quest_claim_requests', progress.dayId);
+    return runTransaction(db, async tx => {
+      const [questSnap, requestSnap] = await Promise.all([tx.get(questRef), tx.get(requestRef)]);
+      if (!questSnap.exists() || questSnap.data()?.checked_in !== true) throw new Error('Daily check-in not found.');
+      if (questSnap.data()?.claimed === true) throw new Error('The 100-coin reward has already been claimed today.');
+      if (requestSnap.exists()) {
+        const previousStatus = requestSnap.data()?.status;
+        if (previousStatus === 'pending') return { success: true, alreadyPending: true };
+        if (previousStatus !== 'rejected') throw new Error('This daily reward has already been reviewed.');
+        tx.update(requestRef, {
+          status: 'pending', join_count: progress.joinCount, win_count: progress.winCount,
+          kill_count: progress.killCount, created_at: serverTimestamp(),
+        });
+        return { success: true, requested: true, resubmitted: true, coinsRequested: 100 };
+      }
+      tx.set(requestRef, {
+        id: progress.dayId, player_id: Number(profile.id), quest_date: progress.questDate,
+        status: 'pending', join_count: progress.joinCount, win_count: progress.winCount,
+        kill_count: progress.killCount, created_at: serverTimestamp(),
+      });
+      return { success: true, requested: true, coinsRequested: 100 };
+    });
   },
   subscribeArenaPass: async (p, c) => {
     const profile = await me(c);
@@ -2457,7 +2540,7 @@ export const core: Record<string, Handler> = {
     for (const r of registrations) {
       if (excludeId !== null && String(r.tournament_id) === excludeId) continue;
       const t = await one('public_tournaments', r.tournament_id);
-      if (t && !t.is_sunday_special && Number(t.entry_fee || 0) === 0
+      if (t && Number(t.entry_fee || 0) === 0 && Number(t.entry_coins || 0) === 0 && Number(t.prize_pool || 0) === 0
         && ['upcoming', 'live'].includes(t.status)) {
         return [{ id: r.id, tournament_id: r.tournament_id, title: t.title }];
       }
@@ -2692,9 +2775,31 @@ export const core: Record<string, Handler> = {
     return [{ tier_key: 'normal', tier_name: 'Normal', daily_amount_cap: capAmt, daily_request_cap: capCnt, daily_used: used.length,
       daily_amount_used: amt, daily_remaining_requests: Math.max(capCnt - used.length, 0), daily_remaining_amount: Math.max(capAmt - amt, 0), can_withdraw: used.length < capCnt }];
   },
-  createWalletRequest: async (p, c) => {
-    const profile = await me(c);
-    if (!profile || profile.status !== 'active') throw new Error('An active player profile is required.');
+  createWalletRequest: async () => {
+    throw new Error('Cash withdrawals are disabled for India pending legal review. Contact support about any existing balance.');
+  },
+  cancelWithdrawalRequest: async () => {
+    throw new Error('Withdrawal requests are not available in this build. Contact support for existing requests.');
+  },
+  completeDueTransfers: async () => [],
+
+  // ---------------- cash deposits disabled for India compliance ----------------
+  loadDepositModeSetting: async () => [{ id: 'deposit_mode', deposit_mode: 'disabled' }],
+  updateDepositModeSetting: async () => {
+    throw new Error('Cash deposits and payment gateways cannot be enabled for Indian users pending legal review.');
+  },
+  reserveDepositUpi: async () => {
+    throw new Error('Cash deposits are disabled for India pending legal review.');
+  },
+  reserveDepositGateway: async () => {
+    throw new Error('Cash deposits are disabled for India pending legal review.');
+  },
+  createDepositRequest: async () => {
+    throw new Error('Cash deposits are disabled for India pending legal review.');
+  },
+  reviewDepositRequest: async () => {
+    throw new Error('Cash deposit approvals are disabled for India pending legal review.');
+  },
     const amount = Math.round(Number(p.amount) * 100) / 100;
     const payoutMethod = String(p.payoutMethod || 'upi');
     if (!Number.isFinite(amount) || amount < 50) throw new Error('Minimum withdrawal amount is ₹50.');
@@ -2831,11 +2936,8 @@ export const core: Record<string, Handler> = {
     return tx.filter(t => ['deposit', 'withdrawal'].includes(t.type) && (!p.status || t.status === p.status))
       .map(t => ({ ...t, username: by.get(t.player_id)?.username, user_email: by.get(t.player_id)?.user_email, matches_since_deposit: 0 }));
   },
-  reviewWalletRequest: async (p, c) => {
-    adminOnly(c);
-    const id = Number(p.id);
-    if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Withdrawal request not found.');
-    return call('reviewWithdrawal', { id, status: p.status, redeemCode: p.redeemCode });
+  reviewWalletRequest: async () => {
+    throw new Error('Cash withdrawal approvals are disabled for India pending legal review.');
   },
   loadAllPaymentGatewaySettings: async (p, c) => { adminOnly(c); return (await rows('payment_gateway_settings')).sort((a, b) => a.sort_order - b.sort_order).map(g => ({ ...g, api_key: '', api_key_present: !!g.api_key })); },
   createPaymentGatewaySetting: async (p, c) => {

@@ -29,7 +29,7 @@ class Rewards extends ResourceController
             $profile=$db->query('SELECT * FROM player_profiles WHERE id=? FOR UPDATE',[$pid])->getRowArray();
             if(!$profile) { $db->transRollback(); return $this->failNotFound('Player profile not found.'); }
             $quest=$db->query('SELECT * FROM daily_quests WHERE player_id=? AND quest_date=? FOR UPDATE',[$pid,$today])->getRowArray();
-            if($quest && (int)$quest['claimed']===1) { $db->transRollback(); return $this->fail('Daily reward has already been claimed today.',409); }
+            if($quest && (int)$quest['claimed']===1) { $db->transRollback(); return $this->respond(['success'=>true,'claimed'=>true,'already_checked_in'=>true,'reward_coins'=>0,'streak'=>(int)$quest['checkin_streak'],'points'=>(int)$profile['points']]); }
             $yesterday=$db->table('daily_quests')->where('player_id',$pid)->where('quest_date',date('Y-m-d',strtotime('-1 day')))->get()->getRowArray();
             $streak=$yesterday && (int)$yesterday['claimed']===1 ? (int)$yesterday['checkin_streak']+1 : 1;
             $settings=$db->table('economy_settings')->where('id',1)->get()->getRowArray();

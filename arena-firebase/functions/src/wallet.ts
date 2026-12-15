@@ -6,6 +6,51 @@ import {
 } from './common';
 import { createGatewayOrder } from './gateways';
 
+// Admin records physical cash only after receiving it in person. The wallet
+// bucket and transaction ledger are updated atomically; the receipt reference
+// prevents the same cash collection from being credited twice.
+export const recordCashDeposit = onCall(async req => {
+  const { email } = requireAdmin(req);
+  const playerEmail = String(req.data?.playerEmail || '').trim().toLowerCase();
+  const reference = String(req.data?.reference || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 64);
+  const amount = round2(Number(req.data?.amount));
+  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(playerEmail)) {
+    throw new HttpsError('invalid-argument', 'Enter the player account email.');
+  }
+  if (reference.length < 4) throw new HttpsError('invalid-argument', 'Enter a cash receipt/reference number (at least 4 characters).');
+  const eco = await getEconomy();
+  if (!(amount >= eco.min_deposit && amount <= eco.max_deposit)) {
+    throw new HttpsError('invalid-argument', `Cash deposit must be ₹${eco.min_deposit}–₹${eco.max_deposit}`);
+  }
+  const profileQuery = await db.collection('player_profiles').where('user_email', '==', playerEmail).limit(2).get();
+  if (profileQuery.empty) throw new HttpsError('not-found', 'No Arena League player has that email address.');
+  if (profileQuery.size > 1) throw new HttpsError('failed-precondition', 'More than one player profile matches this email. Contact support.');
+  const player = profileQuery.docs[0].data() as any;
+  const playerId = Number(player.id);
+  if (!Number.isSafeInteger(playerId) || playerId <= 0) throw new HttpsError('failed-precondition', 'Player profile has an invalid wallet ID.');
+
+  const clientRef = `cash_${reference}`;
+  const id = newId();
+  const fee = round2(amount * eco.deposit_fee_percent / 100);
+  const net = round2(amount - fee);
+  await db.runTransaction(async tx => {
+    const duplicate = await tx.get(db.collection('wallet_transactions').where('client_ref', '==', clientRef).limit(1));
+    if (!duplicate.empty) throw new HttpsError('already-exists', 'This cash receipt reference has already been credited.');
+    const walletSnap = await tx.get(walletRef(playerId));
+    if (!walletSnap.exists) throw new HttpsError('failed-precondition', 'Player wallet is not initialized.');
+    const buckets = readBuckets(walletSnap.data());
+    tx.set(walletRef(playerId), { deposit: round2(buckets.deposit + net), updated_at: now() }, { merge: true });
+    tx.create(db.doc(`wallet_transactions/${id}`), {
+      id, player_id: playerId, type: 'deposit', amount, net_amount: net, fee_amount: fee,
+      status: 'approved', bucket: 'deposit', deposit_method: 'manual_cash',
+      client_ref: clientRef, reference_note: `Cash received in person · Receipt ${reference}`,
+      reviewed_by: email, created_at: now(), updated_at: now(),
+    });
+    notifyInTx(tx, playerId, 'Cash deposit credited', `₹${net.toFixed(2)} has been added to your Arena League wallet.`, 'success');
+  });
+  return { id, playerId, amount, netAmount: net };
+});
+
 // ---------------------------------------------------------------- profile
 export const createProfile = onCall(async req => {
   // Profile bootstrap is the only callable that permits an unverified email. It creates

@@ -73,4 +73,64 @@ class AdminWebsite extends ResourceController
         $db=db_connect(); $db->table('app_versions')->insert(['platform'=>'android','version_name'=>$name,'version_code'=>$code,'download_url'=>$url,'is_mandatory'=>empty($d['is_mandatory'])?0:1,'release_notes'=>substr((string)($d['release_notes']??''),0,5000),'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1]);
         return $this->respondCreated(['id'=>(int)$db->insertID(),'platform'=>'android']);
     }
+    private function listMap(string $type): ?array
+    {
+        $maps=[
+            'trust-badges'=>['table'=>'trust_badges','fields'=>['icon','label','description','sort_order','is_active']],
+            'stat-tiles'=>['table'=>'stat_tiles','fields'=>['label','value','sort_order','is_active']],
+            'games'=>['table'=>'games','fields'=>['name','slug','icon_url','banner_url','description','sort_order','is_active']],
+            'tournament-categories'=>['table'=>'tournament_categories','fields'=>['name','slug','description','schedule_text','prize_pool','entry_fee','fair_play_badge','icon','sort_order','is_active']],
+            'faq-items'=>['table'=>'faq_items','fields'=>['question','answer','sort_order','is_active']],
+            'social-links'=>['table'=>'social_links','fields'=>['platform','url','sort_order','is_active']],
+            'partner-benefits'=>['table'=>'partner_benefits','fields'=>['title','description','icon','sort_order','is_active']],
+            'recommended-features'=>['table'=>'recommended_features','fields'=>['title','description','image_url','sort_order','is_active']],
+            'other-platforms-drawbacks'=>['table'=>'other_platforms_drawbacks','fields'=>['title','description','sort_order','is_active']],
+        ];
+        return $maps[$type]??null;
+    }
+    public function saveListItem($type,$id=null)
+    {
+        if(!$this->actor()) return $this->failForbidden('Website management permission required.');
+        $map=$this->listMap((string)$type); if(!$map) return $this->failNotFound('Unknown website content list.');
+        $d=$this->request->getJSON(true)??[]; $row=[];
+        foreach($map['fields'] as $field) if(array_key_exists($field,$d)) $row[$field]=$d[$field];
+        if(isset($row['is_active'])) $row['is_active']=!empty($row['is_active'])?1:0;
+        if(isset($row['sort_order'])) $row['sort_order']=(int)$row['sort_order'];
+        if(in_array($type,['games','tournament-categories'],true) && empty($row['slug']) && !empty($row['name'])) $row['slug']=trim(strtolower(preg_replace('/[^a-z0-9]+/i','-',(string)$row['name'])),'-');
+        if($type==='games' && isset($row['icon'])) { $row['icon_url']=$row['icon']; unset($row['icon']); }
+        if($type==='games' && isset($row['image_url'])) { $row['banner_url']=$row['image_url']; unset($row['image_url']); }
+        if(!$row) return $this->failValidationErrors('No content fields supplied.');
+        $db=db_connect();
+        if($id) $db->table($map['table'])->where('id',(int)$id)->update($row);
+        else { $db->table($map['table'])->insert($row); $id=(int)$db->insertID(); }
+        return $this->respond(['success'=>true,'id'=>(int)$id]);
+    }
+    public function deleteListItem($type,$id)
+    {
+        if(!$this->actor()) return $this->failForbidden('Website management permission required.');
+        $map=$this->listMap((string)$type); if(!$map) return $this->failNotFound('Unknown website content list.');
+        $db=db_connect();
+        if($type==='games') $db->table('games')->where('id',(int)$id)->update(['is_active'=>0]);
+        else $db->table($map['table'])->where('id',(int)$id)->delete();
+        return $this->respond(['success'=>true]);
+    }
+    public function saveFeaturedTournament()
+    {
+        if(!$this->actor()) return $this->failForbidden('Website management permission required.');
+        $d=$this->request->getJSON(true)??[];
+        $row=['title'=>substr(trim((string)($d['title']??'')),0,180),'game_name'=>substr(trim((string)($d['game_name']??'')),0,120),'prize_pool'=>substr(trim((string)($d['prize_pool']??'')),0,80),'entry_fee'=>substr(trim((string)($d['entry_fee']??'')),0,80),'players_joined'=>max(0,(int)($d['players_joined']??0)),'players_capacity'=>max(0,(int)($d['players_capacity']??0)),'starts_at'=>substr(trim((string)($d['starts_at']??'')),0,120),'is_live'=>!empty($d['is_live'])?1:0];
+        if(!empty($d['tournament_id'])) $row['tournament_id']=(int)$d['tournament_id'];
+        db_connect()->table('featured_tournament')->where('id',1)->update($row);
+        return $this->respond(['success'=>true]);
+    }
+    public function savePartnerProgram()
+    {
+        if(!$this->actor()) return $this->failForbidden('Website management permission required.');
+        $d=$this->request->getJSON(true)??[]; $headline=trim((string)($d['headline']??''));
+        $url=trim((string)($d['cta_url']??''));
+        if($headline==='' || ($url!=='' && !str_starts_with($url,'#') && (!filter_var($url,FILTER_VALIDATE_URL) || !str_starts_with($url,'https://')))) return $this->failValidationErrors('Provide a headline and a safe CTA URL.');
+        db_connect()->table('partner_program')->where('id',1)->update(['title'=>$headline,'headline'=>$headline,'description'=>substr((string)($d['description']??''),0,5000),'cta_label'=>substr(trim((string)($d['cta_label']??'')),0,80),'cta_url'=>$url]);
+        return $this->respond(['success'=>true]);
+    }
+
 }

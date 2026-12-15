@@ -30,6 +30,16 @@ class Profile extends ResourceController
             $row['username']=$name;
         }
         if(array_key_exists('bio',$d)) $row['bio']=substr(trim((string)$d['bio']),0,500);
+        if(array_key_exists('birthday',$d)) {
+            $birthday=trim((string)$d['birthday']);
+            if($birthday==='') $row['birthday']=null;
+            else {
+                if(!preg_match('/^\\d{4}-\\d{2}-\\d{2}$/',$birthday)) return $this->failValidationErrors('Birthday must use YYYY-MM-DD format.');
+                [$year,$month,$day]=array_map('intval',explode('-',$birthday));
+                if(!checkdate($month,$day,$year) || $birthday>date('Y-m-d')) return $this->failValidationErrors('Birthday must be a valid date that is not in the future.');
+                $row['birthday']=$birthday;
+            }
+        }
         if(array_key_exists('avatar_url',$d)) {
             $url=trim((string)$d['avatar_url']);
             if($url!=='' && (!filter_var($url,FILTER_VALIDATE_URL) || !str_starts_with($url,'https://'))) return $this->failValidationErrors('Avatar URL must use HTTPS.');

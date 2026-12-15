@@ -27,8 +27,8 @@ class Auth extends ResourceController
         $db=db_connect();
         $db->table('email_verification_tokens')->where('user_id',$userId)->where('consumed_at',null)->delete();
         $db->table('email_verification_tokens')->insert(['user_id'=>$userId,'token_hash'=>hash('sha256',$token),'expires_at'=>date('Y-m-d H:i:s',time()+86400)]);
-        $base=rtrim((string)(getenv('ARENA_WEB_BASE_URL')?:'https://arenaleague.in'),'/');
-        $link=$base.'/verify-email?token='.urlencode($token);
+        $base=rtrim((string)(getenv('ARENA_API_BASE_URL')?:'https://api.arenaleague.in'),'/');
+        $link=$base.'/api/v1/auth/verify-email?token='.urlencode($token);
         $from=(string)(getenv('ARENA_EMAIL_FROM')?:'noreply@arenaleague.in');
         try {
             $mailer=service('email');
@@ -138,7 +138,7 @@ class Auth extends ResourceController
 
     public function verifyEmail()
     {
-        $token=trim((string)(($this->request->getJSON(true)??[])['token']??''));
+        $token=trim((string)($this->request->getGet('token')??(($this->request->getJSON(true)??[])['token']??'')));
         if(!preg_match('/^[a-fA-F0-9]{64}$/',$token)) return $this->failValidationErrors('Invalid verification token.');
         $db=db_connect(); $hash=hash('sha256',$token);
         $row=$db->table('email_verification_tokens')->where('token_hash',$hash)->where('consumed_at',null)->where('expires_at >',date('Y-m-d H:i:s'))->get()->getRowArray();

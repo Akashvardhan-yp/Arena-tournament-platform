@@ -2631,6 +2631,14 @@ export const core: Record<string, Handler> = {
   },
 
   // ---------------- admin wallet + gateways ----------------
+  recordCashDeposit: async (p, c) => {
+    adminOnly(c);
+    return call('recordCashDeposit', {
+      playerEmail: String(p.playerEmail || '').trim().toLowerCase(),
+      amount: Number(p.amount),
+      reference: String(p.reference || '').trim(),
+    });
+  },
   loadAllWalletRequests: async (p, c) => {
     requirePermission(c, 'wallet_approvals');
     const [tx, players] = await Promise.all([rows('wallet_transactions', orderBy('created_at', 'desc'), limit(500)), rows('player_profiles')]);

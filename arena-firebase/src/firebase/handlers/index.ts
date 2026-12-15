@@ -46,7 +46,7 @@ const direct: Record<string, Handler> = {
   loadNotificationsByPlayer: async () => get('notifications', 'notifications'),
   markNotificationRead: async p => patch('notifications/' + id(p, 'id', 'notificationId') + '/read'),
   loadMyReferralInfo: async () => { const r: any = await get('profile/referrals'); return [r]; },
-  loadReferralLeaderboard: async () => { const r: any = await get('profile/referrals'); return [r]; },
+  loadReferralLeaderboard: async () => get('referrals/leaderboard','players'),
   loadAllArenaPassPlans: async () => get('arena-pass/plans', 'plans'),
   loadArenaPassPlan: async () => get('arena-pass/plans', 'plans'),
   loadMyArenaPassSubscription: async () => { const r: any = await get('arena-pass/status'); return r.subscription ? [r.subscription] : []; },

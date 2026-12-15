@@ -84,10 +84,11 @@ jobs:
           done
           if [ ! -s /tmp/arena-health.json ]; then cat /tmp/arena-api.log; exit 1; fi
           jq -e '.status == "ok" and .service == "arena-league-api"' /tmp/arena-health.json
-          curl -sS -D /tmp/arena-preflight-headers.txt -o /tmp/arena-preflight-body.txt -X OPTIONS http://127.0.0.1:8080/api/v1/health -H 'Origin: https://arena-tournament-ece06.web.app' -H 'Access-Control-Request-Method: GET'
+          curl -sS -D /tmp/arena-preflight-headers.txt -o /tmp/arena-preflight-body.txt -w '%{http_code}' -X OPTIONS http://127.0.0.1:8080/api/v1/health -H 'Origin: https://arena-tournament-ece06.web.app' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type,idempotency-key' > /tmp/arena-preflight-status.txt
           CORS_ORIGIN=$(tr -d '\r' < /tmp/arena-preflight-headers.txt | awk 'tolower($1) == "access-control-allow-origin:" {print $2; exit}')
-          echo "CORS preflight allowed origin: ${CORS_ORIGIN:-<missing>}"
-          if [ "$CORS_ORIGIN" != "https://arena-tournament-ece06.web.app" ]; then cat /tmp/arena-preflight-headers.txt; cat /tmp/arena-preflight-body.txt; cat /tmp/arena-api.log; exit 1; fi
+          CORS_HEADERS=$(tr -d '\r' < /tmp/arena-preflight-headers.txt | awk 'tolower($1) == "access-control-allow-headers:" {$1=""; sub(/^ /,""); print; exit}')
+          echo "CORS preflight HTTP $(cat /tmp/arena-preflight-status.txt); origin: ${CORS_ORIGIN:-<missing>}; headers: ${CORS_HEADERS:-<missing>}"
+          if [ "$(cat /tmp/arena-preflight-status.txt)" != "204" ] || [ "$CORS_ORIGIN" != "https://arena-tournament-ece06.web.app" ] || ! echo "$CORS_HEADERS" | grep -Eiq 'authorization' || ! echo "$CORS_HEADERS" | grep -Eiq 'content-type'; then cat /tmp/arena-preflight-headers.txt; cat /tmp/arena-preflight-body.txt; cat /tmp/arena-api.log; exit 1; fi
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"ArenaSmoke123!","username":"smokeuser"}' | jq -e '.verification_required == true'
           TOKEN=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"ArenaSmoke123!"}' | jq -r '.token')
           test -n "$TOKEN" && test "$TOKEN" != "null"

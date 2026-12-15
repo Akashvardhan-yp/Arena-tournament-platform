@@ -13,9 +13,21 @@ class AdminWallet extends ResourceController
         return (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
     }
 
+    private function permissionActor(string $permission): int
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        if($role==='admin') return $uid;
+        if($role!=='staff') return 0;
+        $db=db_connect();
+        $active=$db->table('staff_members')->where('user_id',$uid)->where('status','active')->countAllResults()>0;
+        $granted=$db->table('staff_permissions')->where('staff_user_id',$uid)->where('permission_key',$permission)->countAllResults()>0;
+        return ($active && $granted)?$uid:0;
+    }
+
     public function reviewDeposit($id)
     {
-        $admin=$this->adminId();
+        $admin=$this->permissionActor('wallet_approvals');
         if(!$admin) return $this->failForbidden('Administrator access required.');
         if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Deposit settlement is disabled until legal and merchant approval.',403);
         $data=$this->request->getJSON(true)??[];
@@ -53,7 +65,7 @@ class AdminWallet extends ResourceController
 
     public function reviewWithdrawal($id)
     {
-        $admin=$this->adminId();
+        $admin=$this->permissionActor('wallet_approvals');
         if(!$admin) return $this->failForbidden('Administrator access required.');
         if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Withdrawal processing is disabled until legal and merchant approval.',403);
         $data=$this->request->getJSON(true)??[];

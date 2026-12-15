@@ -289,6 +289,134 @@ export const bookPaidTournamentSlot = onCall(async req => {
   });
 });
 
+// Store verified admin-entered match results and distribute approved prize
+// amounts atomically. Prize credits go only to the winnings bucket, and the
+// tournament prize-pool ceiling is enforced across all completed matches.
+export const saveMatchResultsAndAwards = onCall(async req => {
+  const { email } = await requireAnyPermission(req, ['tournaments']);
+  const tournamentId = Number(req.data?.tournamentId);
+  const matchId = Number(req.data?.matchId);
+  const playerIds: number[] = Array.isArray(req.data?.playerIds) ? req.data.playerIds.map(Number) : [];
+  const ranks: number[] = Array.isArray(req.data?.rankPositions) ? req.data.rankPositions.map(Number) : [];
+  const kills: number[] = Array.isArray(req.data?.kills) ? req.data.kills.map(Number) : [];
+  const killAmounts: number[] = Array.isArray(req.data?.killAmounts) ? req.data.killAmounts.map(Number) : [];
+  const rankPrizes: number[] = Array.isArray(req.data?.rankPrizeAmounts) ? req.data.rankPrizeAmounts.map(Number) : [];
+  const count = playerIds.length;
+  if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0 || !Number.isSafeInteger(matchId) || matchId <= 0
+    || count < 1 || count > 80 || [ranks, kills, killAmounts, rankPrizes].some(values => values.length !== count)
+    || new Set(playerIds).size !== count
+    || playerIds.some(id => !Number.isSafeInteger(id) || id <= 0)
+    || ranks.some(value => !Number.isInteger(value) || value <= 0)
+    || new Set(ranks).size !== count
+    || kills.some(value => !Number.isInteger(value) || value < 0)
+    || killAmounts.some(value => !Number.isFinite(value) || value < 0)
+    || rankPrizes.some(value => !Number.isFinite(value) || value < 0)) {
+    throw new HttpsError('invalid-argument', 'Match results or prize amounts are incomplete or invalid.');
+  }
+  const winnerIndex = ranks.findIndex(rank => rank === 1);
+  if (winnerIndex < 0) throw new HttpsError('invalid-argument', 'Assign rank 1 to the match winner.');
+  const payouts = playerIds.map((_, i) => round2(killAmounts[i] + rankPrizes[i]));
+  const payoutTotal = round2(payouts.reduce((sum, amount) => sum + amount, 0));
+  const tournamentRef = db.doc(`public_tournaments/${tournamentId}`);
+  const matchRef = db.doc(`matches/${matchId}`);
+  const registrationsQuery = db.collection('registrations').where('tournament_id', '==', tournamentId);
+  const oldResultsQuery = db.collection('match_results').where('match_id', '==', matchId);
+  const priorPrizeQuery = db.collection('wallet_transactions').where('tournament_id', '==', tournamentId);
+  const profileRefs = playerIds.map(id => db.doc(`player_profiles/${id}`));
+  const paidPlayerIds = playerIds.filter((_, i) => payouts[i] > 0);
+  const walletRefs = [...new Set(paidPlayerIds)].map(id => walletRef(id));
+
+  return db.runTransaction(async tx => {
+    const [tournamentSnap, matchSnap, registrationsSnap, oldResultsSnap, priorPrizesSnap,
+      ...accountSnaps] = await Promise.all([
+      tx.get(tournamentRef), tx.get(matchRef), tx.get(registrationsQuery),
+      tx.get(oldResultsQuery), tx.get(priorPrizeQuery),
+      ...profileRefs.map(ref => tx.get(ref)), ...walletRefs.map(ref => tx.get(ref)),
+    ]);
+    if (!tournamentSnap.exists || !matchSnap.exists || Number(matchSnap.data()?.tournament_id) !== tournamentId) {
+      throw new HttpsError('not-found', 'Tournament or match not found.');
+    }
+    if (matchSnap.data()?.status === 'completed') throw new HttpsError('already-exists', 'This match is already completed.');
+    const registrations = registrationsSnap.docs.map(doc => doc.data() as any);
+    const registeredPlayers = new Set(registrations.map(row => Number(row.player_id)));
+    if (playerIds.some(id => !registeredPlayers.has(id))) {
+      throw new HttpsError('permission-denied', 'Every player must be registered for this tournament.');
+    }
+    const profiles = accountSnaps.slice(0, profileRefs.length);
+    if (profiles.some(snap => !snap.exists)) throw new HttpsError('failed-precondition', 'A player profile was not found.');
+    const walletSnaps = accountSnaps.slice(profileRefs.length);
+    const prizePool = round2(Number((tournamentSnap.data() as any)?.prize_pool || 0));
+    const existingPrizes = priorPrizesSnap.docs
+      .map(doc => doc.data() as any)
+      .filter(row => row.type === 'prize' && row.status === 'approved');
+    if (existingPrizes.some(row => Number(row.match_id) === matchId)) {
+      throw new HttpsError('already-exists', 'A prize award already exists for this match. Contact support before editing results.');
+    }
+    const previouslyAwarded = round2(existingPrizes.reduce((sum, row) => sum + Number(row.amount || 0), 0));
+    if (payoutTotal > 0 && (prizePool <= 0 || round2(previouslyAwarded + payoutTotal) > prizePool)) {
+      throw new HttpsError('failed-precondition', 'The requested prizes exceed the remaining tournament prize pool.');
+    }
+
+    const winnerId = playerIds[winnerIndex];
+    const match = matchSnap.data() as any;
+    const playerA = Number(match.player_a_id || 0);
+    const playerB = Number(match.player_b_id || 0);
+    const statIds = [...new Set([playerA, playerB].filter(id => Number.isSafeInteger(id) && id > 0))];
+    const statRefs = statIds.map(id => db.doc(`player_profiles/${id}`));
+    const statSnaps = await Promise.all(statRefs.map(ref => tx.get(ref)));
+    if (statSnaps.some(snap => !snap.exists)) throw new HttpsError('failed-precondition', 'A player in this match no longer exists.');
+
+    const registrationByPlayer = new Map(registrations.map(row => [Number(row.player_id), row]));
+    const timestamp = now();
+    const entries = playerIds.map((playerId, i) => ({
+      id: newId(), match_id: matchId, tournament_id: tournamentId, player_id: playerId,
+      rank_position: ranks[i], kills: kills[i], kill_amount: round2(killAmounts[i]),
+      rank_prize_amount: round2(rankPrizes[i]), total_payout: payouts[i],
+      payout_player_id: Number(registrationByPlayer.get(playerId)?.booked_by_player_id || playerId),
+      created_at: timestamp, updated_at: timestamp,
+    }));
+
+    // Match statistics
+    statSnaps.forEach((snap, index) => {
+      const data = snap.data() as any;
+      const id = statIds[index];
+      const winDelta = id === winnerId ? 1 : 0;
+      tx.update(statRefs[index], {
+        total_matches: Math.max(0, Number(data.total_matches || 0) + 1),
+        total_wins: Math.max(0, Number(data.total_wins || 0) + winDelta),
+        points: Math.max(0, Number(data.points || 0) + winDelta * 10),
+        updated_at: timestamp,
+      });
+    });
+
+    // Winning balances and matching ledger entries are one atomic operation.
+    const walletByPlayer = new Map<number, FirebaseFirestore.DocumentSnapshot>();
+    paidPlayerIds.forEach((id, index) => walletByPlayer.set(id, walletSnaps[index]));
+    for (let i = 0; i < playerIds.length; i++) {
+      const payout = payouts[i];
+      if (payout <= 0) continue;
+      const playerId = playerIds[i];
+      const walletSnap = walletByPlayer.get(playerId);
+      if (!walletSnap?.exists) throw new HttpsError('failed-precondition', 'A prize recipient wallet is not initialized.');
+      const buckets = readBuckets(walletSnap.data());
+      tx.set(walletRef(playerId), { winnings: round2(buckets.winnings + payout), updated_at: timestamp }, { merge: true });
+      const ledgerId = newId();
+      tx.create(db.doc(`wallet_transactions/${ledgerId}`), {
+        id: ledgerId, player_id: playerId, type: 'prize', amount: payout, status: 'approved',
+        bucket: 'winnings', tournament_id: tournamentId, match_id: matchId,
+        reference_note: `Tournament prize · Match ${matchId} · Rank ${ranks[i]}`,
+        created_at: timestamp, updated_at: timestamp,
+      });
+      notifyInTx(tx, playerId, 'Tournament prize credited', `₹${payout.toFixed(2)} has been added to your winnings balance.`, 'success');
+    }
+
+    oldResultsSnap.docs.forEach(doc => tx.delete(doc.ref));
+    entries.forEach(entry => tx.create(db.doc(`match_results/${entry.id}`), entry));
+    tx.update(matchRef, { winner_id: winnerId, status: 'completed', updated_at: timestamp });
+    return entries;
+  });
+});
+
 // Admin cancellation closes booking first, then issues one idempotent refund
 // per paid registration. Each player's wallet + refund ledger + registration
 // status are committed together in a single Firestore transaction.

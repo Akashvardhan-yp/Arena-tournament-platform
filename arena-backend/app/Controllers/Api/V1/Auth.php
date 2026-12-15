@@ -184,7 +184,7 @@ class Auth extends ResourceController
                 $mailer->setMessage('<p>Reset your password using this link (valid for one hour):</p><p><a href="'.esc($base.'/reset-password?token='.urlencode($token)).'">Reset password</a></p>');
                 if(!$mailer->send(false)) log_message('error','Arena League password reset email could not be sent.');
                 $mailer->clear(true);
-            } catch(\\Throwable $e) { log_message('error','Password reset email service unavailable: '.$e->getMessage()); }
+            } catch(\Throwable $e) { log_message('error','Password reset email service unavailable: '.$e->getMessage()); }
         }
         return $this->respond(['success'=>true,'message'=>'If the account exists, a password reset email will be sent.']);
     }

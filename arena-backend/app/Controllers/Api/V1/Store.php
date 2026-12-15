@@ -91,7 +91,7 @@ class Store extends ResourceController
             $totalBalance=$newDeposit+$newWinnings+(int)$wallet['bonus_paise'];
             $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['deposit_paise'=>$newDeposit,'winnings_paise'=>$newWinnings]);
             $db->table('store_orders')->insert([
-                'player_id'=>$pid,'address_id'=>$address['id'],'status'=>'processing','payment_method'=>'wallet','subtotal_paise'=>$subtotal,'total_amount_paise'=>$subtotal,
+                'player_id'=>$pid,'address_id'=>$address['id'],'status'=>'processing','payment_method'=>'wallet','subtotal_paise'=>$subtotal,'total_amount_paise'=>$subtotal,'wallet_deposit_paise'=>$fromDeposit,'wallet_winnings_paise'=>$fromWinnings,
                 'shipping_full_name'=>$address['full_name'],'shipping_phone'=>$address['phone'],'shipping_line1'=>$address['line1'],'shipping_line2'=>$address['line2'],
                 'shipping_city'=>$address['city'],'shipping_state'=>$address['state'],'shipping_pincode'=>$address['pincode'],
             ]);

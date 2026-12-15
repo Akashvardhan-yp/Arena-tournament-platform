@@ -18,9 +18,13 @@ class ApiAuthFilter implements FilterInterface
         $request->setHeader('X-Arena-Authenticated-Role',(string)$row['role']);
         $request->setHeader('X-Arena-Email-Verified',$row['email_verified_at']?'true':'false');
 
-        if($row['role']==='staff') {
-            $permission=(string)($arguments[0]??'');
-            if($permission==='') return service('response')->setStatusCode(403)->setJSON(['error'=>'staff_permission_required']);
+        // A permission argument marks a privileged route. Admins may access it;
+        // staff must have an active staff record and the exact named grant. Regular
+        // authenticated routes intentionally remain available to staff accounts too.
+        $permission=(string)($arguments[0]??'');
+        if($permission!=='') {
+            if($row['role']==='admin') return;
+            if($row['role']!=='staff') return service('response')->setStatusCode(403)->setJSON(['error'=>'permission_denied','permission'=>$permission]);
             $active=$db->table('staff_members')->where('user_id',(int)$row['user_id'])->where('status','active')->countAllResults()>0;
             $granted=$db->table('staff_permissions')->where('staff_user_id',(int)$row['user_id'])->where('permission_key',$permission)->countAllResults()>0;
             if(!$active || !$granted) return service('response')->setStatusCode(403)->setJSON(['error'=>'missing_staff_permission','permission'=>$permission]);

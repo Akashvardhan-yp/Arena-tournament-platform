@@ -70,6 +70,7 @@ jobs:
           ARENA_LIVE_MONEY_ENABLED = false
           EOF
           php spark migrate --all
+          php spark db:seed SmokeTestSeeder
       - name: Run API smoke tests
         env:
           CI_ENVIRONMENT: testing
@@ -88,6 +89,13 @@ jobs:
           test -n "$TOKEN" && test "$TOKEN" != "null"
           curl -fsS http://127.0.0.1:8080/api/v1/auth/me -H "Authorization: Bearer $TOKEN" | jq -e '.user.email == "smoke@example.com"'
           curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 0 and .deposit_paise == 0 and .winnings_paise == 0 and .bonus_paise == 0'
+          curl -fsS http://127.0.0.1:8080/api/v1/site | jq -e '.site.site_name == "Arena League"'
+          TOURNAMENT_ID=$(curl -fsS http://127.0.0.1:8080/api/v1/tournaments -H "Authorization: Bearer $TOKEN" | jq -r '.tournaments[] | select(.title == "CI Smoke Test Tournament") | .id' | head -n1)
+          test -n "$TOURNAMENT_ID" && test "$TOURNAMENT_ID" != "null"
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-book-0001' -d '{"slot_numbers":[1,2],"in_game_names":["SmokeOne","SmokeTwo"],"team_name":"Smoke Team"}' | jq -e '.success == true and (.registration.slot_numbers | length == 2)'
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-book-0001' -d '{"slot_numbers":[1,2],"in_game_names":["SmokeOne","SmokeTwo"],"team_name":"Smoke Team"}' | jq -e '.success == true'
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/hold-slots" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"slot_numbers":[3]}' | jq -e '.success == true'
+          curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.is_registered == true and .room_visible == false'
 
       - name: HTTP health smoke test
         run: |

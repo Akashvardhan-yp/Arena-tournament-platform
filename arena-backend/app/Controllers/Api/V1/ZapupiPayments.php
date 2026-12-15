@@ -54,11 +54,11 @@ class ZapupiPayments extends ResourceController
         $apiKey=$this->decryptApiKey((string)($gateway['api_key_encrypted']??''));
         if(!$apiKey) return $this->fail('ZapUPI credentials or server encryption key are missing.',503);
 
+        $base= rtrim((string)getenv('ARENA_API_BASE_URL'),'/');
+        if(!$base) return $this->fail('ARENA_API_BASE_URL is not configured on the server.',503);
         $db->table('deposit_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'net_amount_paise'=>$amount,'method'=>'gateway','status'=>'pending','gateway_provider'=>'zapupi']);
         $depositId=(int)$db->insertID();
         $orderId='arena_'.$depositId;
-        $base= rtrim((string)getenv('ARENA_API_BASE_URL'),'/');
-        if(!$base) return $this->fail('ARENA_API_BASE_URL is not configured on the server.',503);
         $webhook=$base.'/api/v1/payments/zapupi/webhook?gateway_id='.(int)$gateway['id'];
         $user=db_connect()->table('users')->select('email')->where('id',$uid)->get()->getRowArray();
         try {
@@ -91,6 +91,7 @@ class ZapupiPayments extends ResourceController
     {
         // ZapUPI callbacks are not signed in the provider contract currently used by
         // Arena League. Treat them only as a hint and independently query Order Status.
+        $transactionStarted=false;
         $respond=fn()=> $this->response->setStatusCode(200)->setJSON(['status'=>'ok']);
         if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $respond();
         $gatewayId=(int)$this->request->getGet('gateway_id');
@@ -118,9 +119,9 @@ class ZapupiPayments extends ResourceController
             if($confirmed!==$incoming) return $respond();
 
             $eventKey=hash('sha256',$orderId.'|'.$confirmed.'|'.(string)($data['txn_id']??$body['txn_id']??''));
-            $db->transBegin();
+            $db->transBegin(); $transactionStarted=true;
             $already=$db->table('payment_webhook_events')->where('provider','zapupi')->where('event_key',$eventKey)->countAllResults();
-            if($already) { $db->transRollback(); return $respond(); }
+            if($already) { $db->transRollback(); $transactionStarted=false; return $respond(); }
             $db->table('payment_webhook_events')->insert(['provider'=>'zapupi','event_key'=>$eventKey,'order_reference'=>$orderId,'payload_hash'=>hash('sha256',(string)$this->request->getBody()),'processing_status'=>'received']);
             $locked=$db->query('SELECT * FROM deposit_requests WHERE id=? FOR UPDATE',[(int)$deposit['id']])->getRowArray();
             if(!$locked || $locked['status']!=='pending') { $db->table('payment_webhook_events')->where('event_key',$eventKey)->update(['processing_status'=>'ignored','processed_at'=>date('Y-m-d H:i:s')]); $db->transCommit(); return $respond(); }

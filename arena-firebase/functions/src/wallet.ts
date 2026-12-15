@@ -101,7 +101,7 @@ export const submitDeposit = onCall(async req => {
   const eco = await getEconomy();
   const p = await myPlayer(email);
   if (p.uid && p.uid !== uid) throw new HttpsError('permission-denied', 'Player profile does not belong to this account.');
-  const depositMode = (await db.doc('settings/deposit_mode').get()).data()?.deposit_mode ?? 'manual_upi';
+  const depositMode = (await db.doc('settings/deposit_mode').get()).data()?.deposit_mode ?? 'disabled';
   const method = String(req.data?.method || 'manual_upi');
   if (!['manual_upi', 'gateway'].includes(method) || (depositMode !== method && depositMode !== 'both')) {
     throw new HttpsError('failed-precondition', 'The selected deposit method is not enabled by the administrator.');

@@ -36,4 +36,4 @@ jobs:
       - name: Verify CodeIgniter routes bootstrap
         env:
           CI_ENVIRONMENT: development
-        run: php -d display_errors=1 -d error_reporting=-1 spark routes --no-header
+        run: php -d display_errors=1 -d error_reporting=-1 spark routes

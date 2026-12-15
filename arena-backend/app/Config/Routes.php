@@ -10,6 +10,9 @@ $routes->setAutoRoute(false);
 $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static function(RouteCollection $routes):void{
     $routes->get('health','Health::index');
     $routes->get('site','Website::index');
+    $routes->get('games','Games::index');
+    $routes->get('games/(:num)/modes','Games::modes/$1');
+    $routes->get('leaderboard','Profile::leaderboard');
     $routes->post('auth/register','Auth::register');
     $routes->post('auth/login','Auth::login');
     $routes->post('auth/google','Auth::google');
@@ -18,6 +21,15 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->post('auth/forgot-password','Auth::forgotPassword');
     $routes->post('auth/reset-password','Auth::resetPassword');
     $routes->post('auth/resend-verification','Auth::resendVerification',['filter'=>'api-auth']);
+    $routes->get('profile/me','Profile::me',['filter'=>'api-auth']);
+    $routes->patch('profile/me','Profile::update',['filter'=>'api-auth']);
+    $routes->get('admin/games','Games::adminIndex',['filter'=>'api-auth:game']);
+    $routes->post('admin/games','Games::save',['filter'=>'api-auth:game']);
+    $routes->put('admin/games/(:num)','Games::save/$1',['filter'=>'api-auth:game']);
+    $routes->delete('admin/games/(:num)','Games::delete/$1',['filter'=>'api-auth:game']);
+    $routes->post('admin/games/(:num)/modes','Games::saveMode/$1',['filter'=>'api-auth:game']);
+    $routes->put('admin/games/(:num)/modes/(:num)','Games::saveMode/$1/$2',['filter'=>'api-auth:game']);
+    $routes->delete('admin/games/(:num)/modes/(:num)','Games::deleteMode/$1/$2',['filter'=>'api-auth:game']);
     $routes->post('auth/logout','Auth::logout',['filter'=>'api-auth']);
     $routes->get('auth/me','Auth::me',['filter'=>'api-auth']);
     $routes->get('tournaments','Tournaments::index');

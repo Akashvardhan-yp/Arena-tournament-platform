@@ -310,7 +310,6 @@ export const core: Record<string, Handler> = {
     const modeById=new Map(modes.map(m=>[String(m.id),m]));
     const roomById=new Map(privateRooms.map(room=>[String(room.tournament_id??room.id),room]));
     return tournaments
-      .filter(t=>c.isAdmin || (Number(t.entry_fee||0)===0 && Number(t.entry_coins||0)===0 && Number(t.prize_pool||0)===0))
       .filter(t=>!p.gameId||String(t.game_id)===String(p.gameId))
       .filter(t=>!p.status||String(t.status)===String(p.status))
       .filter(t=>!p.modeId||String(t.mode_id)===String(p.modeId))
@@ -1702,7 +1701,7 @@ export const core: Record<string, Handler> = {
       || slots.some((n: number) => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
     const paidTournament = await one('public_tournaments', tournamentId);
     if (Number(paidTournament?.entry_coins || 0) > 0) {
-      throw new Error('Paid-entry and cash-prize tournaments are unavailable in India. Only free tournaments can be joined.');
+      throw new Error('Coin-entry tournaments are not enabled.');
     }
     const tournamentRef = doc(db, 'public_tournaments', String(tournamentId));
     const profileRef = doc(db, 'player_profiles', String(profile.id));
@@ -1726,7 +1725,7 @@ export const core: Record<string, Handler> = {
       const category = String(tournament.category || 'open').toLowerCase();
       if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
         || !['open', 'normal', 'standard', 'free', 'igl', 'special'].includes(category)) {
-        throw new Error('Only free-entry, non-cash-prize tournaments are available.');
+        throw new Error('Only wallet-free-entry tournaments can use this booking path.');
       }
       const capacity = Number(tournament.max_participants || 0);
       const now = Date.now();
@@ -1815,7 +1814,7 @@ export const core: Record<string, Handler> = {
       if (!['upcoming', 'live'].includes(tournament.status)) throw new Error('Tournament is not open for booking');
       if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
         || !['open', 'normal', 'standard', 'free', 'igl', 'special'].includes(category)) {
-        throw new Error('Only free-entry, non-cash-prize tournaments can be booked.');
+        throw new Error('Only wallet-free-entry tournaments can use this booking path.');
       }
       const capacity = Number(tournament.max_participants || 0);
       if (capacity > 0 && slotNumber > capacity) throw new Error('Slot number is outside the tournament capacity');
@@ -2521,7 +2520,6 @@ export const core: Record<string, Handler> = {
     return result;
   },
   cancelWithdrawalRequest: async (p) => call('cancelWithdrawal', { id: Number(p.transactionId) }),
-  completeDueTransfers: async () => [],
   completeDueTransfers: async () => [],
 
   // ---------------- secure deposits and payment methods ----------------

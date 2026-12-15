@@ -8,6 +8,14 @@ on:
       - 'website/**'
       - 'arena-firebase/**'
       - 'arena-firebase/functions/**'
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/import-arena-project.yml'
+      - '.github/scripts/**'
+      - 'website/**'
+      - 'arena-firebase/**'
+      - 'arena-firebase/functions/**'
   workflow_dispatch:
 
 permissions:
@@ -83,6 +91,7 @@ jobs:
           VITE_FB_APP_ID: ${{ secrets.VITE_FB_APP_ID }}
         run: npm run build
       - name: Deploy website and Firestore rules
+        if: github.event_name != 'pull_request'
         working-directory: arena-firebase
         env:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
@@ -605,6 +614,7 @@ jobs:
           script: |
             ANDROID_API_LEVEL=35 bash .github/scripts/smoke-test-arena-android.sh
       - name: Publish Android APK on GitHub Releases
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-${{ github.run_number }}
@@ -693,7 +703,7 @@ jobs:
             arena-firebase/android/app/build/outputs/bundle/release/ArenaLeague.aab
           if-no-files-found: error
       - name: Attach signed release APK and AAB to GitHub Release
-        if: steps.signing.outputs.enabled == 'true'
+        if: github.event_name != 'pull_request' && steps.signing.outputs.enabled == 'true'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-${{ github.run_number }}

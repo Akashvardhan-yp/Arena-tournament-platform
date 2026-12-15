@@ -9,7 +9,6 @@ import reorderUpiSetting from '@/actions/reorderUpiSetting';
 import loadUpiRotationSetting from '@/actions/loadUpiRotationSetting';
 import updateUpiRotationSetting from '@/actions/updateUpiRotationSetting';
 import DepositModeCard from '@/app/components/admin/DepositModeCard';
-import PhotoUploadField from '@/app/components/admin/PhotoUploadField';
 import AdminPaymentGateways from '@/app/components/admin/AdminPaymentGateways';
 import PageHeader from '@/app/components/PageHeader';
 import { Card, CardContent } from '@/components/ui/card';
@@ -249,14 +248,17 @@ export default function AdminPaymentSettings() {
                 placeholder="e.g. arenaleague@upi"
               />
             </div>
-            <PhotoUploadField
-              label="Upload UPI QR image (optional reference)"
-              folder="arena-payment-qr"
-              value={form.qrImageUrl}
-              onChange={qrImageUrl => setForm(f => ({ ...f, qrImageUrl }))}
-            />
+            <div className="space-y-1.5">
+              <Label>Optional UPI QR image URL</Label>
+              <Input
+                value={form.qrImageUrl}
+                onChange={e => setForm(f => ({ ...f, qrImageUrl: e.target.value }))}
+                placeholder="https://example.com/arena-upi-qr.png"
+                inputMode="url"
+              />
+            </div>
             <p className="text-xs text-muted-foreground">
-              Players receive a fresh amount-specific QR generated from the UPI ID above. This uploaded image is saved as an admin reference; it is not scanned or used as the payment QR.
+              Firebase Storage uploads are unavailable on Spark. Paste an existing HTTPS image URL if you need a reference image. Players still receive an amount-specific QR generated from the UPI ID above.
             </p>
             <div className="space-y-1.5">
               <Label>Label (optional)</Label>

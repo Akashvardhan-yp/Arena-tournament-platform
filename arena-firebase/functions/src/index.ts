@@ -1,4 +1,5 @@
 export * from './wallet';
+export * from './payments-admin';
 export * from './tournaments';
 export * from './growth';
 export * from './rewards';

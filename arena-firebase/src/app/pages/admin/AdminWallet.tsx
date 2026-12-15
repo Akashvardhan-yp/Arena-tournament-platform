@@ -6,6 +6,7 @@ import loadDailyQuestClaims from '@/actions/loadDailyQuestClaims';
 import reviewDailyQuestClaim from '@/actions/reviewDailyQuestClaim';
 import loadPendingDeposits from '@/actions/loadPendingDeposits';
 import reviewDepositRequest from '@/actions/reviewDepositRequest';
+import recordCashDeposit from '@/actions/recordCashDeposit';
 import MonthlyDepositReportTab from '@/app/pages/admin/wallet/MonthlyDepositReportTab';
 import PageHeader from '@/app/components/PageHeader';
 import StatusBadge from '@/app/components/StatusBadge';
@@ -43,7 +44,34 @@ export default function AdminWallet() {
   const [reviewQuestClaimAction] = useMutateAction(reviewDailyQuestClaim);
 
   const [redeemTarget, setRedeemTarget] = useState<WalletTransaction | null>(null);
+  const [cashDialogOpen, setCashDialogOpen] = useState(false);
+  const [cashPlayerEmail, setCashPlayerEmail] = useState('');
+  const [cashAmount, setCashAmount] = useState('');
+  const [cashReference, setCashReference] = useState('');
+  const [recordCash, recordingCash] = useMutateAction(recordCashDeposit);
   const [redeemCode, setRedeemCode] = useState('');
+
+  const handleRecordCash = async () => {
+    if (!cashPlayerEmail.trim() || !cashAmount.trim() || cashReference.trim().length < 4) {
+      toast.error('Enter the player email, amount and a receipt/reference number (at least 4 characters).');
+      return;
+    }
+    try {
+      await recordCash({
+        playerEmail: cashPlayerEmail.trim().toLowerCase(),
+        amount: Number(cashAmount),
+        reference: cashReference.trim(),
+      });
+      toast.success('Cash received and wallet credited.');
+      setCashDialogOpen(false);
+      setCashPlayerEmail('');
+      setCashAmount('');
+      setCashReference('');
+      refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not record cash deposit.');
+    }
+  };
 
   const handleReview = async (id: number, newStatus: 'approved' | 'rejected', redeemCodeValue?: string) => {
     try {
@@ -94,6 +122,33 @@ export default function AdminWallet() {
   return (
     <div className="mx-auto max-w-4xl p-4 md:p-8">
       <PageHeader title="Wallet Approvals" description="Review deposit and withdrawal requests." />
+      <div className="flex justify-end">
+        <Button onClick={() => setCashDialogOpen(true)}>Record Cash Received</Button>
+      </div>
+      <Dialog open={cashDialogOpen} onOpenChange={setCashDialogOpen}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>Record Manual Cash Deposit</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <div className="space-y-1.5">
+              <Label>Player account email</Label>
+              <Input type="email" value={cashPlayerEmail} onChange={e => setCashPlayerEmail(e.target.value)} placeholder="player@example.com" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Cash received (₹)</Label>
+              <Input type="number" min="1" value={cashAmount} onChange={e => setCashAmount(e.target.value)} placeholder="500" />
+            </div>
+            <div className="space-y-1.5">
+              <Label>Cash receipt / reference number</Label>
+              <Input value={cashReference} onChange={e => setCashReference(e.target.value)} placeholder="e.g. CASH-20261215-001" />
+            </div>
+            <p className="text-xs text-muted-foreground">Use this only after physically receiving the cash. The server credits the wallet once and rejects duplicate receipt references.</p>
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCashDialogOpen(false)}>Cancel</Button>
+            <Button onClick={handleRecordCash} disabled={recordingCash}>Confirm cash received</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <Card className="mb-4 border-amber-500/30 bg-amber-500/5">
         <CardContent className="p-4 text-sm">

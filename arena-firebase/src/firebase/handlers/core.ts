@@ -310,7 +310,6 @@ export const core: Record<string, Handler> = {
     const modeById=new Map(modes.map(m=>[String(m.id),m]));
     const roomById=new Map(privateRooms.map(room=>[String(room.tournament_id??room.id),room]));
     return tournaments
-      .filter(t=>c.isAdmin || (Number(t.entry_fee||0)===0 && Number(t.entry_coins||0)===0 && Number(t.prize_pool||0)===0))
       .filter(t=>!p.gameId||String(t.game_id)===String(p.gameId))
       .filter(t=>!p.status||String(t.status)===String(p.status))
       .filter(t=>!p.modeId||String(t.mode_id)===String(p.modeId))
@@ -348,8 +347,7 @@ export const core: Record<string, Handler> = {
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
-    if(entryFee>0||entryCoins>0||prizePool>0)
-      throw new Error('For India compliance, only free-entry tournaments with no cash prize can be published.');
+    if(entryCoins>0) throw new Error('Coin-entry tournaments are not enabled in this build. Use a wallet entry fee or free entry.');
     const id=newId(), now=new Date().toISOString();
     const data={id,game_id:gameId,title,mode_id:modeId,status,entry_fee:entryFee,prize_pool:prizePool,
       max_participants:maxParticipants,rules:p.rules??null,banner_url:p.bannerUrl??null,
@@ -389,8 +387,7 @@ export const core: Record<string, Handler> = {
       // The callable closes bookings and returns each paid player's wallet/coin entry once.
       return call('cancelTournamentAndRefund', { tournamentId: id });
     }
-    if(entryFee>0||entryCoins>0||prizePool>0)
-      throw new Error('For India compliance, only free-entry tournaments with no cash prize can be published.');
+    if(entryCoins>0) throw new Error('Coin-entry tournaments are not enabled in this build. Use a wallet entry fee or free entry.');
     const registeredPlayers = await rows('registrations', where('tournament_id', '==', id));
     if(registeredPlayers.length && (Number(previous.entry_fee||0)>0 || Number(previous.entry_coins||0)>0 || previous.is_sunday_special===true)
       && (entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)))
@@ -561,53 +558,16 @@ export const core: Record<string, Handler> = {
   // Result rows are the trusted source used by the daily quest progress checker.
   uploadMatchResults: async (p, c) => {
     requirePermission(c, 'tournaments');
-    const matchId = Number(p.matchId), tournamentId = Number(p.tournamentId);
-    const playerIds = Array.isArray(p.playerIds) ? p.playerIds.map(Number) : [];
-    const ranks = Array.isArray(p.rankPositions) ? p.rankPositions.map(Number) : [];
-    const kills = Array.isArray(p.kills) ? p.kills.map(Number) : [];
-    const killAmounts = Array.isArray(p.killAmounts) ? p.killAmounts.map(Number) : [];
-    const rankPrizes = Array.isArray(p.rankPrizeAmounts) ? p.rankPrizeAmounts.map(Number) : [];
-    const count = playerIds.length;
-    if (!Number.isSafeInteger(matchId) || matchId <= 0 || !Number.isSafeInteger(tournamentId) || tournamentId <= 0
-      || count < 1 || count > 80 || [ranks, kills, killAmounts, rankPrizes].some(values => values.length !== count)) {
-      throw new Error('Match results are incomplete or invalid.');
-    }
-    if (new Set(playerIds).size !== count || playerIds.some(id => !Number.isSafeInteger(id) || id <= 0)
-      || ranks.some(value => !Number.isInteger(value) || value <= 0)
-      || kills.some(value => !Number.isInteger(value) || value < 0)
-      || killAmounts.some(value => !Number.isFinite(value) || value !== 0)
-      || rankPrizes.some(value => !Number.isFinite(value) || value !== 0)) {
-      throw new Error('Cash prizes are disabled in India. Enter results with zero cash payout amounts.');
-    }
-    const [match, registrations, oldResults] = await Promise.all([
-      one('matches', matchId), rows('registrations', where('tournament_id', '==', tournamentId)),
-      rows('match_results', where('match_id', '==', matchId)),
-    ]);
-    if (!match || Number(match.tournament_id) !== tournamentId) throw new Error('Match or tournament not found.');
-    if (match.status === 'completed') throw new Error('This match is already completed.');
-    const registrationByPlayer = new Map(registrations.map(registration => [String(registration.player_id), registration]));
-    if (playerIds.some(id => !registrationByPlayer.has(String(id)))) throw new Error('Every player must be registered for this tournament.');
-    const entries = playerIds.map((playerId, index) => ({
-      id: newId(), match_id: matchId, player_id: playerId, rank_position: ranks[index],
-      kills: kills[index], kill_amount: 0, rank_prize_amount: 0, total_payout: 0,
-      payout_player_id: Number(registrationByPlayer.get(String(playerId))?.booked_by_player_id || playerId),
-    }));
-    const winner = entries.find(entry => entry.rank_position === 1);
-    if (!winner) throw new Error('Assign rank 1 to the match winner.');
-    const matchRef = doc(db, 'matches', String(matchId));
-    const oldRefs = oldResults.map(result => doc(db, 'match_results', String(result.id)));
-    await runTransaction(db, async tx => {
-      const matchSnap = await tx.get(matchRef);
-      const oldSnaps = await Promise.all(oldRefs.map(ref => tx.get(ref)));
-      if (!matchSnap.exists() || Number(matchSnap.data()?.tournament_id) !== tournamentId
-        || matchSnap.data()?.status === 'completed') throw new Error('Match changed. Refresh and try again.');
-      await updateMatchStatsInTransaction(tx, matchSnap.data(), 'completed', winner.player_id);
-      oldSnaps.forEach((snap, index) => { if (snap.exists()) tx.delete(oldRefs[index]); });
-      const timestamp = new Date().toISOString();
-      entries.forEach(entry => tx.set(doc(db, 'match_results', String(entry.id)), { ...entry, created_at: timestamp, updated_at: timestamp }));
-      tx.update(matchRef, { winner_id: winner.player_id, status: 'completed', updated_at: timestamp });
+    const entries = await call('saveMatchResultsAndAwards', {
+      matchId: p.matchId,
+      tournamentId: p.tournamentId,
+      playerIds: p.playerIds,
+      rankPositions: p.rankPositions,
+      kills: p.kills,
+      killAmounts: p.killAmounts,
+      rankPrizeAmounts: p.rankPrizeAmounts,
     });
-    return entries;
+    return Array.isArray(entries) ? entries : [];
   },
   // ---------------- match results, app version and public information ----------------
   loadMatchResults: async p => {
@@ -1721,14 +1681,27 @@ export const core: Record<string, Handler> = {
     if (!profile) throw new Error('Create your player profile before selecting a slot');
     const tournamentId = Number(p.tournamentId);
     const requestedSlots: number[] = Array.isArray(p.slotNumbers)
-      ? [...new Set<number>((p.slotNumbers as unknown[]).map(value => Number(value)))]
-      : [];
+      ? [...new Set<number>((p.slotNumbers as unknown[]).map(value => Number(value)))] : [];
+    if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0 || !requestedSlots.length
+      || requestedSlots.some(slot => !Number.isSafeInteger(slot) || slot <= 0)) {
+      throw new Error('Select valid tournament slots');
+    }
+    const tournamentForHold = await one('public_tournaments', tournamentId);
+    if (!tournamentForHold) throw new Error('Tournament not found');
+    if (Number(tournamentForHold.entry_fee || 0) > 0) {
+      const held = await call('holdPaidTournamentSlots', { tournamentId, slotNumbers: requestedSlots });
+      if (!held?.handled) throw new Error('Secure paid slot booking is not available for this tournament.');
+      return Array.isArray(held.slots) ? held.slots : [];
+    }
+    if (Number(tournamentForHold.entry_coins || 0) > 0) {
+      throw new Error('Coin-entry booking is not enabled in this payment build.');
+    }
     const slots = requestedSlots;
     if (!Number.isFinite(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
       || slots.some((n: number) => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
     const paidTournament = await one('public_tournaments', tournamentId);
-    if (Number(paidTournament?.entry_fee || 0) > 0 || Number(paidTournament?.entry_coins || 0) > 0 || Number(paidTournament?.prize_pool || 0) > 0) {
-      throw new Error('Paid-entry and cash-prize tournaments are unavailable in India. Only free tournaments can be joined.');
+    if (Number(paidTournament?.entry_coins || 0) > 0) {
+      throw new Error('Coin-entry tournaments are not enabled.');
     }
     const tournamentRef = doc(db, 'public_tournaments', String(tournamentId));
     const profileRef = doc(db, 'player_profiles', String(profile.id));
@@ -1750,9 +1723,9 @@ export const core: Record<string, Handler> = {
       if (!profileSnap.exists() || profileSnap.data().status !== 'active') throw new Error('Player account is not active');
       const tournament = tournamentSnap.data();
       const category = String(tournament.category || 'open').toLowerCase();
-      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0 || Number(tournament.prize_pool || 0) !== 0
+      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
         || !['open', 'normal', 'standard', 'free', 'igl', 'special'].includes(category)) {
-        throw new Error('Only free-entry, non-cash-prize tournaments are available.');
+        throw new Error('Only wallet-free-entry tournaments can use this booking path.');
       }
       const capacity = Number(tournament.max_participants || 0);
       const now = Date.now();
@@ -1804,8 +1777,16 @@ export const core: Record<string, Handler> = {
       return { released };
     });
   },
-  confirmPaidSlotBooking: async () => {
-    throw new Error('Paid-entry tournaments are disabled in India pending legal review.');
+  confirmPaidSlotBooking: async (p) => {
+    const result = await call('bookPaidTournamentSlot', {
+      tournamentId: p.tournamentId,
+      slotNumbers: p.slotNumbers,
+      inGameNames: p.inGameNames,
+      teamIndexes: p.teamIndexes,
+      teamSlots: p.teamSlots,
+      couponId: p.couponId ?? null,
+    });
+    return [result];
   },
   confirmFreeSlotBooking: async (p, c) => {
     const profile = await me(c);
@@ -1831,9 +1812,9 @@ export const core: Record<string, Handler> = {
       const tournament = tournamentSnap.data();
       const category = String(tournament.category || 'open').toLowerCase();
       if (!['upcoming', 'live'].includes(tournament.status)) throw new Error('Tournament is not open for booking');
-      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0 || Number(tournament.prize_pool || 0) !== 0
+      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
         || !['open', 'normal', 'standard', 'free', 'igl', 'special'].includes(category)) {
-        throw new Error('Only free-entry, non-cash-prize tournaments can be booked.');
+        throw new Error('Only wallet-free-entry tournaments can use this booking path.');
       }
       const capacity = Number(tournament.max_participants || 0);
       if (capacity > 0 && slotNumber > capacity) throw new Error('Slot number is outside the tournament capacity');
@@ -2508,7 +2489,7 @@ export const core: Record<string, Handler> = {
     const w = (await one('wallets', pr.id)) ?? {};
     const deposit = +w.deposit || 0, winnings = +w.winnings || 0, bonus = +w.bonus || 0;
     // `balance` stays the spendable total so existing screens (header chip, entry checks) keep working.
-    return [{ balance: deposit + winnings + bonus, deposit_balance: deposit, winnings_balance: winnings, bonus_balance: bonus, withdrawable: 0 }];
+    return [{ balance: deposit + winnings + bonus, deposit_balance: deposit, winnings_balance: winnings, bonus_balance: bonus, withdrawable: winnings }];
   },
   loadWalletDailyActivity: async (p, c) => {
     const pr = await me(c);
@@ -2530,30 +2511,47 @@ export const core: Record<string, Handler> = {
     return [{ tier_key: 'normal', tier_name: 'Normal', daily_amount_cap: capAmt, daily_request_cap: capCnt, daily_used: used.length,
       daily_amount_used: amt, daily_remaining_requests: Math.max(capCnt - used.length, 0), daily_remaining_amount: Math.max(capAmt - amt, 0), can_withdraw: false }];
   },
-  createWalletRequest: async () => {
-    throw new Error('Cash withdrawals are disabled for India pending legal review. Contact support about any existing balance.');
+  createWalletRequest: async (p, c) => {
+    const result = await call('requestWithdrawal', {
+      amount: p.amount, payoutMethod: p.payoutMethod || 'upi',
+      upiId: p.upiId || null, gmail: p.gmail || null,
+      name: p.name || null, referenceNote: p.referenceNote || null,
+    });
+    return result;
   },
-  cancelWithdrawalRequest: async () => {
-    throw new Error('Withdrawal requests are not available in this build. Contact support for existing requests.');
-  },
+  cancelWithdrawalRequest: async (p) => call('cancelWithdrawal', { id: Number(p.transactionId) }),
   completeDueTransfers: async () => [],
 
-  // ---------------- cash deposits disabled for India compliance ----------------
-  loadDepositModeSetting: async () => [{ id: 'deposit_mode', deposit_mode: 'disabled' }],
-  updateDepositModeSetting: async () => {
-    throw new Error('Cash deposits and payment gateways cannot be enabled for Indian users pending legal review.');
+  // ---------------- secure deposits and payment methods ----------------
+  loadDepositModeSetting: async () => {
+    const setting = await one('settings', 'deposit_mode');
+    return [{ id: 'deposit_mode', deposit_mode: setting?.deposit_mode || 'disabled', updated_at: setting?.updated_at || null }];
+  },
+  updateDepositModeSetting: async (p, c) => {
+    adminOnly(c);
+    return call('updateDepositMode', { depositMode: String(p.depositMode || 'disabled') });
   },
   reserveDepositUpi: async () => {
-    throw new Error('Cash deposits are disabled for India pending legal review.');
+    const selected = await call('pickUpi', {});
+    return selected ? [selected] : [];
   },
   reserveDepositGateway: async () => {
-    throw new Error('Cash deposits are disabled for India pending legal review.');
+    const selected = await call('pickGateway', {});
+    return selected ? [selected] : [];
   },
-  createDepositRequest: async () => {
-    throw new Error('Cash deposits are disabled for India pending legal review.');
+  createDepositRequest: async (p) => {
+    const method = p.isManualUpi ? 'manual_upi' : 'gateway';
+    const result = await call('submitDeposit', {
+      method, amount: p.amount, clientRef: p.clientRef,
+      payerUpiId: p.payerUpiId || null, utrNumber: p.utrNumber || null,
+      upiId: p.upiId || null, paymentGatewayId: p.paymentGatewayId || null,
+      sessionExpiresAt: p.sessionExpiresAt || null,
+    });
+    return result ? [result] : [];
   },
-  reviewDepositRequest: async () => {
-    throw new Error('Cash deposit approvals are disabled for India pending legal review.');
+  reviewDepositRequest: async (p, c) => {
+    requirePermission(c, 'wallet_approvals');
+    return call('reviewDeposit', { id: Number(p.id), status: p.status });
   },
 
   // ---------------- daily quest reward approval (Spark-safe manual review) ----------------
@@ -2613,6 +2611,14 @@ export const core: Record<string, Handler> = {
   },
 
   // ---------------- admin wallet + gateways ----------------
+  recordCashDeposit: async (p, c) => {
+    requirePermission(c, 'wallet_approvals');
+    return call('recordCashDeposit', {
+      playerEmail: String(p.playerEmail || '').trim().toLowerCase(),
+      amount: Number(p.amount),
+      reference: String(p.reference || '').trim(),
+    });
+  },
   loadAllWalletRequests: async (p, c) => {
     requirePermission(c, 'wallet_approvals');
     const [tx, players] = await Promise.all([rows('wallet_transactions', orderBy('created_at', 'desc'), limit(500)), rows('player_profiles')]);
@@ -2620,18 +2626,27 @@ export const core: Record<string, Handler> = {
     return tx.filter(t => ['deposit', 'withdrawal'].includes(t.type) && (!p.status || t.status === p.status))
       .map(t => ({ ...t, username: by.get(t.player_id)?.username, user_email: by.get(t.player_id)?.user_email, matches_since_deposit: 0 }));
   },
-  reviewWalletRequest: async () => {
-    throw new Error('Cash withdrawal approvals are disabled for India pending legal review.');
+  reviewWalletRequest: async (p, c) => {
+    requirePermission(c, 'wallet_approvals');
+    return call('reviewWithdrawal', {
+      id: Number(p.id), status: p.status, redeemCode: p.redeemCode || null,
+    });
   },
-  loadAllPaymentGatewaySettings: async (p, c) => { adminOnly(c); return (await rows('payment_gateway_settings')).sort((a, b) => a.sort_order - b.sort_order).map(g => ({ ...g, api_key: '', api_key_present: !!g.api_key })); },
-  createPaymentGatewaySetting: async () => {
-    throw new Error('Payment gateway setup is disabled for Indian users pending legal review.');
+  loadAllPaymentGatewaySettings: async (p, c) => {
+    adminOnly(c);
+    return call('loadPaymentGatewaySettings', {});
   },
-  updatePaymentGatewaySetting: async () => {
-    throw new Error('Payment gateway setup is disabled for Indian users pending legal review.');
+  createPaymentGatewaySetting: async (p, c) => {
+    adminOnly(c);
+    return call('savePaymentGatewaySetting', p);
   },
-  setPaymentGatewaySettingActive: async () => {
-    throw new Error('Payment gateway activation is disabled for Indian users pending legal review.');
+  updatePaymentGatewaySetting: async (p, c) => {
+    adminOnly(c);
+    return call('savePaymentGatewaySetting', p);
+  },
+  setPaymentGatewaySettingActive: async (p, c) => {
+    adminOnly(c);
+    return call('setPaymentGatewaySettingActive', { id: p.id, isActive: !!p.isActive });
   },
   loadPaymentGatewayRotationSetting: singleton('gateway_rotation', { rotate_usage: false }),
   updatePaymentGatewayRotationSetting: async (p, c) => {
@@ -2645,66 +2660,14 @@ export const core: Record<string, Handler> = {
   },
   setPaymentGatewaySettingPrimary: async (p, c) => {
     adminOnly(c);
-    const all = await rows('payment_gateway_settings');
-    const id = String(p.id);
-    const target = all.find(g => String(g.id) === id);
-    if (!target?.is_active || !target.supports_deposits) throw new Error('Choose an active gateway that supports deposits.');
-    const refs = all.map(g => doc(db, 'payment_gateway_settings', String(g.id)));
-    await runTransaction(db, async tx => {
-      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
-      const selected = snapshots.find(s => s.id === id);
-      if (!selected?.exists() || selected.data().is_active !== true || selected.data().supports_deposits !== true) {
-        throw new Error('The selected deposit gateway is no longer active.');
-      }
-      snapshots.forEach((snapshot, index) => {
-        if (snapshot.exists()) tx.update(refs[index], { is_primary: snapshot.id === id, updated_at: new Date().toISOString() });
-      });
-    });
+    return call('setPaymentGatewaySettingPrimary', { id: p.id });
   },
-  setPaymentGatewaySettingPrimaryPayout: async (p, c) => {
-    adminOnly(c);
-    const all = await rows('payment_gateway_settings');
-    const id = String(p.id);
-    const target = all.find(g => String(g.id) === id);
-    if (!target?.is_active || !target.supports_payouts) throw new Error('Choose an active gateway that supports payouts.');
-    const refs = all.map(g => doc(db, 'payment_gateway_settings', String(g.id)));
-    await runTransaction(db, async tx => {
-      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
-      const selected = snapshots.find(s => s.id === id);
-      if (!selected?.exists() || selected.data().is_active !== true || selected.data().supports_payouts !== true) {
-        throw new Error('The selected payout gateway is no longer active.');
-      }
-      snapshots.forEach((snapshot, index) => {
-        if (snapshot.exists()) tx.update(refs[index], { is_primary_payout: snapshot.id === id, updated_at: new Date().toISOString() });
-      });
-    });
+  setPaymentGatewaySettingPrimaryPayout: async () => {
+    throw new Error('Automatic gateway payouts are not connected. Withdrawals remain manual.');
   },
   deletePaymentGatewaySetting: async (p, c) => {
     adminOnly(c);
-    const all = await rows('payment_gateway_settings');
-    const id = String(p.id);
-    const target = all.find(g => String(g.id) === id);
-    if (!target) throw new Error('Payment gateway not found.');
-    const nextDeposit = target.is_primary
-      ? all.find(g => String(g.id) !== id && g.is_active && g.supports_deposits)
-      : null;
-    const nextPayout = target.is_primary_payout
-      ? all.find(g => String(g.id) !== id && g.is_active && g.supports_payouts)
-      : null;
-    if (target.is_primary && !nextDeposit) throw new Error('Set another active deposit gateway as Primary before removing this one.');
-    if (target.is_primary_payout && !nextPayout) throw new Error('Set another active payout gateway as Primary before removing this one.');
-    const refs = all.map(g => doc(db, 'payment_gateway_settings', String(g.id)));
-    await runTransaction(db, async tx => {
-      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
-      const selectedIndex = snapshots.findIndex(s => s.id === id && s.exists());
-      if (selectedIndex < 0) throw new Error('Payment gateway not found.');
-      const selected = snapshots[selectedIndex].data();
-      if (selected.is_primary && !nextDeposit) throw new Error('Choose another active deposit gateway first.');
-      if (selected.is_primary_payout && !nextPayout) throw new Error('Choose another active payout gateway first.');
-      if (nextDeposit) tx.update(doc(db, 'payment_gateway_settings', String(nextDeposit.id)), { is_primary: true, updated_at: new Date().toISOString() });
-      if (nextPayout) tx.update(doc(db, 'payment_gateway_settings', String(nextPayout.id)), { is_primary_payout: true, updated_at: new Date().toISOString() });
-      tx.delete(refs[selectedIndex]);
-    });
+    return call('deletePaymentGatewaySetting', { id: p.id });
   },
 
   // ---------------- manual UPI collection settings ----------------

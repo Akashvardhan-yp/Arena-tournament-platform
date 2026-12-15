@@ -40,17 +40,15 @@ import type {
 } from '@/app/lib/types';
 
 const PROVIDER_OPTIONS: { value: PaymentGatewayProvider; label: string }[] = [
-  { value: 'razorpay', label: 'Razorpay' },
-  { value: 'cashfree', label: 'Cashfree' },
-  { value: 'stripe', label: 'Stripe' },
+  // ZapUPI is the only provider whose checkout and server-side status verification
+  // are wired end-to-end in this build. Do not expose unimplemented providers as ready.
   { value: 'zapupi', label: 'ZapUPI' },
-  { value: 'other', label: 'Other / Custom' },
 ];
 
 const emptyGatewayForm = {
   id: 0,
   gatewayName: '',
-  provider: 'razorpay' as PaymentGatewayProvider,
+  provider: 'zapupi' as PaymentGatewayProvider,
   apiKey: '',
   apiSecret: '',
   mode: 'test' as 'test' | 'live',
@@ -165,8 +163,8 @@ export default function AdminPaymentGateways() {
       toast.success(isGatewayEdit ? 'Payment gateway updated.' : 'Payment gateway added.');
       setGatewayOpen(false);
       refreshGateways();
-    } catch {
-      toast.error('Failed to save payment gateway.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed to save payment gateway.');
     }
   };
 

@@ -1,112 +1,113 @@
 <?php
 namespace App\Controllers\Api\V1;
-
-use App\Libraries\WalletLedgerService;
 use CodeIgniter\RESTful\ResourceController;
-use RuntimeException;
 
 class Tournaments extends ResourceController
 {
-    protected $format = 'json';
+    protected $format='json';
 
     public function index()
     {
-        $rows = db_connect()->table('tournaments t')
-            ->select('t.id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.max_participants,t.registered_count,t.start_time,t.end_time,t.is_featured,t.is_igl,g.name AS game_name,m.name AS mode_name')
-            ->join('games g', 'g.id=t.game_id')
-            ->join('game_modes m', 'm.id=t.mode_id', 'left')
-            ->whereIn('t.status', ['upcoming', 'registration_open', 'full', 'live'])
-            ->orderBy('t.start_time', 'ASC')
-            ->limit(100)
-            ->get()->getResultArray();
-
-        return $this->respond(['tournaments' => $rows]);
+        $rows=db_connect()->table('tournaments t')
+            ->select('t.id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.max_participants,t.registered_count,t.start_time,t.end_time,t.is_featured,t.is_igl,g.name AS game_name,m.name AS mode_name,m.team_size')
+            ->join('games g','g.id=t.game_id')->join('game_modes m','m.id=t.mode_id','left')
+            ->whereIn('t.status',['upcoming','registration_open','full','live'])
+            ->orderBy('t.start_time','ASC')->limit(100)->get()->getResultArray();
+        return $this->respond(['tournaments'=>$rows]);
     }
 
     public function book($id)
     {
-        $uid = (int) $this->request->getHeaderLine('X-Arena-Authenticated-User');
-        $key = trim($this->request->getHeaderLine('Idempotency-Key'));
-        if (strlen($key) < 8 || strlen($key) > 80) {
-            return $this->failValidationErrors('Idempotency-Key header (8-80 characters) is required.');
-        }
-
-        $db = db_connect();
-        $old = $db->table('idempotency_keys')->where('user_id', $uid)
-            ->where('idempotency_key', $key)->get()->getRowArray();
-        if ($old && $old['response_json']) {
-            return $this->respond(json_decode($old['response_json'], true));
-        }
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $data=$this->request->getJSON(true)??[];
+        $key=trim($this->request->getHeaderLine('Idempotency-Key'));
+        if(strlen($key)<8 || strlen($key)>100) return $this->failValidationErrors('Idempotency-Key header (8-100 characters) is required.');
+        $slots=is_array($data['slot_numbers']??null)?array_map('intval',$data['slot_numbers']):[(int)($data['slot_number']??0)];
+        $slots=array_values($slots);
+        if(!$slots || count($slots)>30 || count(array_unique($slots))!==count($slots) || min($slots)<1) return $this->failValidationErrors('Select 1 to 30 unique valid tournament slots.');
+        $names=is_array($data['in_game_names']??null)?array_map(fn($v)=>trim((string)$v),$data['in_game_names']):[];
+        if($names && (count($names)!==count($slots) || array_filter($names,fn($v)=>strlen($v)<2 || strlen($v)>40))) return $this->failValidationErrors('Enter an in-game name for every selected slot.');
+        $db=db_connect();
+        $old=$db->table('idempotency_keys')->where('user_id',$uid)->where('idempotency_key',$key)->get()->getRowArray();
+        if($old && $old['response_json']) return $this->respond(json_decode($old['response_json'],true));
 
         $db->transBegin();
         try {
-            $t = $db->query('SELECT * FROM tournaments WHERE id = ? FOR UPDATE', [(int) $id])->getRowArray();
-            if (!$t || $t['status'] !== 'registration_open') {
-                $db->transRollback();
-                return $this->fail('Tournament is not accepting registrations.', 409);
-            }
-            if ($db->table('tournament_registrations')->where('tournament_id', (int) $id)
-                ->where('user_id', $uid)->countAllResults() > 0) {
-                $db->transRollback();
-                return $this->fail('Already registered.', 409);
-            }
-            if ((int) $t['max_participants'] > 0 && (int) $t['registered_count'] >= (int) $t['max_participants']) {
-                $db->transRollback();
-                return $this->fail('Tournament is full.', 409);
-            }
+            $t=$db->query('SELECT * FROM tournaments WHERE id=? FOR UPDATE',[(int)$id])->getRowArray();
+            if(!$t || !in_array($t['status'],['upcoming','registration_open','live'],true)) { $db->transRollback(); return $this->fail('Tournament is not accepting registrations.',409); }
+            $capacity=(int)$t['max_participants'];
+            if($capacity<1 || max($slots)>$capacity || ((int)$t['registered_count']+count($slots))>$capacity) { $db->transRollback(); return $this->fail('One or more selected slots are outside capacity or the tournament is full.',409); }
+            $profile=$db->table('player_profiles')->where('user_id',$uid)->get()->getRowArray();
+            if(!$profile) { $db->transRollback(); return $this->fail('Player profile is not initialized.',409); }
+            if(($profile['status']??'active')!=='active') { $db->transRollback(); return $this->failForbidden('Player account is not active.'); }
+            if($db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->countAllResults()>0) { $db->transRollback(); return $this->fail('You have already joined this tournament.',409); }
+            $placeholders=implode(',',array_fill(0,count($slots),'?'));
+            $params=array_merge([(int)$id],$slots);
+            $occupied=$db->query("SELECT slot_number FROM tournament_registration_slots WHERE tournament_id=? AND slot_number IN ($placeholders) FOR UPDATE",$params)->getResultArray();
+            if($occupied) { $db->transRollback(); return $this->fail('One or more selected slots have already been booked.',409); }
+            $lockRows=$db->query("SELECT slot_number,locked_by_user_id,expires_at FROM tournament_slot_locks WHERE tournament_id=? AND slot_number IN ($placeholders) AND expires_at>? FOR UPDATE",array_merge([(int)$id],$slots,[date('Y-m-d H:i:s')]))->getResultArray();
+            foreach($lockRows as $lock) if((int)$lock['locked_by_user_id']!==$uid) { $db->transRollback(); return $this->fail('One or more selected slots are temporarily held by another player.',409); }
 
-            $fee = (int) $t['entry_fee_paise'];
-            if ($fee > 0 && getenv('ARENA_LIVE_MONEY_ENABLED') !== 'true') {
-                $db->transRollback();
-                return $this->fail('Paid entry is disabled pending legal and payment-provider approval.', 403);
+            $feePerSlot=(int)$t['entry_fee_paise'];
+            $totalFee=$feePerSlot*count($slots);
+            if($totalFee>0 && getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') { $db->transRollback(); return $this->fail('Paid entry is disabled pending legal and payment-provider approval.',403); }
+            $mode=$t['mode_id'] ? $db->table('game_modes')->where('id',$t['mode_id'])->get()->getRowArray() : null;
+            $teamSize=max(1,(int)($mode['team_size']??1));
+            $labels=['A','B','C','D'];
+            if(!$names) $names=array_fill(0,count($slots),(string)$profile['username']);
+
+            $db->table('idempotency_keys')->insert(['user_id'=>$uid,'idempotency_key'=>$key,'operation'=>'tournament_book']);
+            $useBonus=0; $useDeposit=0; $useWinnings=0; $wallet=null;
+            if($totalFee>0) {
+                $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
+                if(!$wallet || $wallet['status']!=='active') { $db->transRollback(); return $this->fail('Wallet is unavailable.',409); }
+                $economy=$db->query('SELECT max_bonus_percent_per_entry FROM economy_settings WHERE id=1')->getRowArray();
+                $bonusPercent=max(0,min(100,(float)($economy['max_bonus_percent_per_entry']??0)));
+                $bonusCap=(int)floor($totalFee*$bonusPercent/100);
+                $useBonus=min((int)$wallet['bonus_paise'],$bonusCap,$totalFee);
+                $remaining=$totalFee-$useBonus;
+                $useDeposit=min((int)$wallet['deposit_paise'],$remaining); $remaining-=$useDeposit;
+                $useWinnings=min((int)$wallet['winnings_paise'],$remaining); $remaining-=$useWinnings;
+                if($remaining>0) { $db->transRollback(); return $this->fail('Insufficient spendable wallet balance.',409); }
+                $newDeposit=(int)$wallet['deposit_paise']-$useDeposit;
+                $newWinnings=(int)$wallet['winnings_paise']-$useWinnings;
+                $newBonus=(int)$wallet['bonus_paise']-$useBonus;
+                $totalBalance=$newDeposit+$newWinnings+$newBonus;
+                $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['deposit_paise'=>$newDeposit,'winnings_paise'=>$newWinnings,'bonus_paise'=>$newBonus]);
             }
-
-            $db->table('idempotency_keys')->insert([
-                'user_id' => $uid,
-                'idempotency_key' => $key,
-                'operation' => 'tournament_book',
-            ]);
-
-            $allocation = ['deposit' => 0, 'winnings' => 0, 'bonus' => 0];
-            if ($fee > 0) {
-                $ledgerKey = hash('sha256', 'tournament-entry:' . $uid . ':' . $key);
-                $allocation = WalletLedgerService::debitTournamentEntry($db, $uid, (int) $id, $fee, $ledgerKey);
-            }
-
             $db->table('tournament_registrations')->insert([
-                'tournament_id' => (int) $id,
-                'user_id' => $uid,
-                'entry_fee_paise' => $fee,
-                'entry_deposit_paise' => $allocation['deposit'],
-                'entry_winnings_paise' => $allocation['winnings'],
-                'entry_bonus_paise' => $allocation['bonus'],
+                'tournament_id'=>(int)$id,'user_id'=>$uid,'status'=>'registered','team_name'=>trim((string)($data['team_name']??''))?:null,
+                'entry_fee_paise'=>$totalFee,'entry_deposit_paise'=>$useDeposit,'entry_winnings_paise'=>$useWinnings,'entry_bonus_paise'=>$useBonus,
+                'slot_count'=>count($slots),'booked_by_user_id'=>$uid,
             ]);
-            $db->table('tournaments')->where('id', (int) $id)
-                ->set('registered_count', 'registered_count + 1', false)->update();
-
-            $payload = [
-                'success' => true,
-                'registration' => [
-                    'tournament_id' => (int) $id,
-                    'user_id' => $uid,
-                    'entry_fee_paise' => $fee,
-                    'status' => 'registered',
-                ],
-            ];
-            $db->table('idempotency_keys')->where('user_id', $uid)
-                ->where('idempotency_key', $key)->update(['response_json' => json_encode($payload)]);
-
-            if ($db->transStatus() === false) {
-                throw new RuntimeException('Booking transaction failed.');
+            $registrationId=(int)$db->insertID();
+            foreach($slots as $index=>$slot) {
+                $teamIndex=$teamSize>1?(int)(floor(($slot-1)/$teamSize)+1):null;
+                $offset=($slot-1)%$teamSize;
+                $teamSlot=$teamSize>1?($labels[$offset]??(string)($offset+1)):null;
+                $db->table('tournament_registration_slots')->insert([
+                    'tournament_id'=>(int)$id,'registration_id'=>$registrationId,'slot_number'=>$slot,
+                    'in_game_name'=>$names[$index],'team_index'=>$teamIndex,'team_slot'=>$teamSlot,
+                ]);
             }
+            if($totalFee>0) {
+                $db->table('wallet_ledger')->insert([
+                    'wallet_account_id'=>$wallet['id'],'user_id'=>$uid,'entry_type'=>'tournament_entry',
+                    'amount_paise'=>-$totalFee,'balance_after_paise'=>$totalBalance,
+                    'deposit_delta_paise'=>-$useDeposit,'winnings_delta_paise'=>-$useWinnings,'bonus_delta_paise'=>-$useBonus,
+                    'reference_type'=>'tournament_registration','reference_id'=>$registrationId,
+                    'idempotency_key'=>'te:'.hash('sha256',$key),'description'=>'Tournament entry fee for '.count($slots).' slot(s)',
+                ]);
+            }
+            $db->table('tournament_slot_locks')->where('tournament_id',(int)$id)->whereIn('slot_number',$slots)->where('locked_by_user_id',$uid)->delete();
+            $db->table('tournaments')->where('id',(int)$id)->set('registered_count','registered_count+'.count($slots),false)->update();
+            $payload=['success'=>true,'registration'=>['id'=>$registrationId,'tournament_id'=>(int)$id,'user_id'=>$uid,'slot_numbers'=>$slots,'entry_fee_paise'=>$totalFee,'status'=>'registered']];
+            $db->table('idempotency_keys')->where('user_id',$uid)->where('idempotency_key',$key)->update(['response_json'=>json_encode($payload)]);
+            if($db->transStatus()===false) throw new \RuntimeException('Transaction failed');
             $db->transCommit();
             return $this->respondCreated($payload);
-        } catch (\Throwable $e) {
-            $db->transRollback();
-            log_message('error', 'Tournament booking failed: ' . $e->getMessage());
-            if ($e instanceof RuntimeException) {
-                return $this->fail($e->getMessage(), 409);
-            }
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Tournament booking failed: '.$e->getMessage());
             return $this->failServerError('Could not complete tournament booking.');
         }
     }

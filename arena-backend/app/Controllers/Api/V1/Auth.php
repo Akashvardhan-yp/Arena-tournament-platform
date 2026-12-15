@@ -19,7 +19,7 @@ class Auth extends ResourceController
         $db->table('users')->where('id',$user['id'])->update(['last_login_at'=>date('Y-m-d H:i:s')]);
         return $this->respond([
             'token'=>$plain,'token_type'=>'Bearer','expires_in'=>$seconds,
-            'user'=>['id'=>(int)$user['id'],'email'=>$user['email'],'role'=>$user['role'],'roles'=>[$user['role']],'staff_permissions'=>$permissions,'username'=>$profile['username']??null,'email_verified'=>(bool)$user['email_verified_at']],
+            'user'=>['id'=>(int)$user['id'],'email'=>$user['email'],'role'=>$user['role'],'roles'=>[$user['role']],'staff_permissions'=>$permissions,'username'=>$profile['username']??null,'email_verified'=>(bool)$user['email_verified_at'],'status'=>$user['status'],'created_at'=>$user['created_at']??null],
         ]);
     }
 

@@ -41,6 +41,42 @@ class ArenaPass extends ResourceController
         $rows=db_connect()->table('pass_coupons')->where('player_id',$pid)->orderBy('id','DESC')->limit(100)->get()->getResultArray();
         return $this->respond(['coupons'=>$rows]);
     }
+    public function claimMilestoneReward()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $pid=$this->playerId($uid);
+        if(!$pid) return $this->failNotFound('Player profile not found.');
+        $db=db_connect();
+        $profile=$db->table('player_profiles')->where('id',$pid)->get()->getRowArray();
+        $sub=$db->query("SELECT s.*,p.monthly_coupon_value_paise FROM arena_pass_subscriptions s JOIN arena_pass_plans p ON p.id=s.plan_id WHERE s.player_id=? AND s.status='active' AND s.current_period_end>NOW() ORDER BY s.id DESC LIMIT 1",[$pid])->getRowArray();
+        if(!$sub) return $this->fail('An active Arena Pass subscription is required.',403);
+        $today=date('Y-m-d'); $year=(int)date('Y'); $eligible=[];
+        if(!empty($profile['birthday']) && date('m-d',strtotime($profile['birthday']))===date('m-d')) $eligible[]='birthday';
+        if(date('m-d',strtotime($sub['started_at']))===date('m-d')) $eligible[]='anniversary';
+        if(!$eligible) return $this->respond(['success'=>true,'issued'=>[],'message'=>'No birthday or subscription anniversary reward is due today.']);
+        $db->transBegin();
+        try {
+            $issued=[];
+            foreach($eligible as $milestone) {
+                $db->query('INSERT IGNORE INTO arena_pass_milestone_claims (player_id,subscription_id,milestone_type,reward_year) VALUES (?,?,?,?)',[$pid,(int)$sub['id'],$milestone,$year]);
+                if($db->affectedRows()!==1) continue;
+                $prefix=$milestone==='birthday'?'BDAY':'ANNIV';
+                $code='AL-'.$prefix.'-'.strtoupper(bin2hex(random_bytes(5)));
+                $expires=date('Y-m-d H:i:s',time()+14*86400);
+                $db->table('pass_coupons')->insert(['player_id'=>$pid,'subscription_id'=>(int)$sub['id'],'code'=>$code,'value_paise'=>(int)$sub['monthly_coupon_value_paise'],'status'=>'available','expires_at'=>$expires]);
+                $couponId=(int)$db->insertID();
+                $db->table('arena_pass_milestone_claims')->where('player_id',$pid)->where('milestone_type',$milestone)->where('reward_year',$year)->update(['coupon_id'=>$couponId]);
+                $issued[]=['type'=>$milestone,'coupon_id'=>$couponId,'code'=>$code,'value_paise'=>(int)$sub['monthly_coupon_value_paise'],'expires_at'=>$expires];
+            }
+            if($db->transStatus()===false) throw new \\RuntimeException('Arena Pass milestone claim failed.');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'issued'=>$issued]);
+        } catch(\\Throwable $e) {
+            $db->transRollback(); log_message('error','Arena Pass milestone reward failed: '.$e->getMessage());
+            return $this->failServerError('Could not claim Arena Pass milestone reward.');
+        }
+    }
+
     public function subscribe()
     {
         if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true' || getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Verified email and live-money approval are required for Arena Pass purchase.',403);

@@ -348,8 +348,7 @@ export const core: Record<string, Handler> = {
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
-    if(entryFee>0||entryCoins>0||prizePool>0)
-      throw new Error('For India compliance, only free-entry tournaments with no cash prize can be published.');
+    if(entryCoins>0 && entryFee>0) throw new Error('A tournament cannot charge both cash and coins.');
     const id=newId(), now=new Date().toISOString();
     const data={id,game_id:gameId,title,mode_id:modeId,status,entry_fee:entryFee,prize_pool:prizePool,
       max_participants:maxParticipants,rules:p.rules??null,banner_url:p.bannerUrl??null,
@@ -389,8 +388,7 @@ export const core: Record<string, Handler> = {
       // The callable closes bookings and returns each paid player's wallet/coin entry once.
       return call('cancelTournamentAndRefund', { tournamentId: id });
     }
-    if(entryFee>0||entryCoins>0||prizePool>0)
-      throw new Error('For India compliance, only free-entry tournaments with no cash prize can be published.');
+    if(entryCoins>0 && entryFee>0) throw new Error('A tournament cannot charge both cash and coins.');
     const registeredPlayers = await rows('registrations', where('tournament_id', '==', id));
     if(registeredPlayers.length && (Number(previous.entry_fee||0)>0 || Number(previous.entry_coins||0)>0 || previous.is_sunday_special===true)
       && (entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)))
@@ -1721,8 +1719,21 @@ export const core: Record<string, Handler> = {
     if (!profile) throw new Error('Create your player profile before selecting a slot');
     const tournamentId = Number(p.tournamentId);
     const requestedSlots: number[] = Array.isArray(p.slotNumbers)
-      ? [...new Set<number>((p.slotNumbers as unknown[]).map(value => Number(value)))]
-      : [];
+      ? [...new Set<number>((p.slotNumbers as unknown[]).map(value => Number(value)))] : [];
+    if (!Number.isSafeInteger(tournamentId) || tournamentId <= 0 || !requestedSlots.length
+      || requestedSlots.some(slot => !Number.isSafeInteger(slot) || slot <= 0)) {
+      throw new Error('Select valid tournament slots');
+    }
+    const tournamentForHold = await one('public_tournaments', tournamentId);
+    if (!tournamentForHold) throw new Error('Tournament not found');
+    if (Number(tournamentForHold.entry_fee || 0) > 0) {
+      const held = await call('holdPaidTournamentSlots', { tournamentId, slotNumbers: requestedSlots });
+      if (!held?.handled) throw new Error('Secure paid slot booking is not available for this tournament.');
+      return Array.isArray(held.slots) ? held.slots : [];
+    }
+    if (Number(tournamentForHold.entry_coins || 0) > 0) {
+      throw new Error('Coin-entry booking is not enabled in this payment build.');
+    }
     const slots = requestedSlots;
     if (!Number.isFinite(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
       || slots.some((n: number) => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
@@ -1804,8 +1815,16 @@ export const core: Record<string, Handler> = {
       return { released };
     });
   },
-  confirmPaidSlotBooking: async () => {
-    throw new Error('Paid-entry tournaments are disabled in India pending legal review.');
+  confirmPaidSlotBooking: async (p) => {
+    const result = await call('bookPaidTournamentSlot', {
+      tournamentId: p.tournamentId,
+      slotNumbers: p.slotNumbers,
+      inGameNames: p.inGameNames,
+      teamIndexes: p.teamIndexes,
+      teamSlots: p.teamSlots,
+      couponId: p.couponId ?? null,
+    });
+    return [result];
   },
   confirmFreeSlotBooking: async (p, c) => {
     const profile = await me(c);

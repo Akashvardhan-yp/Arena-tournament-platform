@@ -49,10 +49,11 @@ class Wallet extends ResourceController
         if($proof!=='' && !filter_var($proof,FILTER_VALIDATE_URL)) return $this->failValidationErrors('Proof URL must be a valid HTTPS URL.');
         if($proof!=='' && !str_starts_with($proof,'https://')) return $this->failValidationErrors('Proof URL must use HTTPS.');
         $db=db_connect();
-        $economy=$db->query('SELECT min_deposit_paise,max_deposit_paise FROM economy_settings WHERE id=1')->getRowArray();
+        $economy=$db->query('SELECT min_deposit_paise,max_deposit_paise,deposit_fee_basis_points FROM economy_settings WHERE id=1')->getRowArray();
         if($amount<(int)$economy['min_deposit_paise'] || $amount>(int)$economy['max_deposit_paise']) return $this->failValidationErrors('Deposit amount is outside the configured limits.');
         if($db->table('deposit_requests')->where('utr_number',$utr)->countAllResults()>0) return $this->fail('This UTR has already been submitted.',409);
-        $db->table('deposit_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'net_amount_paise'=>$amount,'method'=>'manual_upi','status'=>'pending','payer_upi_id'=>$payer,'utr_number'=>$utr,'proof_url'=>$proof?:null]);
+        $fee=(int)floor($amount*(int)$economy['deposit_fee_basis_points']/10000);
+        $db->table('deposit_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'fee_paise'=>$fee,'net_amount_paise'=>$amount-$fee,'method'=>'manual_upi','status'=>'pending','payer_upi_id'=>$payer,'utr_number'=>$utr,'proof_url'=>$proof?:null]);
         return $this->respondCreated(['id'=>(int)$db->insertID(),'status'=>'pending','message'=>'Deposit request submitted. Wallet credit occurs only after admin verification.']);
     }
 
@@ -78,18 +79,19 @@ class Wallet extends ResourceController
         $db=db_connect();
         $old=$db->table('idempotency_keys')->where('user_id',$uid)->where('idempotency_key',$key)->get()->getRowArray();
         if($old && $old['response_json']) return $this->respond(json_decode($old['response_json'],true));
-        $economy=$db->query('SELECT min_withdrawal_paise FROM economy_settings WHERE id=1')->getRowArray();
+        $economy=$db->query('SELECT min_withdrawal_paise,withdrawal_fee_basis_points,daily_withdrawal_amount_cap_paise,daily_withdrawal_request_cap,withdrawal_cancel_minutes FROM economy_settings WHERE id=1')->getRowArray();
         if($amount<(int)$economy['min_withdrawal_paise']) return $this->failValidationErrors('Withdrawal amount is below the configured minimum.');
+        $daily=$db->query("SELECT COUNT(*) AS request_count,COALESCE(SUM(amount_paise),0) AS total_paise FROM withdrawal_requests WHERE user_id=? AND created_at>=? AND status IN ('pending','approved')",[$uid,date('Y-m-d 00:00:00')])->getRowArray();
+        if((int)$daily['request_count'] >= (int)$economy['daily_withdrawal_request_cap'] || (int)$daily['total_paise']+$amount > (int)$economy['daily_withdrawal_amount_cap_paise']) return $this->fail('Daily withdrawal limit reached.',429);
         $db->transBegin();
         try {
             $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
             if(!$wallet || $wallet['status']!=='active' || (int)$wallet['winnings_paise']<$amount) { $db->transRollback(); return $this->fail('Only available winnings can be withdrawn.',409); }
-            $feeBps=(int)($db->query('SELECT withdrawal_fee_basis_points FROM economy_settings WHERE id=1')->getRowArray()['withdrawal_fee_basis_points']??0);
-            $fee=(int)floor($amount*$feeBps/10000);
+            $fee=(int)floor($amount*(int)$economy['withdrawal_fee_basis_points']/10000);
             $newWinnings=(int)$wallet['winnings_paise']-$amount;
             $newTotal=(int)$wallet['deposit_paise']+$newWinnings+(int)$wallet['bonus_paise'];
             $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['winnings_paise'=>$newWinnings]);
-            $db->table('withdrawal_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'fee_paise'=>$fee,'net_amount_paise'=>$amount-$fee,'payout_method'=>'upi','upi_id'=>$upi,'player_name'=>$name,'email'=>$email,'status'=>'pending','cancellable_until'=>date('Y-m-d H:i:s',time()+150*60)]);
+            $db->table('withdrawal_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'fee_paise'=>$fee,'net_amount_paise'=>$amount-$fee,'payout_method'=>'upi','upi_id'=>$upi,'player_name'=>$name,'email'=>$email,'status'=>'pending','cancellable_until'=>date('Y-m-d H:i:s',time()+(int)$economy['withdrawal_cancel_minutes']*60)]);
             $requestId=(int)$db->insertID();
             $db->table('wallet_ledger')->insert(['wallet_account_id'=>$wallet['id'],'user_id'=>$uid,'entry_type'=>'withdrawal','amount_paise'=>-$amount,'balance_after_paise'=>$newTotal,'deposit_delta_paise'=>0,'winnings_delta_paise'=>-$amount,'bonus_delta_paise'=>0,'reference_type'=>'withdrawal_request','reference_id'=>$requestId,'idempotency_key'=>'wr:'.hash('sha256',$key),'description'=>'Manual withdrawal request reserved from winnings']);
             $payload=['id'=>$requestId,'status'=>'pending','message'=>'Withdrawal request submitted for manual admin processing.'];
@@ -100,6 +102,31 @@ class Wallet extends ResourceController
         } catch(\Throwable $e) {
             $db->transRollback(); log_message('error','Withdrawal request failed: '.$e->getMessage());
             return $this->failServerError('Could not submit withdrawal request.');
+        }
+    }
+
+    public function cancelWithdrawal($id)
+    {
+        if($blocked=$this->requireLiveMoney()) return $blocked;
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $db=db_connect(); $db->transBegin();
+        try {
+            $request=$db->query('SELECT * FROM withdrawal_requests WHERE id=? AND user_id=? FOR UPDATE',[(int)$id,$uid])->getRowArray();
+            if(!$request || $request['status']!=='pending') { $db->transRollback(); return $this->fail('Withdrawal cannot be cancelled.',409); }
+            if($request['cancellable_until'] && $request['cancellable_until']<date('Y-m-d H:i:s')) { $db->transRollback(); return $this->fail('Withdrawal cancellation window has passed.',409); }
+            $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
+            if(!$wallet) throw new \RuntimeException('Wallet account not found');
+            $amount=(int)$request['amount_paise']; $newWinnings=(int)$wallet['winnings_paise']+$amount;
+            $total=(int)$wallet['deposit_paise']+$newWinnings+(int)$wallet['bonus_paise'];
+            $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['winnings_paise'=>$newWinnings]);
+            $db->table('wallet_ledger')->insert(['wallet_account_id'=>$wallet['id'],'user_id'=>$uid,'entry_type'=>'admin_adjustment','amount_paise'=>$amount,'balance_after_paise'=>$total,'deposit_delta_paise'=>0,'winnings_delta_paise'=>$amount,'bonus_delta_paise'=>0,'reference_type'=>'withdrawal_request','reference_id'=>(int)$id,'idempotency_key'=>'wrc:'.(int)$id,'description'=>'Player cancelled pending manual withdrawal']);
+            $db->table('withdrawal_requests')->where('id',(int)$id)->update(['status'=>'cancelled']);
+            if($db->transStatus()===false) throw new \RuntimeException('Withdrawal cancellation transaction failed');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'status'=>'cancelled','returned_to_winnings_paise'=>$amount]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Withdrawal cancellation failed: '.$e->getMessage());
+            return $this->failServerError('Could not cancel withdrawal request.');
         }
     }
 

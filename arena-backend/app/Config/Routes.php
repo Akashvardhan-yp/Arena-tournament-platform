@@ -18,6 +18,8 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('wallet/summary','Wallet::summary',['filter'=>'api-auth']);
     $routes->get('wallet/transactions','Wallet::transactions',['filter'=>'api-auth']);
     $routes->get('wallet/payment-methods','Wallet::paymentMethods');
+    $routes->post('wallet/deposits/zapupi','ZapupiPayments::createOrder',['filter'=>'api-auth']);
+    $routes->post('payments/zapupi/webhook','ZapupiPayments::webhook');
     $routes->post('wallet/deposits','Wallet::createDeposit',['filter'=>'api-auth']);
     $routes->get('wallet/deposits','Wallet::deposits',['filter'=>'api-auth']);
     $routes->post('wallet/withdrawals','Wallet::createWithdrawal',['filter'=>'api-auth']);

@@ -1,0 +1,142 @@
+<?php
+namespace App\Controllers\Api\V1;
+
+use CodeIgniter\RESTful\ResourceController;
+
+class AdminCompetition extends ResourceController
+{
+    protected $format='json';
+    private function adminId(): int
+    {
+        return $this->request->getHeaderLine('X-Arena-Authenticated-Role')==='admin'?(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'):0;
+    }
+
+    public function createTournament()
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[];
+        $title=trim((string)($d['title']??'')); $game=(int)($d['game_id']??0); $fee=(int)($d['entry_fee_paise']??0);
+        $max=(int)($d['max_participants']??0); $start=$d['start_time']??null;
+        if(strlen($title)<3 || strlen($title)>180 || $game<1 || $fee<0 || $max<1 || !$start || strtotime((string)$start)===false) return $this->failValidationErrors('Provide a title, game, start time and positive slot capacity.');
+        $db=db_connect();
+        if(!$db->table('games')->where('id',$game)->where('is_active',1)->countAllResults()) return $this->failValidationErrors('Select an active game.');
+        $mode=empty($d['mode_id'])?null:(int)$d['mode_id'];
+        if($mode && !$db->table('game_modes')->where('id',$mode)->where('game_id',$game)->countAllResults()) return $this->failValidationErrors('Selected mode does not belong to this game.');
+        $status=in_array(($d['status']??'upcoming'),['draft','upcoming','registration_open'],true)?$d['status']:'upcoming';
+        $db->table('tournaments')->insert([
+            'game_id'=>$game,'mode_id'=>$mode,'title'=>$title,'status'=>$status,'entry_fee_paise'=>$fee,
+            'prize_pool_paise'=>max(0,(int)($d['prize_pool_paise']??0)),'max_participants'=>$max,'registered_count'=>0,
+            'rules'=>substr((string)($d['rules']??''),0,20000),'banner_url'=>$d['banner_url']??null,
+            'start_time'=>date('Y-m-d H:i:s',strtotime((string)$start)),
+            'end_time'=>!empty($d['end_time'])?date('Y-m-d H:i:s',strtotime((string)$d['end_time'])):null,
+            'is_featured'=>!empty($d['is_featured'])?1:0,'is_igl'=>!empty($d['is_igl'])?1:0,
+            'room_id'=>$d['room_id']??null,'room_password'=>$d['room_password']??null,
+            'room_reveal_at'=>!empty($d['room_reveal_at'])?date('Y-m-d H:i:s',strtotime((string)$d['room_reveal_at'])):null,
+            'check_in_opens_at'=>!empty($d['check_in_opens_at'])?date('Y-m-d H:i:s',strtotime((string)$d['check_in_opens_at'])):null,
+            'check_in_closes_at'=>!empty($d['check_in_closes_at'])?date('Y-m-d H:i:s',strtotime((string)$d['check_in_closes_at'])):null,
+        ]);
+        $id=(int)$db->insertID();
+        $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'tournament.create','entity_type'=>'tournament','entity_id'=>$id]);
+        return $this->respondCreated(['id'=>$id,'message'=>'Tournament created.']);
+    }
+
+    public function updateTournament($id)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $db=db_connect();
+        if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
+        $allowed=['title','status','entry_fee_paise','prize_pool_paise','max_participants','rules','banner_url','start_time','end_time','is_featured','is_igl','room_id','room_password','room_reveal_at','check_in_opens_at','check_in_closes_at'];
+        $update=[];
+        foreach($allowed as $field) if(array_key_exists($field,$d)) $update[$field]=$d[$field];
+        foreach(['start_time','end_time','room_reveal_at','check_in_opens_at','check_in_closes_at'] as $field) if(isset($update[$field]) && $update[$field]!=='') $update[$field]=date('Y-m-d H:i:s',strtotime((string)$update[$field]));
+        if(isset($update['entry_fee_paise']) && (int)$update['entry_fee_paise']<0) return $this->failValidationErrors('Entry fee cannot be negative.');
+        if(isset($update['max_participants']) && (int)$update['max_participants']<(int)($db->table('tournaments')->select('registered_count')->where('id',(int)$id)->get()->getRowArray()['registered_count']??0)) return $this->failValidationErrors('Capacity cannot be lower than current registrations.');
+        if(!$update) return $this->failValidationErrors('No editable fields supplied.');
+        $db->table('tournaments')->where('id',(int)$id)->update($update);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'tournament.update','entity_type'=>'tournament','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true]);
+    }
+
+    public function createMatch($id)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $db=db_connect();
+        if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
+        $db->table('matches')->insert([
+            'tournament_id'=>(int)$id,'round_number'=>max(1,(int)($d['round_number']??1)),
+            'match_number'=>max(1,(int)($d['match_number']??1)),
+            'player_a_id'=>!empty($d['player_a_id'])?(int)$d['player_a_id']:null,
+            'player_b_id'=>!empty($d['player_b_id'])?(int)$d['player_b_id']:null,
+            'scheduled_at'=>!empty($d['scheduled_at'])?date('Y-m-d H:i:s',strtotime((string)$d['scheduled_at'])):null,
+            'room_id'=>$d['room_id']??null,'room_password'=>$d['room_password']??null,
+            'status'=>!empty($d['scheduled_at'])?'scheduled':'pending',
+        ]);
+        $matchId=(int)$db->insertID();
+        $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'match.create','entity_type'=>'match','entity_id'=>$matchId]);
+        return $this->respondCreated(['id'=>$matchId]);
+    }
+
+    public function saveMatchResult($matchId)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $db=db_connect(); $db->transBegin();
+        try {
+            $match=$db->query('SELECT * FROM matches WHERE id=? FOR UPDATE',[(int)$matchId])->getRowArray();
+            if(!$match) { $db->transRollback(); return $this->failNotFound('Match not found.'); }
+            $winner=isset($d['winner_id'])?(int)$d['winner_id']:0;
+            if($winner && !in_array($winner,[(int)$match['player_a_id'],(int)$match['player_b_id']],true)) { $db->transRollback(); return $this->failValidationErrors('Winner must be one of the match participants.'); }
+            $db->table('matches')->where('id',(int)$matchId)->update([
+                'player_a_score'=>isset($d['player_a_score'])?(int)$d['player_a_score']:null,
+                'player_b_score'=>isset($d['player_b_score'])?(int)$d['player_b_score']:null,
+                'winner_id'=>$winner?:null,'status'=>'completed',
+            ]);
+            $rankings=is_array($d['results']??null)?$d['results']:[];
+            foreach($rankings as $result) {
+                $user=(int)($result['user_id']??0); $rank=(int)($result['rank_position']??0);
+                if($user<1 || $rank<1) throw new \InvalidArgumentException('Each result requires user_id and rank_position.');
+                $db->query('INSERT INTO match_results (match_id,user_id,rank_position,kills,points) VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE rank_position=VALUES(rank_position),kills=VALUES(kills),points=VALUES(points)',[(int)$matchId,$user,$rank,max(0,(int)($result['kills']??0)),(int)($result['points']??0)]);
+            }
+            $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'match.result.save','entity_type'=>'match','entity_id'=>(int)$matchId]);
+            if($db->transStatus()===false) throw new \RuntimeException('Match result transaction failed');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'match_id'=>(int)$matchId]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Match result save failed: '.$e->getMessage());
+            return $this->failServerError('Could not save match result.');
+        }
+    }
+
+    public function saveSchedule($id=null)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $game=(int)($d['game_id']??0);
+        if($game<1 || trim((string)($d['title_template']??''))==='' || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/',(string)($d['daily_time']??''))) return $this->failValidationErrors('Game, title template and valid daily time are required.');
+        $db=db_connect();
+        $row=['game_id'=>$game,'mode_id'=>!empty($d['mode_id'])?(int)$d['mode_id']:null,'title_template'=>substr(trim($d['title_template']),0,180),'daily_time'=>$d['daily_time'],'max_participants'=>max(1,(int)($d['max_participants']??0)),'entry_fee_paise'=>max(0,(int)($d['entry_fee_paise']??0)),'prize_pool_paise'=>max(0,(int)($d['prize_pool_paise']??0)),'rules'=>$d['rules']??null,'banner_url'=>$d['banner_url']??null,'is_featured'=>!empty($d['is_featured'])?1:0,'is_igl'=>!empty($d['is_igl'])?1:0,'reserve_all_slots'=>!empty($d['reserve_all_slots'])?1:0,'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1];
+        if($id) $db->table('tournament_schedules')->where('id',(int)$id)->update($row);
+        else { $db->table('tournament_schedules')->insert($row); $id=(int)$db->insertID(); }
+        $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'tournament.schedule.save','entity_type'=>'tournament_schedule','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'id'=>(int)$id]);
+    }
+
+    public function generateDailyRuns()
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $date=(string)(($this->request->getJSON(true)??[])['date']??date('Y-m-d'));
+        $dt=\DateTime::createFromFormat('Y-m-d',$date);
+        if(!$dt || $dt->format('Y-m-d')!==$date) return $this->failValidationErrors('Date must be YYYY-MM-DD.');
+        $db=db_connect(); $schedules=$db->table('tournament_schedules')->where('is_active',1)->get()->getResultArray(); $created=0;
+        foreach($schedules as $schedule) {
+            if($db->table('tournament_schedule_runs')->where('schedule_id',$schedule['id'])->where('run_date',$date)->countAllResults()) continue;
+            $start=$date.' '.$schedule['daily_time'];
+            $db->transBegin();
+            $db->table('tournaments')->insert(['game_id'=>$schedule['game_id'],'mode_id'=>$schedule['mode_id'],'title'=>str_replace('{{date}}',$date,$schedule['title_template']),'status'=>'upcoming','entry_fee_paise'=>$schedule['entry_fee_paise'],'prize_pool_paise'=>$schedule['prize_pool_paise'],'max_participants'=>$schedule['max_participants'],'rules'=>$schedule['rules'],'banner_url'=>$schedule['banner_url'],'start_time'=>$start,'is_featured'=>$schedule['is_featured'],'is_igl'=>$schedule['is_igl']]);
+            $tid=(int)$db->insertID();
+            $db->table('tournament_schedule_runs')->insert(['schedule_id'=>$schedule['id'],'run_date'=>$date,'tournament_id'=>$tid]);
+            if($db->transStatus()===false) { $db->transRollback(); throw new \RuntimeException('Could not create scheduled tournament.'); }
+            $db->transCommit(); $created++;
+        }
+        $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'tournament.schedule.generate','entity_type'=>'date','metadata'=>json_encode(['date'=>$date,'created'=>$created])]);
+        return $this->respond(['success'=>true,'date'=>$date,'created'=>$created]);
+    }
+}

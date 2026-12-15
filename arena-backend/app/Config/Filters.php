@@ -14,7 +14,8 @@ class Filters extends BaseFilters
         'api-auth' => \App\Filters\ApiAuthFilter::class,
     ];
 
-    // Do not inject the HTML debug toolbar into JSON API responses or CLI route checks.
+    // Keep the API free of web-only forced-HTTPS, page-cache and debug-toolbar filters.
+    public array $required = ['before' => [], 'after' => []];
     public array $globals = ['before' => [], 'after' => []];
     public array $methods = [];
     public array $filters = [];

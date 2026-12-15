@@ -16,6 +16,79 @@ class Tournaments extends ResourceController
         return $this->respond(['tournaments'=>$rows]);
     }
 
+    public function show($id)
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        $db=db_connect();
+        $t=$db->table('tournaments t')->select('t.*,g.name AS game_name,m.name AS mode_name,m.team_size')
+            ->join('games g','g.id=t.game_id')->join('game_modes m','m.id=t.mode_id','left')
+            ->where('t.id',(int)$id)->get()->getRowArray();
+        if(!$t) return $this->failNotFound('Tournament not found.');
+        $registration=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
+        $admin=$role==='admin';
+        $reveal=$t['room_reveal_at'] ?: ($t['start_time'] ? date('Y-m-d H:i:s',strtotime($t['start_time'])-15*60) : null);
+        $roomVisible=$admin || ($registration && $reveal && $reveal<=date('Y-m-d H:i:s'));
+        $slots=$db->table('tournament_registration_slots')->select('slot_number,in_game_name,team_index,team_slot')->where('tournament_id',(int)$id)->orderBy('slot_number')->get()->getResultArray();
+        unset($t['room_id'],$t['room_password']);
+        if($roomVisible) { $t['room_id']=$t['room_id']??null; $t['room_password']=$t['room_password']??null; }
+        return $this->respond(['tournament'=>$t,'is_registered'=>(bool)$registration,'registration'=>$registration,'slots'=>$slots,'room_visible'=>$roomVisible]);
+    }
+
+    public function holdSlots($id)
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $data=$this->request->getJSON(true)??[];
+        $slots=array_values(array_unique(array_map('intval',(array)($data['slot_numbers']??[]))));
+        if(!$slots || count($slots)>30 || min($slots)<1) return $this->failValidationErrors('Select 1 to 30 valid slots.');
+        $db=db_connect(); $db->transBegin();
+        try {
+            $t=$db->query('SELECT * FROM tournaments WHERE id=? FOR UPDATE',[(int)$id])->getRowArray();
+            if(!$t || !in_array($t['status'],['upcoming','registration_open','live'],true) || (int)$t['max_participants']<max($slots)) { $db->transRollback(); return $this->fail('Tournament is not accepting these slots.',409); }
+            $ph=implode(',',array_fill(0,count($slots),'?'));
+            $occupied=$db->query("SELECT slot_number FROM tournament_registration_slots WHERE tournament_id=? AND slot_number IN ($ph) FOR UPDATE",array_merge([(int)$id],$slots))->getResultArray();
+            if($occupied) { $db->transRollback(); return $this->fail('One or more selected slots are already booked.',409); }
+            $expires=date('Y-m-d H:i:s',time()+300);
+            foreach($slots as $slot) {
+                $lock=$db->query('SELECT * FROM tournament_slot_locks WHERE tournament_id=? AND slot_number=? FOR UPDATE',[(int)$id,$slot])->getRowArray();
+                if($lock && $lock['expires_at']>date('Y-m-d H:i:s') && (int)$lock['locked_by_user_id']!==$uid) { $db->transRollback(); return $this->fail('One or more slots are held by another player.',409); }
+                if($lock) $db->table('tournament_slot_locks')->where('id',$lock['id'])->update(['locked_by_user_id'=>$uid,'expires_at'=>$expires]);
+                else $db->table('tournament_slot_locks')->insert(['tournament_id'=>(int)$id,'slot_number'=>$slot,'locked_by_user_id'=>$uid,'expires_at'=>$expires]);
+            }
+            if($db->transStatus()===false) throw new \RuntimeException('Slot hold transaction failed');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'slots'=>$slots,'expires_at'=>$expires]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Slot hold failed: '.$e->getMessage());
+            return $this->failServerError('Could not hold tournament slots.');
+        }
+    }
+
+    public function releaseSlots($id)
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        db_connect()->table('tournament_slot_locks')->where('tournament_id',(int)$id)->where('locked_by_user_id',$uid)->delete();
+        return $this->respond(['success'=>true]);
+    }
+
+    public function checkIn($id)
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $db=db_connect();
+        $t=$db->table('tournaments')->where('id',(int)$id)->get()->getRowArray();
+        if(!$t) return $this->failNotFound('Tournament not found.');
+        $now=time();
+        $opens=$t['check_in_opens_at']?strtotime($t['check_in_opens_at']):($t['start_time']?strtotime($t['start_time'])-15*60:0);
+        $closes=$t['check_in_closes_at']?strtotime($t['check_in_closes_at']):($t['start_time']?strtotime($t['start_time'])+5*60:0);
+        if(!$opens || $now<$opens || $now>$closes) return $this->fail('Check-in is not open at this time.',409);
+        $registration=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
+        if(!$registration) return $this->failForbidden('Register for this tournament before checking in.');
+        if($registration['status']==='checked_in') return $this->respond(['success'=>true,'already_checked_in'=>true]);
+        if($registration['status']!=='registered') return $this->fail('This registration cannot be checked in.',409);
+        $db->table('tournament_registrations')->where('id',$registration['id'])->update(['status'=>'checked_in','checked_in_at'=>date('Y-m-d H:i:s')]);
+        return $this->respond(['success'=>true,'checked_in'=>true]);
+    }
+
     public function book($id)
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');

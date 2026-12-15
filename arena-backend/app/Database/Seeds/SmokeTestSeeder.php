@@ -18,5 +18,10 @@ class SmokeTestSeeder extends Seeder
             'start_time'=>date('Y-m-d H:i:s',time()+3600),'room_id'=>'PRIVATE-ROOM','room_password'=>'PRIVATE-PASS',
             'room_reveal_at'=>date('Y-m-d H:i:s',time()+1800),
         ]);
+        $db->table('tournaments')->insert([
+            'game_id'=>$gameId,'mode_id'=>$modeId,'title'=>'CI Paid Gate Smoke Test Tournament',
+            'status'=>'registration_open','entry_fee_paise'=>1000,'max_participants'=>4,
+            'start_time'=>date('Y-m-d H:i:s',time()+7200),
+        ]);
     }
 }

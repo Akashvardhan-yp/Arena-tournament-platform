@@ -215,6 +215,8 @@ class Auth extends ResourceController
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $row=db_connect()->table('users u')->select('u.id,u.email,u.role,u.status,u.email_verified_at,p.username,p.avatar_url')->join('player_profiles p','p.user_id=u.id','left')->where('u.id',$uid)->get()->getRowArray();
-        return $row ? $this->respond(['user'=>$row]) : $this->failNotFound();
+        if(!$row) return $this->failNotFound();
+        $row['email_verified']=(bool)$row['email_verified_at'];
+        return $this->respond(['user'=>$row]);
     }
 }

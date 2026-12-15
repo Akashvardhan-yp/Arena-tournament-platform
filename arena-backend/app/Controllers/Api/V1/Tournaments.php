@@ -309,7 +309,7 @@ class Tournaments extends ResourceController
         return $this->respond(['success'=>true]);
     }
 
-    public function delete($id)
+    public function delete($id = null)
     {
         $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
         if($role!=='admin') return $this->failForbidden('Administrator access required.');

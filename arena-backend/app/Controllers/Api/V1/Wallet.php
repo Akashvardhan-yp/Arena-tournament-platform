@@ -9,6 +9,7 @@ class Wallet extends ResourceController
 
     private function requireLiveMoney()
     {
+        if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') return $this->fail('Verify your email before using wallet money features.',403);
         if (getenv('ARENA_LIVE_MONEY_ENABLED') !== 'true') {
             return $this->fail('Deposits and withdrawals are disabled until legal eligibility and merchant approval are confirmed.', 403);
         }

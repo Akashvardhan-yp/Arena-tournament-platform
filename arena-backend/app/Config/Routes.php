@@ -9,6 +9,7 @@ $routes->set404Override();
 $routes->setAutoRoute(false);
 $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static function(RouteCollection $routes):void{
     $routes->get('health','Health::index');
+    $routes->get('site','Website::index');
     $routes->post('auth/register','Auth::register');
     $routes->post('auth/login','Auth::login');
     $routes->post('auth/google','Auth::google');
@@ -35,6 +36,16 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->post('wallet/withdrawals','Wallet::createWithdrawal',['filter'=>'api-auth']);
     $routes->get('wallet/withdrawals','Wallet::withdrawals',['filter'=>'api-auth']);
     $routes->delete('wallet/withdrawals/(:num)','Wallet::cancelWithdrawal/$1',['filter'=>'api-auth']);
+    $routes->get('admin/site','AdminWebsite::settings',['filter'=>'api-auth:website_management']);
+    $routes->patch('admin/site/settings','AdminWebsite::updateSettings',['filter'=>'api-auth:website_management']);
+    $routes->patch('admin/site/contact','AdminWebsite::updateContact',['filter'=>'api-auth:website_management']);
+    $routes->post('admin/site/social-links','AdminWebsite::saveSocialLink',['filter'=>'api-auth:website_management']);
+    $routes->put('admin/site/social-links/(:num)','AdminWebsite::saveSocialLink/$1',['filter'=>'api-auth:website_management']);
+    $routes->post('admin/site/social-accounts','AdminWebsite::saveSocialAccount',['filter'=>'api-auth:website_management']);
+    $routes->put('admin/site/social-accounts/(:num)','AdminWebsite::saveSocialAccount/$1',['filter'=>'api-auth:website_management']);
+    $routes->post('admin/site/faqs','AdminWebsite::saveFaq',['filter'=>'api-auth:website_management']);
+    $routes->put('admin/site/faqs/(:num)','AdminWebsite::saveFaq/$1',['filter'=>'api-auth:website_management']);
+    $routes->post('admin/site/app-versions','AdminWebsite::saveAppVersion',['filter'=>'api-auth:website_management']);
     $routes->get('admin/staff','StaffAdmin::index',['filter'=>'api-auth']);
     $routes->post('admin/staff','StaffAdmin::create',['filter'=>'api-auth']);
     $routes->get('partner-program/status','PartnerProgram::status',['filter'=>'api-auth']);

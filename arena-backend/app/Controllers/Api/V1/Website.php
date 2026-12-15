@@ -11,14 +11,20 @@ class Website extends ResourceController
         $settings=$db->table('site_settings')->where('id',1)->get()->getRowArray();
         $games=$db->table('site_games sg')->select('g.id,g.name,g.slug,g.icon_url,g.banner_url,g.description')->join('games g','g.id=sg.game_id')->where('sg.is_active',1)->where('g.is_active',1)->orderBy('sg.sort_order')->get()->getResultArray();
         if(!$games) $games=$db->table('games')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray();
+        foreach($games as &$game) { $game['icon']=$game['icon_url']??null; $game['image_url']=$game['banner_url']??null; }
         $tournaments=$db->table('tournaments t')->select('t.id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.max_participants,t.registered_count,t.start_time,t.is_featured,t.is_igl,g.name AS game_name')->join('games g','g.id=t.game_id')->whereIn('t.status',['upcoming','registration_open','full'])->orderBy('t.start_time')->limit(20)->get()->getResultArray();
         $featured=$db->table('featured_tournament f')->select('t.id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.start_time,g.name AS game_name')->join('tournaments t','t.id=f.tournament_id')->join('games g','g.id=t.game_id')->where('f.id',1)->get()->getRowArray();
         $app=$db->table('app_versions')->where('platform','android')->where('is_active',1)->orderBy('version_code','DESC')->get()->getRowArray();
+        if($app && !empty($app['download_url'])) { $settings['hero_primary_cta_label']='Download APK'; $settings['hero_primary_cta_url']=$app['download_url']; }
         return $this->respond([
             'site'=>$settings,
             'games'=>$games,
             'tournaments'=>$tournaments,
             'featured_tournament'=>$featured,
+            'partner_program'=>$db->table('partner_program')->where('id',1)->get()->getResultArray(),
+            'tournament_categories'=>$db->table('tournament_categories')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
+            'recommended_features'=>$db->table('recommended_features')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
+            'other_platforms_drawbacks'=>$db->table('other_platforms_drawbacks')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
             'trust_badges'=>$db->table('trust_badges')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
             'stat_tiles'=>$db->table('stat_tiles')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
             'faqs'=>$db->table('faq_items')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
@@ -27,7 +33,7 @@ class Website extends ResourceController
             'contact'=>$db->table('contact_info')->where('id',1)->get()->getRowArray(),
             'partners'=>$db->table('partners')->where('status','active')->orderBy('name')->get()->getResultArray(),
             'partner_benefits'=>$db->table('partner_benefits')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
-            'latest_android'=>$app?['version_name'=>$app['version_name'],'version_code'=>(int)$app['version_code'],'download_url'=>$app['download_url'],'release_notes'=>$app['release_notes'],'mandatory'=>(bool)$app['is_mandatory']]:null,
+            'latest_android'=>$app?['version_name'=>$app['version_name'],'version_label'=>$app['version_name'],'version_code'=>(int)$app['version_code'],'download_url'=>$app['download_url'],'release_notes'=>$app['release_notes'],'mandatory'=>(bool)$app['is_mandatory']]:null,
         ]);
     }
 }

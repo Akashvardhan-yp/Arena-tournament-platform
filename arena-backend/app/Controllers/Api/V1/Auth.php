@@ -19,7 +19,7 @@ class Auth extends ResourceController
         $db->table('users')->insert(['email'=>$email,'password_hash'=>password_hash($password,PASSWORD_DEFAULT),'role'=>'player','status'=>'active']);
         $userId = (int)$db->insertID();
         $db->table('player_profiles')->insert(['user_id'=>$userId,'username'=>$username]);
-        $db->table('wallet_accounts')->insert(['user_id'=>$userId,'balance_paise'=>0]);
+        $db->table('wallet_accounts')->insert(['user_id'=>$userId,'deposit_paise'=>0,'winnings_paise'=>0,'bonus_paise'=>0]);
         if ($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Account creation failed.'); }
         $db->transCommit();
         return $this->respondCreated(['user'=>['id'=>$userId,'email'=>$email,'username'=>$username],'message'=>'Account created. Sign in to continue.']);

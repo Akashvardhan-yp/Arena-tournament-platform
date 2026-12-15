@@ -278,10 +278,10 @@ class Tournaments extends ResourceController
             $db->table('tournament_registration_slots')->where('id',(int)$slot['id'])->delete();
             $remaining=$db->table('tournament_registration_slots')->where('registration_id',$registrationId)->countAllResults();
             if($remaining===0) $db->table('tournament_registrations')->where('id',$registrationId)->delete();
-            if($db->transStatus()===false) throw new \\RuntimeException('Could not free tournament slot');
+            if($db->transStatus()===false) throw new \RuntimeException('Could not free tournament slot');
             $db->transCommit();
             return $this->respond(['success'=>true,'tournament_id'=>(int)$id,'slot_number'=>(int)$slotNumber,'registration_removed'=>$remaining===0,'refund_issued'=>false]);
-        } catch(\\Throwable $e) {
+        } catch(\Throwable $e) {
             $db->transRollback(); log_message('error','Admin slot release failed: '.$e->getMessage());
             return $this->failServerError('Could not free tournament slot.');
         }

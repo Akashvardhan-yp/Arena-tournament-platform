@@ -47,7 +47,7 @@ class ZapupiPayments extends ResourceController
         $data=$this->request->getJSON(true)??[];
         $amount=(int)($data['amount_paise']??0);
         $db=db_connect();
-        $limits=$db->query('SELECT min_deposit_paise,max_deposit_paise FROM economy_settings WHERE id=1')->getRowArray();
+        $limits=$db->query('SELECT min_deposit_paise,max_deposit_paise,deposit_fee_basis_points FROM economy_settings WHERE id=1')->getRowArray();
         if($amount<(int)$limits['min_deposit_paise'] || $amount>(int)$limits['max_deposit_paise']) return $this->failValidationErrors('Deposit amount is outside the configured limits.');
         $gateway=$db->table('payment_gateway_settings')->where('provider','zapupi')->where('is_active',1)->where('mode','live')->where('supports_deposits',1)->orderBy('is_primary','DESC')->get()->getRowArray();
         if(!$gateway) return $this->fail('No active live ZapUPI gateway is configured.',503);
@@ -56,7 +56,8 @@ class ZapupiPayments extends ResourceController
 
         $base= rtrim((string)getenv('ARENA_API_BASE_URL'),'/');
         if(!$base) return $this->fail('ARENA_API_BASE_URL is not configured on the server.',503);
-        $db->table('deposit_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'net_amount_paise'=>$amount,'method'=>'gateway','status'=>'pending','gateway_provider'=>'zapupi']);
+        $fee=(int)floor($amount*(int)$limits['deposit_fee_basis_points']/10000);
+        $db->table('deposit_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'fee_paise'=>$fee,'net_amount_paise'=>$amount-$fee,'method'=>'gateway','status'=>'pending','gateway_provider'=>'zapupi']);
         $depositId=(int)$db->insertID();
         $orderId='arena_'.$depositId;
         // Persist the provider order reference before the network call so an early

@@ -37,22 +37,30 @@ class PartnerProgram extends ResourceController
     }
     public function videos()
     {
-        $rows=db_connect()->table('partner_program_videos v')->select('v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.duration_seconds,v.view_count,v.like_count,v.comment_count,v.created_at,p.username,p.avatar_url')->join('player_profiles p','p.id=v.player_id')->where('v.status','published')->orderBy('v.created_at','DESC')->limit(100)->get()->getResultArray();
+        $rows=db_connect()->table('partner_program_videos v')->select('v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.duration_seconds,v.view_count,v.like_count,v.comment_count,v.created_at,p.username,p.avatar_url')->join('player_profiles p','p.id=v.player_id')->where('v.status','published')->groupStart()->where('v.expires_at',null)->orWhere('v.expires_at >',date('Y-m-d H:i:s'))->groupEnd()->orderBy('v.created_at','DESC')->limit(100)->get()->getResultArray();
         return $this->respond(['videos'=>$rows]);
     }
     public function uploadVideo()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);
+        if(!$pid) return $this->failNotFound('Player profile not found.');
+        $role=strtolower($this->request->getHeaderLine('X-Arena-Authenticated-Role'));
+        $isAdmin=$role==='admin';
         $db=db_connect(); $program=$db->table('partner_program')->where('id',1)->get()->getRowArray();
         if(!$program || !(int)$program['video_upload_enabled']) return $this->fail('Video uploads are currently disabled.',403);
-        $approved=$db->table('partner_program_applications')->where('player_id',$pid)->where('status','approved')->countAllResults()>0;
-        if(!$approved) return $this->failForbidden('Only admin-approved partner creators can upload videos.');
+        if(!$isAdmin) {
+            $approved=$db->table('partner_program_applications')->where('player_id',$pid)->where('status','approved')->countAllResults()>0;
+            if(!$approved) return $this->failForbidden('Only admin-approved active partner creators can upload videos.');
+            $recent=$db->table('partner_program_videos')->where('player_id',$pid)->where('uploaded_by_role','creator')->where('created_at >=',date('Y-m-d H:i:s',time()-172800))->countAllResults();
+            if($recent>0) return $this->fail('Creator uploads are limited to one every 2 days.',429);
+        }
         $d=$this->request->getJSON(true)??[]; $title=trim((string)($d['title']??'')); $url=trim((string)($d['video_url']??''));
         if(strlen($title)<3 || strlen($title)>180 || !filter_var($url,FILTER_VALIDATE_URL) || !str_starts_with($url,'https://')) return $this->failValidationErrors('Provide a title and secure HTTPS video URL.');
         $thumb=trim((string)($d['thumbnail_url']??''));
         if($thumb!=='' && (!filter_var($thumb,FILTER_VALIDATE_URL) || !str_starts_with($thumb,'https://'))) return $this->failValidationErrors('Thumbnail URL must use HTTPS.');
-        $db->table('partner_program_videos')->insert(['player_id'=>$pid,'title'=>$title,'description'=>substr((string)($d['description']??''),0,5000),'video_url'=>$url,'thumbnail_url'=>$thumb?:null,'duration_seconds'=>max(0,(int)($d['duration_seconds']??0)),'status'=>'pending']);
-        return $this->respondCreated(['id'=>(int)$db->insertID(),'status'=>'pending','message'=>'Video submitted for admin review.']);
+        $expiresAt=$isAdmin?null:date('Y-m-d H:i:s',time()+28*86400);
+        $db->table('partner_program_videos')->insert(['player_id'=>$pid,'title'=>$title,'description'=>substr((string)($d['description']??''),0,5000),'video_url'=>$url,'thumbnail_url'=>$thumb?:null,'duration_seconds'=>max(0,(int)($d['duration_seconds']??0)),'uploaded_by_role'=>$isAdmin?'admin':'creator','expires_at'=>$expiresAt,'status'=>'pending']);
+        return $this->respondCreated(['id'=>(int)$db->insertID(),'status'=>'pending','expires_at'=>$expiresAt,'message'=>'Video submitted for admin review.']);
     }
     public function like($videoId)
     {

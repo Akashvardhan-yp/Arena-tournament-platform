@@ -74,6 +74,9 @@ class AdminCompetition extends ResourceController
         $admin=$this->canPermission('tournament'); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[]; $db=db_connect();
         if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
+        foreach(['player_a_id','player_b_id'] as $field) {
+            if(!empty($d[$field]) && !$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',(int)$d[$field])->countAllResults()) return $this->failValidationErrors('Match participants must be registered players in this tournament.');
+        }
         $db->table('matches')->insert([
             'tournament_id'=>(int)$id,'round_number'=>max(1,(int)($d['round_number']??1)),
             'match_number'=>max(1,(int)($d['match_number']??1)),

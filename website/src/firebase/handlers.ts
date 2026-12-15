@@ -6,19 +6,24 @@ export const HANDLERS: Record<string, Handler> = {};
 type SiteData = Record<string, any>;
 let cachedSite: SiteData | null = null;
 let cachedAt = 0;
+let cachedForAdmin = false;
 let pendingSite: Promise<SiteData> | null = null;
+let pendingForAdmin = false;
 
 async function siteData(): Promise<SiteData> {
-  if (cachedSite && Date.now() - cachedAt < 1500) return cachedSite;
-  if (pendingSite) return pendingSite;
+  const adminSession = hasArenaToken();
+  if (cachedSite && cachedForAdmin === adminSession && Date.now() - cachedAt < 1500) return cachedSite;
+  if (pendingSite && pendingForAdmin === adminSession) return pendingSite;
+  pendingForAdmin = adminSession;
   pendingSite = (async () => {
     let data: SiteData;
-    if (hasArenaToken()) {
+    if (adminSession) {
       try { data = await apiRequest<SiteData>('admin/site'); }
       catch { data = await apiRequest<SiteData>('site'); }
     } else data = await apiRequest<SiteData>('site');
     cachedSite = data;
     cachedAt = Date.now();
+    cachedForAdmin = adminSession;
     return data;
   })();
   try { return await pendingSite; }

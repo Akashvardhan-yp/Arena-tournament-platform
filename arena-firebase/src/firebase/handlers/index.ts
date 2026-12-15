@@ -121,6 +121,12 @@ const direct: Record<string, Handler> = {
   loadPartnerProgramApplications: async () => get('admin/partner-program/applications', 'applications'),
   reviewPartnerProgramApplication: async p => post('admin/partner-program/applications/' + id(p, 'id', 'applicationId') + '/review', p),
   loadAllStoreProducts: async () => get('admin/store/products', 'products'),
+  loadTournamentSchedules: async () => get('admin/tournament-schedules', 'schedules'),
+  saveTournamentSchedule: async p => p?.id ? put('admin/tournament-schedules/' + id(p, 'id'), p) : post('admin/tournament-schedules', p),
+  deleteTournamentSchedule: async p => del('admin/tournament-schedules/' + id(p, 'id', 'scheduleId')),
+  generateScheduledTournaments: async p => post('admin/tournament-schedules/' + id(p, 'scheduleId', 'schedule_id') + '/generate', p),
+  generateDailyRuns: async p => post('admin/tournament-schedules/generate', p),
+  loadAllGameModes: async p => { const r: any = await get('admin/games', 'games'); return (r.find((g: any) => Number(g.id) === id(p, 'gameId', 'game_id'))?.modes || []); },
 };
 
 export const HANDLERS: Record<string, Handler> = new Proxy(direct, {

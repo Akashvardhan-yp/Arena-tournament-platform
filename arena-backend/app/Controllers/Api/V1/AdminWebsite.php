@@ -72,6 +72,13 @@ class AdminWebsite extends ResourceController
         $db=db_connect(); if($id) $db->table('social_media_accounts')->where('id',(int)$id)->update($row); else { $db->table('social_media_accounts')->insert($row); $id=(int)$db->insertID(); }
         return $this->respond(['success'=>true,'id'=>(int)$id]);
     }
+    public function deleteSocialAccount($id)
+    {
+        if(!$this->actor()) return $this->failForbidden('Website management permission required.');
+        db_connect()->table('social_media_accounts')->where('id',(int)$id)->update(['is_active'=>0]);
+        return $this->respond(['success'=>true]);
+    }
+
     public function saveFaq($id=null)
     {
         if(!$this->actor()) return $this->failForbidden('Website management permission required.');

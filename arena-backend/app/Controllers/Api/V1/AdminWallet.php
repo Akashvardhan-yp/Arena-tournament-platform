@@ -13,6 +13,18 @@ class AdminWallet extends ResourceController
         return (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
     }
 
+    private function approverId(): int
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        if($role==='admin') return $uid;
+        if($role!=='staff') return 0;
+        $db=db_connect();
+        $active=$db->table('staff_members')->where('user_id',$uid)->where('status','active')->countAllResults()>0;
+        $granted=$db->table('staff_permissions')->where('staff_user_id',$uid)->where('permission_key','wallet_approvals')->countAllResults()>0;
+        return ($active && $granted)?$uid:0;
+    }
+
     private function permissionActor(string $permission): int
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');

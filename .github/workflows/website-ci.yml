@@ -1,0 +1,37 @@
+name: Arena League Website CI
+on:
+  push:
+    branches:
+      - 'migration/**'
+    paths:
+      - 'website/**'
+      - 'arena-backend/**'
+      - '.github/workflows/website-ci.yml'
+  pull_request:
+    paths:
+      - 'website/**'
+      - 'arena-backend/**'
+      - '.github/workflows/website-ci.yml'
+permissions:
+  contents: read
+jobs:
+  website:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: website
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: website/package.json
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+      - name: TypeScript check
+        run: npm run typecheck
+      - name: Build website
+        env:
+          VITE_ARENA_API_URL: https://api.arenaleague.in
+        run: npm run build

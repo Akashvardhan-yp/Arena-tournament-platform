@@ -2612,7 +2612,7 @@ export const core: Record<string, Handler> = {
 
   // ---------------- admin wallet + gateways ----------------
   recordCashDeposit: async (p, c) => {
-    adminOnly(c);
+    requirePermission(c, 'wallet_approvals');
     return call('recordCashDeposit', {
       playerEmail: String(p.playerEmail || '').trim().toLowerCase(),
       amount: Number(p.amount),

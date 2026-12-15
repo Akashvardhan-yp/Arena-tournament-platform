@@ -34,4 +34,6 @@ jobs:
       - name: PHP syntax checks
         run: find app public -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Verify CodeIgniter routes bootstrap
-        run: php spark routes
+        env:
+          CI_ENVIRONMENT: development
+        run: php -d display_errors=1 -d error_reporting=-1 spark routes --no-header

@@ -2,7 +2,7 @@
 // The existing React screens and action files remain intact while actions are served by the PHP API.
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { HANDLERS, type Ctx } from './handlers';
-import { apiRequest, arenaLogout, arenaMe, cacheArenaUser, clearArenaSession, getCachedArenaUser, hasArenaToken, type ArenaApiUser } from './phpApi';
+import { arenaLogout, arenaMe, clearArenaSession, getCachedArenaUser, hasArenaToken, type ArenaApiUser } from './phpApi';
 
 type AppUser = {
   uid: string;

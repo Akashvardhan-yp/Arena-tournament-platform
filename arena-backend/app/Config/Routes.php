@@ -13,6 +13,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->post('auth/register','Auth::register');
     $routes->post('auth/login','Auth::login');
     $routes->post('auth/google','Auth::google');
+    $routes->get('auth/verify-email','Auth::verifyEmail');
     $routes->post('auth/verify-email','Auth::verifyEmail');
     $routes->post('auth/forgot-password','Auth::forgotPassword');
     $routes->post('auth/reset-password','Auth::resetPassword');

@@ -5,10 +5,22 @@ use CodeIgniter\RESTful\ResourceController;
 class AdminTournaments extends ResourceController
 {
     protected $format = 'json';
+    private function actorId(): int
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        if($role==='admin') return $uid;
+        if($role!=='staff') return 0;
+        $db=db_connect();
+        $active=$db->table('staff_members')->where('user_id',$uid)->where('status','active')->countAllResults()>0;
+        $granted=$db->table('staff_permissions')->where('staff_user_id',$uid)->where('permission_key','tournament')->countAllResults()>0;
+        return ($active && $granted)?$uid:0;
+    }
+
     public function cancel($id)
     {
-        $actor = (int) $this->request->getHeaderLine('X-Arena-Authenticated-User');
-        if ($this->request->getHeaderLine('X-Arena-Authenticated-Role') !== 'admin') return $this->failForbidden('Administrator access required.');
+        $actor = $this->actorId();
+        if (!$actor) return $this->failForbidden('Tournament permission required.');
         $db = db_connect();
         $db->transBegin();
         try {

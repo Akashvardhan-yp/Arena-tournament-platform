@@ -17,6 +17,7 @@ const put = (path: string, p: any = {}) => apiRequest(path, { method: 'PUT', bod
 const del = (path: string) => apiRequest(path, { method: 'DELETE' });
 const site = () => get('site');
 const adminSite = () => get('admin/site');
+const adminOrPublic = async (key: string) => { try { const r: any = await adminSite(); return r[key] || []; } catch { const r: any = await site(); return r[key] || []; } };
 
 const direct: Record<string, Handler> = {
   loadMyProfile: async () => { const r: any = await get('profile/me'); return r.profile ? [{ ...r.profile, status: r.profile.account_status }] : []; },
@@ -168,21 +169,21 @@ const direct: Record<string, Handler> = {
   reorderSocialMediaAccount: async p => put('admin/site/social-accounts/' + id(p,'id'),p),
   loadAppVersions: async () => adminSite().then((r: any) => r.versions || []),
   createAppVersion: async p => post('admin/site/app-versions',p),
-  loadContactInfo: async () => { const r: any = await site(); return r.contact ? [r.contact] : []; },
+  loadContactInfo: async () => { try { const r: any = await adminSite(); return r.contact ? [r.contact] : []; } catch { const r: any = await site(); return r.contact ? [r.contact] : []; } },
   saveContactInfo: async p => patch('admin/site/contact',p),
   loadSiteGames: async () => get('site').then((r: any) => r.games || []),
-  loadSocialLinks: async () => get('site').then((r: any) => r.social_links || []),
-  loadStatTiles: async () => get('site').then((r: any) => r.stat_tiles || []),
-  loadTrustBadges: async () => get('site').then((r: any) => r.trust_badges || []),
-  loadTournamentCategories: async () => get('site').then((r: any) => r.tournament_categories || []),
-  loadFeaturedTournament: async () => { const r: any = await site(); return r.featured_tournament ? [r.featured_tournament] : []; },
+  loadSocialLinks: async () => adminOrPublic('social_links'),
+  loadStatTiles: async () => adminOrPublic('stat_tiles'),
+  loadTrustBadges: async () => adminOrPublic('trust_badges'),
+  loadTournamentCategories: async () => adminOrPublic('tournament_categories'),
+  loadFeaturedTournament: async () => { try { const r: any = await adminSite(); return r.featured_tournament || []; } catch { const r: any = await site(); return r.featured_tournament ? [r.featured_tournament] : []; } },
   saveFeaturedTournament: async p => patch('admin/site/featured-tournament', p),
-  loadPartnerProgram: async () => get('site').then((r: any) => r.partner_program || []),
+  loadPartnerProgram: async () => adminOrPublic('partner_program'),
   savePartnerProgram: async p => patch('admin/site/partner-program', p),
-  loadPartnerBenefits: async () => get('site').then((r: any) => r.partner_benefits || []),
-  loadRecommendedFeatures: async () => get('site').then((r: any) => r.recommended_features || []),
-  loadOtherPlatformsDrawbacks: async () => get('site').then((r: any) => r.other_platforms_drawbacks || []),
-  loadLatestAppVersion: async () => { const r: any = await site(); return r.latest_android ? [r.latest_android] : []; },
+  loadPartnerBenefits: async () => adminOrPublic('partner_benefits'),
+  loadRecommendedFeatures: async () => adminOrPublic('recommended_features'),
+  loadOtherPlatformsDrawbacks: async () => adminOrPublic('other_platforms_drawbacks'),
+  loadLatestAppVersion: async () => { try { const r: any = await adminSite(); return (r.versions || []).filter((v: any) => v.platform==='android' && v.is_active).slice(0,1); } catch { const r: any = await site(); return r.latest_android ? [r.latest_android] : []; } },
   loadActivePartners: async () => get('site').then((r: any) => r.partners || []),
   loadAllPlayers: async () => get('admin/players', 'players'),
   updatePlayerStatus: async p => patch('admin/players/' + id(p, 'userId', 'user_id', 'id') + '/status', p),

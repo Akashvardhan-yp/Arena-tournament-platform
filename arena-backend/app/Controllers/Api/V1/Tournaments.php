@@ -36,6 +36,37 @@ class Tournaments extends ResourceController
         return $this->respond(['tournament'=>$t,'is_registered'=>(bool)$registration,'registration'=>$registration,'slots'=>$slots,'room_visible'=>$roomVisible]);
     }
 
+    public function matches($id)
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $admin=$this->request->getHeaderLine('X-Arena-Authenticated-Role')==='admin';
+        $db=db_connect();
+        if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
+        $registration=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
+        if(!$admin && !$registration) return $this->failForbidden('Tournament match details are available to registered players.');
+        $rows=$db->table('matches')->where('tournament_id',(int)$id)->orderBy('round_number','ASC')->orderBy('match_number','ASC')->limit(200)->get()->getResultArray();
+        foreach($rows as &$match) {
+            $roomId=$match['room_id']??null;
+            $roomPassword=$match['room_password']??null;
+            $revealAt=!empty($match['scheduled_at'])?strtotime($match['scheduled_at'])-15*60:null;
+            $visible=$admin || ($registration && $revealAt!==null && $revealAt<=time());
+            unset($match['room_id'],$match['room_password']);
+            if($visible) {
+                $match['room_id']=$roomId;
+                $match['room_password']=$roomPassword;
+            }
+            $match['room_visible']=(bool)$visible;
+            $match['results']=$db->table('match_results r')
+                ->select('r.user_id,p.username,r.rank_position,r.kills,r.points')
+                ->join('player_profiles p','p.user_id=r.user_id','left')
+                ->where('r.match_id',(int)$match['id'])
+                ->orderBy('r.rank_position','ASC')
+                ->get()->getResultArray();
+        }
+        unset($match);
+        return $this->respond(['matches'=>$rows]);
+    }
+
     public function holdSlots($id)
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');

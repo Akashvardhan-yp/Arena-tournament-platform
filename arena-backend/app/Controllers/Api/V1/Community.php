@@ -52,7 +52,7 @@ class Community extends ResourceController
         $db=db_connect();
         $profile=$db->table('player_profiles')->where('user_id',$uid)->get()->getRowArray();
         if(!$profile) return $this->failNotFound('Player profile not found.');
-        $isAdmin=in_array($role,['admin','moderator'],true);
+        $isAdmin=in_array($role,['admin','moderator','staff'],true); // Staff reaches this route only with the community grant.
         if(!$isAdmin) {
             $approved=$db->table('partner_program_applications')->where('player_id',(int)$profile['id'])->where('status','approved')->countAllResults()>0;
             if(!$approved) return $this->failForbidden('Only admin-approved partner creators can publish creator feed posts.');

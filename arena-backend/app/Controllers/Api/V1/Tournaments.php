@@ -267,6 +267,26 @@ class Tournaments extends ResourceController
         return $this->respond(['results'=>$rows]);
     }
 
+    public function freeSlot($id,$slotNumber)
+    {
+        $db=db_connect();
+        $db->transBegin();
+        try {
+            $slot=$db->query('SELECT * FROM tournament_registration_slots WHERE tournament_id=? AND slot_number=? FOR UPDATE',[(int)$id,(int)$slotNumber])->getRowArray();
+            if(!$slot) { $db->transRollback(); return $this->failNotFound('Booked slot not found.'); }
+            $registrationId=(int)$slot['registration_id'];
+            $db->table('tournament_registration_slots')->where('id',(int)$slot['id'])->delete();
+            $remaining=$db->table('tournament_registration_slots')->where('registration_id',$registrationId)->countAllResults();
+            if($remaining===0) $db->table('tournament_registrations')->where('id',$registrationId)->delete();
+            if($db->transStatus()===false) throw new \\RuntimeException('Could not free tournament slot');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'tournament_id'=>(int)$id,'slot_number'=>(int)$slotNumber,'registration_removed'=>$remaining===0,'refund_issued'=>false]);
+        } catch(\\Throwable $e) {
+            $db->transRollback(); log_message('error','Admin slot release failed: '.$e->getMessage());
+            return $this->failServerError('Could not free tournament slot.');
+        }
+    }
+
     public function reserveAllSlots($id)
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');

@@ -13,18 +13,25 @@ class Website extends ResourceController
         if(!$games) $games=$db->table('games')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray();
         foreach($games as &$game) { $game['icon']=$game['icon_url']??null; $game['image_url']=$game['banner_url']??null; }
         $tournaments=$db->table('tournaments t')->select('t.id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.max_participants,t.registered_count,t.start_time,t.is_featured,t.is_igl,g.name AS game_name')->join('games g','g.id=t.game_id')->whereIn('t.status',['upcoming','registration_open','full'])->orderBy('t.start_time')->limit(20)->get()->getResultArray();
-        $featured=$db->table('featured_tournament f')->select('t.id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.start_time,g.name AS game_name')->join('tournaments t','t.id=f.tournament_id')->join('games g','g.id=t.game_id')->where('f.id',1)->get()->getRowArray();
+        $featured=$db->table('featured_tournament f')->select('t.id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.start_time,t.registered_count,t.max_participants,g.name AS game_name')->join('tournaments t','t.id=f.tournament_id')->join('games g','g.id=t.game_id')->where('f.id',1)->get()->getRowArray();
+        if($featured) { $featured['prize_pool']=number_format(((int)$featured['prize_pool_paise'])/100,2,'.',''); $featured['entry_fee']=number_format(((int)$featured['entry_fee_paise'])/100,2,'.',''); $featured['players_joined']=(int)$featured['registered_count']; $featured['players_capacity']=(int)$featured['max_participants']; $featured['starts_at']=$featured['start_time']; $featured['is_live']=$featured['status']==='live'; }
         $app=$db->table('app_versions')->where('platform','android')->where('is_active',1)->orderBy('version_code','DESC')->get()->getRowArray();
+        $program=$db->table('partner_program')->where('id',1)->get()->getRowArray();
+        if($program) { $program['headline']=$program['headline']?:$program['title']; $program['cta_label']=$program['cta_label']?:'Apply Now'; $program['cta_url']=$program['cta_url']?:'#partner'; }
+        $recommended=$db->table('recommended_features')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray();
+        foreach($recommended as &$item) $item['label']=$item['title'];
+        $drawbacks=$db->table('other_platforms_drawbacks')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray();
+        foreach($drawbacks as &$item) $item['label']=$item['title'];
         if($app && !empty($app['download_url'])) { $settings['hero_primary_cta_label']='Download APK'; $settings['hero_primary_cta_url']=$app['download_url']; }
         return $this->respond([
             'site'=>$settings,
             'games'=>$games,
             'tournaments'=>$tournaments,
             'featured_tournament'=>$featured,
-            'partner_program'=>$db->table('partner_program')->where('id',1)->get()->getResultArray(),
+            'partner_program'=>$program?[$program]:[],
             'tournament_categories'=>$db->table('tournament_categories')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
-            'recommended_features'=>$db->table('recommended_features')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
-            'other_platforms_drawbacks'=>$db->table('other_platforms_drawbacks')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
+            'recommended_features'=>$recommended,
+            'other_platforms_drawbacks'=>$drawbacks,
             'trust_badges'=>$db->table('trust_badges')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
             'stat_tiles'=>$db->table('stat_tiles')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
             'faqs'=>$db->table('faq_items')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),

@@ -1,0 +1,83 @@
+<?php
+namespace App\Controllers\Api\V1;
+use CodeIgniter\RESTful\ResourceController;
+
+class ArenaPass extends ResourceController
+{
+    protected $format='json';
+    private function playerId(int $uid): int
+    {
+        $r=db_connect()->table('player_profiles')->select('id')->where('user_id',$uid)->get()->getRowArray();
+        return (int)($r['id']??0);
+    }
+    public function plans()
+    {
+        $db=db_connect(); $plans=$db->table('arena_pass_plans')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray();
+        foreach($plans as &$plan) $plan['durations']=$db->table('arena_pass_plan_durations')->where('plan_id',$plan['id'])->where('is_active',1)->orderBy('duration_months')->get()->getResultArray();
+        return $this->respond(['plans'=>$plans]);
+    }
+    public function status()
+    {
+        $pid=$this->playerId((int)$this->request->getHeaderLine('X-Arena-Authenticated-User'));
+        $row=db_connect()->table('arena_pass_subscriptions s')->select('s.*,p.name AS plan_name,p.discount_percent,p.discount_cap_paise,p.early_access_minutes')->join('arena_pass_plans p','p.id=s.plan_id')->where('s.player_id',$pid)->where('s.status','active')->orderBy('s.id','DESC')->get()->getRowArray();
+        return $this->respond(['subscription'=>$row]);
+    }
+    public function coupons()
+    {
+        $pid=$this->playerId((int)$this->request->getHeaderLine('X-Arena-Authenticated-User'));
+        $rows=db_connect()->table('pass_coupons')->where('player_id',$pid)->orderBy('id','DESC')->limit(100)->get()->getResultArray();
+        return $this->respond(['coupons'=>$rows]);
+    }
+    public function subscribe()
+    {
+        if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true' || getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Verified email and live-money approval are required for Arena Pass purchase.',403);
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);
+        $d=$this->request->getJSON(true)??[]; $planId=(int)($d['plan_id']??0); $months=max(1,min(12,(int)($d['duration_months']??1)));
+        $key=trim($this->request->getHeaderLine('Idempotency-Key'));
+        if($planId<1 || strlen($key)<8 || strlen($key)>100) return $this->failValidationErrors('Plan and Idempotency-Key are required.');
+        $db=db_connect(); $old=$db->table('idempotency_keys')->where('user_id',$uid)->where('idempotency_key',$key)->get()->getRowArray();
+        if($old && $old['response_json']) return $this->respond(json_decode($old['response_json'],true));
+        $plan=$db->table('arena_pass_plans')->where('id',$planId)->where('is_active',1)->get()->getRowArray();
+        if(!$plan) return $this->failNotFound('Arena Pass plan not found.');
+        $duration=$db->table('arena_pass_plan_durations')->where('plan_id',$planId)->where('duration_months',$months)->where('is_active',1)->get()->getRowArray();
+        $price=(int)($duration['price_paise']??($months==1?$plan['price_paise']:0));
+        if($price<1) return $this->failValidationErrors('Selected subscription duration is not configured.');
+        $db->transBegin();
+        try {
+            if($db->table('arena_pass_subscriptions')->where('player_id',$pid)->where('status','active')->countAllResults()>0) { $db->transRollback(); return $this->fail('An active Arena Pass subscription already exists.',409); }
+            $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
+            if(!$wallet || $wallet['status']!=='active') { $db->transRollback(); return $this->fail('Wallet unavailable.',409); }
+            $spendable=(int)$wallet['deposit_paise']+(int)$wallet['winnings_paise'];
+            if($spendable<$price) { $db->transRollback(); return $this->fail('Insufficient spendable wallet balance.',409); }
+            $deposit=min((int)$wallet['deposit_paise'],$price); $winnings=$price-$deposit;
+            $newDeposit=(int)$wallet['deposit_paise']-$deposit; $newWinnings=(int)$wallet['winnings_paise']-$winnings;
+            $total=$newDeposit+$newWinnings+(int)$wallet['bonus_paise'];
+            $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['deposit_paise'=>$newDeposit,'winnings_paise'=>$newWinnings]);
+            $end=(new \DateTimeImmutable())->modify('+'.$months.' months')->format('Y-m-d H:i:s');
+            $db->table('arena_pass_subscriptions')->insert(['player_id'=>$pid,'plan_id'=>$planId,'status'=>'active','current_period_end'=>$end,'streak_months'=>$months]);
+            $subscriptionId=(int)$db->insertID();
+            $count=max(0,min(24,(int)$plan['monthly_coupon_count']*$months));
+            for($i=0;$i<$count;$i++) {
+                $code='AL'.strtoupper(bin2hex(random_bytes(6)));
+                $db->table('pass_coupons')->insert(['player_id'=>$pid,'subscription_id'=>$subscriptionId,'code'=>$code,'value_paise'=>(int)$plan['monthly_coupon_value_paise'],'status'=>'available','expires_at'=>$end]);
+            }
+            $db->table('wallet_ledger')->insert(['wallet_account_id'=>$wallet['id'],'user_id'=>$uid,'entry_type'=>'shop_purchase','amount_paise'=>-$price,'balance_after_paise'=>$total,'deposit_delta_paise'=>-$deposit,'winnings_delta_paise'=>-$winnings,'bonus_delta_paise'=>0,'reference_type'=>'arena_pass_subscription','reference_id'=>$subscriptionId,'idempotency_key'=>'ap:'.hash('sha256',$key),'description'=>'Arena Pass subscription purchase']);
+            $payload=['success'=>true,'subscription_id'=>$subscriptionId,'current_period_end'=>$end,'coupons_issued'=>$count];
+            $db->table('idempotency_keys')->insert(['user_id'=>$uid,'idempotency_key'=>$key,'operation'=>'arena_pass_subscribe','response_json'=>json_encode($payload)]);
+            if($db->transStatus()===false) throw new \RuntimeException('Arena Pass purchase failed');
+            $db->transCommit();
+            return $this->respondCreated($payload);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Arena Pass purchase failed: '.$e->getMessage());
+            return $this->failServerError('Could not purchase Arena Pass.');
+        }
+    }
+    public function cancelAtPeriodEnd()
+    {
+        $pid=$this->playerId((int)$this->request->getHeaderLine('X-Arena-Authenticated-User'));
+        $db=db_connect(); $sub=$db->table('arena_pass_subscriptions')->where('player_id',$pid)->where('status','active')->get()->getRowArray();
+        if(!$sub) return $this->failNotFound('Active subscription not found.');
+        $db->table('arena_pass_subscriptions')->where('id',$sub['id'])->update(['cancel_at_period_end'=>1]);
+        return $this->respond(['success'=>true,'cancel_at_period_end'=>true,'access_until'=>$sub['current_period_end']]);
+    }
+}

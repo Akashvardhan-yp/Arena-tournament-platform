@@ -29,6 +29,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('wallet/deposits','Wallet::deposits',['filter'=>'api-auth']);
     $routes->post('wallet/withdrawals','Wallet::createWithdrawal',['filter'=>'api-auth']);
     $routes->get('wallet/withdrawals','Wallet::withdrawals',['filter'=>'api-auth']);
+    $routes->delete('wallet/withdrawals/(:num)','Wallet::cancelWithdrawal/$1',['filter'=>'api-auth']);
     $routes->get('admin/staff','StaffAdmin::index',['filter'=>'api-auth']);
     $routes->post('admin/staff','StaffAdmin::create',['filter'=>'api-auth']);
     $routes->put('admin/staff/(:num)/permissions','StaffAdmin::updatePermissions/$1',['filter'=>'api-auth']);

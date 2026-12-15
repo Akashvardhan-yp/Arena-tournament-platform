@@ -31,9 +31,11 @@ class Tournaments extends ResourceController
         $roomVisible=$admin || ($registration && $reveal && $reveal<=date('Y-m-d H:i:s'));
         $roomId=$t['room_id']??null; $roomPassword=$t['room_password']??null;
         $slots=$db->table('tournament_registration_slots')->select('slot_number,in_game_name,team_index,team_slot')->where('tournament_id',(int)$id)->orderBy('slot_number')->get()->getResultArray();
+        $reserved=$db->table('tournament_reserved_slots')->select('slot_number,team_index,team_slot,reason')->where('tournament_id',(int)$id)->orderBy('slot_number')->get()->getResultArray();
+        $locks=$db->table('tournament_slot_locks')->select('slot_number,expires_at')->where('tournament_id',(int)$id)->where('expires_at >',date('Y-m-d H:i:s'))->where('user_id !=',$uid)->get()->getResultArray();
         unset($t['room_id'],$t['room_password']);
         if($roomVisible) { $t['room_id']=$roomId; $t['room_password']=$roomPassword; }
-        return $this->respond(['tournament'=>$t,'is_registered'=>(bool)$registration,'registration'=>$registration,'slots'=>$slots,'room_visible'=>$roomVisible]);
+        return $this->respond(['tournament'=>$t,'is_registered'=>(bool)$registration,'registration'=>$registration,'slots'=>$slots,'reserved_slots'=>$reserved,'locked_slots'=>$locks,'room_visible'=>$roomVisible]);
     }
 
     public function matches($id)
@@ -79,7 +81,8 @@ class Tournaments extends ResourceController
             if(!$t || !in_array($t['status'],['upcoming','registration_open','live'],true) || (int)$t['max_participants']<max($slots)) { $db->transRollback(); return $this->fail('Tournament is not accepting these slots.',409); }
             $ph=implode(',',array_fill(0,count($slots),'?'));
             $occupied=$db->query("SELECT slot_number FROM tournament_registration_slots WHERE tournament_id=? AND slot_number IN ($ph) FOR UPDATE",array_merge([(int)$id],$slots))->getResultArray();
-            if($occupied) { $db->transRollback(); return $this->fail('One or more selected slots are already booked.',409); }
+            $reserved=$db->query("SELECT slot_number FROM tournament_reserved_slots WHERE tournament_id=? AND slot_number IN ($ph) FOR UPDATE",array_merge([(int)$id],$slots))->getResultArray();
+            if($occupied || $reserved) { $db->transRollback(); return $this->fail('One or more selected slots are already booked.',409); }
             $expires=date('Y-m-d H:i:s',time()+300);
             foreach($slots as $slot) {
                 $lock=$db->query('SELECT * FROM tournament_slot_locks WHERE tournament_id=? AND slot_number=? FOR UPDATE',[(int)$id,$slot])->getRowArray();

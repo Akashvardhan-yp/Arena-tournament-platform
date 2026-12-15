@@ -2508,7 +2508,7 @@ export const core: Record<string, Handler> = {
     const w = (await one('wallets', pr.id)) ?? {};
     const deposit = +w.deposit || 0, winnings = +w.winnings || 0, bonus = +w.bonus || 0;
     // `balance` stays the spendable total so existing screens (header chip, entry checks) keep working.
-    return [{ balance: deposit + winnings + bonus, deposit_balance: deposit, winnings_balance: winnings, bonus_balance: bonus, withdrawable: 0 }];
+    return [{ balance: deposit + winnings + bonus, deposit_balance: deposit, winnings_balance: winnings, bonus_balance: bonus, withdrawable: winnings }];
   },
   loadWalletDailyActivity: async (p, c) => {
     const pr = await me(c);
@@ -2530,30 +2530,48 @@ export const core: Record<string, Handler> = {
     return [{ tier_key: 'normal', tier_name: 'Normal', daily_amount_cap: capAmt, daily_request_cap: capCnt, daily_used: used.length,
       daily_amount_used: amt, daily_remaining_requests: Math.max(capCnt - used.length, 0), daily_remaining_amount: Math.max(capAmt - amt, 0), can_withdraw: false }];
   },
-  createWalletRequest: async () => {
-    throw new Error('Cash withdrawals are disabled for India pending legal review. Contact support about any existing balance.');
+  createWalletRequest: async (p, c) => {
+    const result = await call('requestWithdrawal', {
+      amount: p.amount, payoutMethod: p.payoutMethod || 'upi',
+      upiId: p.upiId || null, gmail: p.gmail || null,
+      name: p.name || null, referenceNote: p.referenceNote || null,
+    });
+    return result;
   },
-  cancelWithdrawalRequest: async () => {
-    throw new Error('Withdrawal requests are not available in this build. Contact support for existing requests.');
-  },
+  cancelWithdrawalRequest: async (p) => call('cancelWithdrawal', { id: Number(p.transactionId) }),
+  completeDueTransfers: async () => [],
   completeDueTransfers: async () => [],
 
-  // ---------------- cash deposits disabled for India compliance ----------------
-  loadDepositModeSetting: async () => [{ id: 'deposit_mode', deposit_mode: 'disabled' }],
-  updateDepositModeSetting: async () => {
-    throw new Error('Cash deposits and payment gateways cannot be enabled for Indian users pending legal review.');
+  // ---------------- secure deposits and payment methods ----------------
+  loadDepositModeSetting: async () => {
+    const setting = await one('settings', 'deposit_mode');
+    return [{ id: 'deposit_mode', deposit_mode: setting?.deposit_mode || 'disabled', updated_at: setting?.updated_at || null }];
+  },
+  updateDepositModeSetting: async (p, c) => {
+    adminOnly(c);
+    return call('updateDepositMode', { depositMode: String(p.depositMode || 'disabled') });
   },
   reserveDepositUpi: async () => {
-    throw new Error('Cash deposits are disabled for India pending legal review.');
+    const selected = await call('pickUpi', {});
+    return selected ? [selected] : [];
   },
   reserveDepositGateway: async () => {
-    throw new Error('Cash deposits are disabled for India pending legal review.');
+    const selected = await call('pickGateway', {});
+    return selected ? [selected] : [];
   },
-  createDepositRequest: async () => {
-    throw new Error('Cash deposits are disabled for India pending legal review.');
+  createDepositRequest: async (p) => {
+    const method = p.isManualUpi ? 'manual_upi' : 'gateway';
+    const result = await call('submitDeposit', {
+      method, amount: p.amount, clientRef: p.clientRef,
+      payerUpiId: p.payerUpiId || null, utrNumber: p.utrNumber || null,
+      upiId: p.upiId || null, paymentGatewayId: p.paymentGatewayId || null,
+      sessionExpiresAt: p.sessionExpiresAt || null,
+    });
+    return result ? [result] : [];
   },
-  reviewDepositRequest: async () => {
-    throw new Error('Cash deposit approvals are disabled for India pending legal review.');
+  reviewDepositRequest: async (p, c) => {
+    requirePermission(c, 'wallet_approvals');
+    return call('reviewDeposit', { id: Number(p.id), status: p.status });
   },
 
   // ---------------- daily quest reward approval (Spark-safe manual review) ----------------
@@ -2620,18 +2638,32 @@ export const core: Record<string, Handler> = {
     return tx.filter(t => ['deposit', 'withdrawal'].includes(t.type) && (!p.status || t.status === p.status))
       .map(t => ({ ...t, username: by.get(t.player_id)?.username, user_email: by.get(t.player_id)?.user_email, matches_since_deposit: 0 }));
   },
-  reviewWalletRequest: async () => {
-    throw new Error('Cash withdrawal approvals are disabled for India pending legal review.');
+  reviewWalletRequest: async (p, c) => {
+    requirePermission(c, 'wallet_approvals');
+    return call('reviewWithdrawal', {
+      id: Number(p.id), status: p.status, redeemCode: p.redeemCode || null,
+    });
   },
-  loadAllPaymentGatewaySettings: async (p, c) => { adminOnly(c); return (await rows('payment_gateway_settings')).sort((a, b) => a.sort_order - b.sort_order).map(g => ({ ...g, api_key: '', api_key_present: !!g.api_key })); },
-  createPaymentGatewaySetting: async () => {
-    throw new Error('Payment gateway setup is disabled for Indian users pending legal review.');
+  loadAllPaymentGatewaySettings: async (p, c) => {
+    adminOnly(c);
+    return (await rows('payment_gateway_settings'))
+      .sort((a, b) => (+a.sort_order || 0) - (+b.sort_order || 0))
+      .map(g => ({
+        ...g, api_key: '', api_secret: '',
+        api_key_present: !!g.api_key, api_secret_present: !!g.api_secret,
+      }));
   },
-  updatePaymentGatewaySetting: async () => {
-    throw new Error('Payment gateway setup is disabled for Indian users pending legal review.');
+  createPaymentGatewaySetting: async (p, c) => {
+    adminOnly(c);
+    return call('savePaymentGatewaySetting', p);
   },
-  setPaymentGatewaySettingActive: async () => {
-    throw new Error('Payment gateway activation is disabled for Indian users pending legal review.');
+  updatePaymentGatewaySetting: async (p, c) => {
+    adminOnly(c);
+    return call('savePaymentGatewaySetting', p);
+  },
+  setPaymentGatewaySettingActive: async (p, c) => {
+    adminOnly(c);
+    return call('setPaymentGatewaySettingActive', { id: p.id, isActive: !!p.isActive });
   },
   loadPaymentGatewayRotationSetting: singleton('gateway_rotation', { rotate_usage: false }),
   updatePaymentGatewayRotationSetting: async (p, c) => {
@@ -2645,66 +2677,14 @@ export const core: Record<string, Handler> = {
   },
   setPaymentGatewaySettingPrimary: async (p, c) => {
     adminOnly(c);
-    const all = await rows('payment_gateway_settings');
-    const id = String(p.id);
-    const target = all.find(g => String(g.id) === id);
-    if (!target?.is_active || !target.supports_deposits) throw new Error('Choose an active gateway that supports deposits.');
-    const refs = all.map(g => doc(db, 'payment_gateway_settings', String(g.id)));
-    await runTransaction(db, async tx => {
-      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
-      const selected = snapshots.find(s => s.id === id);
-      if (!selected?.exists() || selected.data().is_active !== true || selected.data().supports_deposits !== true) {
-        throw new Error('The selected deposit gateway is no longer active.');
-      }
-      snapshots.forEach((snapshot, index) => {
-        if (snapshot.exists()) tx.update(refs[index], { is_primary: snapshot.id === id, updated_at: new Date().toISOString() });
-      });
-    });
+    return call('setPaymentGatewaySettingPrimary', { id: p.id });
   },
-  setPaymentGatewaySettingPrimaryPayout: async (p, c) => {
-    adminOnly(c);
-    const all = await rows('payment_gateway_settings');
-    const id = String(p.id);
-    const target = all.find(g => String(g.id) === id);
-    if (!target?.is_active || !target.supports_payouts) throw new Error('Choose an active gateway that supports payouts.');
-    const refs = all.map(g => doc(db, 'payment_gateway_settings', String(g.id)));
-    await runTransaction(db, async tx => {
-      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
-      const selected = snapshots.find(s => s.id === id);
-      if (!selected?.exists() || selected.data().is_active !== true || selected.data().supports_payouts !== true) {
-        throw new Error('The selected payout gateway is no longer active.');
-      }
-      snapshots.forEach((snapshot, index) => {
-        if (snapshot.exists()) tx.update(refs[index], { is_primary_payout: snapshot.id === id, updated_at: new Date().toISOString() });
-      });
-    });
+  setPaymentGatewaySettingPrimaryPayout: async () => {
+    throw new Error('Automatic gateway payouts are not connected. Withdrawals remain manual.');
   },
   deletePaymentGatewaySetting: async (p, c) => {
     adminOnly(c);
-    const all = await rows('payment_gateway_settings');
-    const id = String(p.id);
-    const target = all.find(g => String(g.id) === id);
-    if (!target) throw new Error('Payment gateway not found.');
-    const nextDeposit = target.is_primary
-      ? all.find(g => String(g.id) !== id && g.is_active && g.supports_deposits)
-      : null;
-    const nextPayout = target.is_primary_payout
-      ? all.find(g => String(g.id) !== id && g.is_active && g.supports_payouts)
-      : null;
-    if (target.is_primary && !nextDeposit) throw new Error('Set another active deposit gateway as Primary before removing this one.');
-    if (target.is_primary_payout && !nextPayout) throw new Error('Set another active payout gateway as Primary before removing this one.');
-    const refs = all.map(g => doc(db, 'payment_gateway_settings', String(g.id)));
-    await runTransaction(db, async tx => {
-      const snapshots = await Promise.all(refs.map(ref => tx.get(ref)));
-      const selectedIndex = snapshots.findIndex(s => s.id === id && s.exists());
-      if (selectedIndex < 0) throw new Error('Payment gateway not found.');
-      const selected = snapshots[selectedIndex].data();
-      if (selected.is_primary && !nextDeposit) throw new Error('Choose another active deposit gateway first.');
-      if (selected.is_primary_payout && !nextPayout) throw new Error('Choose another active payout gateway first.');
-      if (nextDeposit) tx.update(doc(db, 'payment_gateway_settings', String(nextDeposit.id)), { is_primary: true, updated_at: new Date().toISOString() });
-      if (nextPayout) tx.update(doc(db, 'payment_gateway_settings', String(nextPayout.id)), { is_primary_payout: true, updated_at: new Date().toISOString() });
-      tx.delete(refs[selectedIndex]);
-    });
+    return call('deletePaymentGatewaySetting', { id: p.id });
   },
 
   // ---------------- manual UPI collection settings ----------------

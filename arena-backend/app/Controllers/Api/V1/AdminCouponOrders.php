@@ -23,10 +23,13 @@ class AdminCouponOrders extends ResourceController
         $actor=$this->actor(); if(!$actor) return $this->failForbidden('Wallet approvals permission required.');
         $code=trim((string)(($this->request->getJSON(true)??[])['redeem_code']??''));
         if(strlen($code)<4 || strlen($code)>120) return $this->failValidationErrors('Provide the coupon redeem code.');
-        $db=db_connect(); $order=$db->table('coupon_orders')->where('id',(int)$id)->where('status','pending')->get()->getRowArray();
-        if(!$order) return $this->fail('Coupon order is not pending.',409);
+        $db=db_connect(); $db->transBegin();
+        $order=$db->query('SELECT * FROM coupon_orders WHERE id=? FOR UPDATE',[(int)$id])->getRowArray();
+        if(!$order || $order['status']!=='pending') { $db->transRollback(); return $this->fail('Coupon order is not pending.',409); }
         $db->table('coupon_orders')->where('id',(int)$id)->update(['status'=>'fulfilled','redeem_code'=>$code]);
         $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'coupon_order.fulfill','entity_type'=>'coupon_order','entity_id'=>(int)$id]);
+        if($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Could not fulfill coupon order.'); }
+        $db->transCommit();
         return $this->respond(['success'=>true,'status'=>'fulfilled']);
     }
     public function reject($id)

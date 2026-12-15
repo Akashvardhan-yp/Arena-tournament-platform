@@ -58,6 +58,7 @@ const direct: Record<string, Handler> = {
   loadArenaPassPlan: async () => get('arena-pass/plans', 'plans'),
   loadMyArenaPassSubscription: async () => { const r: any = await get('arena-pass/status'); return r.subscription ? [r.subscription] : []; },
   loadMyPassCoupons: async () => get('arena-pass/coupons', 'coupons'),
+  claimArenaPassMilestoneReward: async () => post('arena-pass/milestones/claim'),
   subscribeArenaPass: async p => post('arena-pass/subscribe', p),
   cancelArenaPassSubscription: async () => post('arena-pass/cancel'),
   loadStoreCategories: async () => get('store/products', 'categories'),

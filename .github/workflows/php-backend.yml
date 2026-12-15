@@ -15,6 +15,21 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: arena_league
+          MYSQL_USER: arena_app
+          MYSQL_PASSWORD: arena_test_password
+          MYSQL_ROOT_PASSWORD: root_test_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot_test_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
     defaults:
       run:
         working-directory: arena-backend
@@ -36,4 +51,22 @@ jobs:
       - name: Verify CodeIgniter routes bootstrap
         env:
           CI_ENVIRONMENT: development
-        run: php -d display_errors=1 -d error_reporting=-1 spark routes
+        run: php -d display_errors=1 -d error_reporting=-1 spark routes --no-header
+      - name: Run MySQL schema migrations
+        env:
+          CI_ENVIRONMENT: testing
+        run: |
+          cat > .env <<'EOF'
+          CI_ENVIRONMENT = testing
+          app.baseURL = 'http://localhost:8080/'
+          database.default.hostname = 127.0.0.1
+          database.default.database = arena_league
+          database.default.username = arena_app
+          database.default.password = arena_test_password
+          database.default.DBDriver = MySQLi
+          database.default.port = 3306
+          database.default.charset = utf8mb4
+          database.default.DBCollat = utf8mb4_unicode_ci
+          ARENA_LIVE_MONEY_ENABLED = false
+          EOF
+          php spark migrate --all

@@ -17,7 +17,23 @@ class AdminWebsite extends ResourceController
     {
         if(!$this->actor()) return $this->failForbidden('Website management permission required.');
         $db=db_connect();
-        return $this->respond(['site'=>$db->table('site_settings')->where('id',1)->get()->getRowArray(),'contact'=>$db->table('contact_info')->where('id',1)->get()->getRowArray(),'social_links'=>$db->table('social_links')->orderBy('sort_order')->get()->getResultArray(),'social_accounts'=>$db->table('social_media_accounts')->orderBy('sort_order')->get()->getResultArray(),'faqs'=>$db->table('faq_items')->orderBy('sort_order')->get()->getResultArray(),'versions'=>$db->table('app_versions')->orderBy('version_code','DESC')->get()->getResultArray()]);
+        return $this->respond([
+            'site'=>$db->table('site_settings')->where('id',1)->get()->getRowArray(),
+            'contact'=>$db->table('contact_info')->where('id',1)->get()->getRowArray(),
+            'social_links'=>$db->table('social_links')->orderBy('sort_order')->get()->getResultArray(),
+            'social_accounts'=>$db->table('social_media_accounts')->orderBy('sort_order')->get()->getResultArray(),
+            'faqs'=>$db->table('faq_items')->orderBy('sort_order')->get()->getResultArray(),
+            'versions'=>$db->table('app_versions')->orderBy('version_code','DESC')->get()->getResultArray(),
+            'trust_badges'=>$db->table('trust_badges')->orderBy('sort_order')->get()->getResultArray(),
+            'stat_tiles'=>$db->table('stat_tiles')->orderBy('sort_order')->get()->getResultArray(),
+            'games'=>$db->table('games')->orderBy('sort_order')->get()->getResultArray(),
+            'tournament_categories'=>$db->table('tournament_categories')->orderBy('sort_order')->get()->getResultArray(),
+            'featured_tournament'=>$db->table('featured_tournament')->where('id',1)->get()->getResultArray(),
+            'partner_program'=>$db->table('partner_program')->where('id',1)->get()->getResultArray(),
+            'partner_benefits'=>$db->table('partner_benefits')->orderBy('sort_order')->get()->getResultArray(),
+            'recommended_features'=>$db->table('recommended_features')->orderBy('sort_order')->get()->getResultArray(),
+            'other_platforms_drawbacks'=>$db->table('other_platforms_drawbacks')->orderBy('sort_order')->get()->getResultArray(),
+        ]);
     }
     public function updateSettings()
     {

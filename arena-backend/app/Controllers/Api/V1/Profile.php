@@ -1,0 +1,53 @@
+<?php
+namespace App\Controllers\Api\V1;
+use CodeIgniter\RESTful\ResourceController;
+
+class Profile extends ResourceController
+{
+    protected $format='json';
+    private function actor(): int { return (int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); }
+    private function profile(int $uid): ?array
+    {
+        return db_connect()->table('player_profiles p')->select('p.*,u.email AS user_email,u.status AS account_status,u.role,g.name AS favorite_game_name')
+            ->join('users u','u.id=p.user_id')->join('games g','g.id=p.favorite_game_id','left')->where('p.user_id',$uid)->get()->getRowArray();
+    }
+    public function me()
+    {
+        $row=$this->profile($this->actor());
+        if(!$row) return $this->failNotFound('Player profile not found.');
+        return $this->respond(['profile'=>$row]);
+    }
+    public function update()
+    {
+        $uid=$this->actor(); $d=$this->request->getJSON(true)??[]; $db=db_connect();
+        $profile=$db->table('player_profiles')->where('user_id',$uid)->get()->getRowArray();
+        if(!$profile) return $this->failNotFound('Player profile not found.');
+        $row=[];
+        if(array_key_exists('username',$d)) {
+            $name=trim((string)$d['username']);
+            if(!preg_match('/^[A-Za-z0-9_]{3,40}$/',$name)) return $this->failValidationErrors('Username must be 3-40 letters, numbers or underscores.');
+            if($db->table('player_profiles')->where('username',$name)->where('id !=',(int)$profile['id'])->countAllResults()) return $this->fail('Username is already taken.',409);
+            $row['username']=$name;
+        }
+        if(array_key_exists('bio',$d)) $row['bio']=substr(trim((string)$d['bio']),0,500);
+        if(array_key_exists('avatar_url',$d)) {
+            $url=trim((string)$d['avatar_url']);
+            if($url!=='' && (!filter_var($url,FILTER_VALIDATE_URL) || !str_starts_with($url,'https://'))) return $this->failValidationErrors('Avatar URL must use HTTPS.');
+            $row['avatar_url']=$url?:null;
+        }
+        if(array_key_exists('favorite_game_id',$d)) {
+            $game=(int)$d['favorite_game_id'];
+            if($game && !$db->table('games')->where('id',$game)->where('is_active',1)->countAllResults()) return $this->failValidationErrors('Favorite game is not active.');
+            $row['favorite_game_id']=$game?:null;
+        }
+        if(!$row) return $this->failValidationErrors('No profile fields supplied.');
+        $db->table('player_profiles')->where('id',$profile['id'])->update($row);
+        return $this->respond(['success'=>true,'profile'=>$this->profile($uid)]);
+    }
+    public function leaderboard()
+    {
+        $rows=db_connect()->table('player_profiles p')->select('p.id,p.username,p.avatar_url,p.total_wins,p.total_matches,p.points,p.referral_count')->orderBy('p.points','DESC')->orderBy('p.total_wins','DESC')->limit(100)->get()->getResultArray();
+        foreach($rows as $i=>&$row) $row['rank']=$i+1;
+        return $this->respond(['players'=>$rows]);
+    }
+}

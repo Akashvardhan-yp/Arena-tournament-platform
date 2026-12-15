@@ -38,9 +38,9 @@ class AdminWebsite extends ResourceController
     public function updateSettings()
     {
         $actor=$this->actor(); if(!$actor) return $this->failForbidden('Website management permission required.');
-        $d=$this->request->getJSON(true)??[]; $allowed=['site_name','hero_headline','hero_subtext','hero_primary_cta_label','hero_primary_cta_url','hero_secondary_cta_label','hero_secondary_cta_url','trust_enabled','games_enabled','tournaments_enabled','featured_enabled','partner_enabled','faq_enabled','footer_text','legal_notice'];
+        $d=$this->request->getJSON(true)??[]; $allowed=['site_name','hero_headline','hero_subtext','hero_primary_cta_label','hero_primary_cta_url','hero_secondary_cta_label','hero_secondary_cta_url','trust_enabled','games_enabled','tournaments_enabled','featured_enabled','partner_enabled','comparison_enabled','faq_enabled','footer_text','legal_notice'];
         $row=[]; foreach($allowed as $field) if(array_key_exists($field,$d)) $row[$field]=$d[$field];
-        foreach(['trust_enabled','games_enabled','tournaments_enabled','featured_enabled','partner_enabled','faq_enabled'] as $field) if(isset($row[$field])) $row[$field]=!empty($row[$field])?1:0;
+        foreach(['trust_enabled','games_enabled','tournaments_enabled','featured_enabled','partner_enabled','comparison_enabled','faq_enabled'] as $field) if(isset($row[$field])) $row[$field]=!empty($row[$field])?1:0;
         if(!$row) return $this->failValidationErrors('No site settings supplied.');
         db_connect()->table('site_settings')->where('id',1)->update($row);
         return $this->respond(['success'=>true]);
@@ -86,8 +86,10 @@ class AdminWebsite extends ResourceController
         if(!$this->actor()) return $this->failForbidden('Website management permission required.');
         $d=$this->request->getJSON(true)??[]; $platform=(string)($d['platform']??'android'); $name=trim((string)($d['version_name']??'')); $code=(int)($d['version_code']??0); $url=trim((string)($d['download_url']??''));
         if($platform!=='android' || $name==='' || $code<1 || !filter_var($url,FILTER_VALIDATE_URL) || !str_starts_with($url,'https://') || !preg_match('/\.apk(?:$|\?)/i',(string)parse_url($url,PHP_URL_PATH))) return $this->failValidationErrors('Provide an Android version and a direct HTTPS APK download URL.');
-        $db=db_connect(); $db->table('app_versions')->insert(['platform'=>'android','version_name'=>$name,'version_code'=>$code,'download_url'=>$url,'is_mandatory'=>empty($d['is_mandatory'])?0:1,'release_notes'=>substr((string)($d['release_notes']??''),0,5000),'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1]);
-        return $this->respondCreated(['id'=>(int)$db->insertID(),'platform'=>'android']);
+        $db=db_connect();
+        $db->query('INSERT INTO app_versions (platform,version_name,version_code,download_url,is_mandatory,release_notes,is_active) VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE version_name=VALUES(version_name),download_url=VALUES(download_url),is_mandatory=VALUES(is_mandatory),release_notes=VALUES(release_notes),is_active=VALUES(is_active)', ['android',$name,$code,$url,empty($d['is_mandatory'])?0:1,substr((string)($d['release_notes']??''),0,5000),array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1]);
+        $saved=$db->table('app_versions')->where('platform','android')->where('version_code',$code)->get()->getRowArray();
+        return $this->respond(['success'=>true,'id'=>(int)$saved['id'],'platform'=>'android']);
     }
     private function listMap(string $type): ?array
     {

@@ -170,9 +170,9 @@ class Tournaments extends ResourceController
                 if(!$wallet || $wallet['status']!=='active') { $db->transRollback(); return $this->fail('Wallet is unavailable.',409); }
                 $economy=$db->query('SELECT max_bonus_percent_per_entry FROM economy_settings WHERE id=1')->getRowArray();
                 $bonusPercent=max(0,min(100,(float)($economy['max_bonus_percent_per_entry']??0)));
-                $bonusCap=(int)floor($totalFee*$bonusPercent/100);
-                $useBonus=min((int)$wallet['bonus_paise'],$bonusCap,$totalFee);
-                $remaining=$totalFee-$useBonus;
+                $bonusCap=(int)floor($payableFee*$bonusPercent/100);
+                $useBonus=min((int)$wallet['bonus_paise'],$bonusCap,$payableFee);
+                $remaining=$payableFee-$useBonus;
                 $useDeposit=min((int)$wallet['deposit_paise'],$remaining); $remaining-=$useDeposit;
                 $useWinnings=min((int)$wallet['winnings_paise'],$remaining); $remaining-=$useWinnings;
                 if($remaining>0) { $db->transRollback(); return $this->fail('Insufficient spendable wallet balance.',409); }
@@ -184,7 +184,8 @@ class Tournaments extends ResourceController
             }
             $db->table('tournament_registrations')->insert([
                 'tournament_id'=>(int)$id,'user_id'=>$uid,'status'=>'registered','team_name'=>trim((string)($data['team_name']??''))?:null,
-                'entry_fee_paise'=>$totalFee,'entry_deposit_paise'=>$useDeposit,'entry_winnings_paise'=>$useWinnings,'entry_bonus_paise'=>$useBonus,
+                'entry_fee_paise'=>$payableFee,'entry_original_fee_paise'=>$originalFee,'entry_discount_paise'=>$discount,'pass_coupon_id'=>$coupon['id']??null,
+                'entry_deposit_paise'=>$useDeposit,'entry_winnings_paise'=>$useWinnings,'entry_bonus_paise'=>$useBonus,
                 'slot_count'=>count($slots),'booked_by_user_id'=>$uid,
             ]);
             $registrationId=(int)$db->insertID();
@@ -197,10 +198,14 @@ class Tournaments extends ResourceController
                     'in_game_name'=>$names[$index],'team_index'=>$teamIndex,'team_slot'=>$teamSlot,
                 ]);
             }
-            if($totalFee>0) {
+            if($coupon) {
+                $db->table('pass_coupons')->where('id',$coupon['id'])->update(['status'=>'used','used_at'=>date('Y-m-d H:i:s'),'used_tournament_id'=>(int)$id]);
+                $db->table('coupon_redemptions')->insert(['coupon_id'=>$coupon['id'],'player_id'=>$profile['id'],'tournament_id'=>(int)$id,'discount_paise'=>$discount]);
+            }
+            if($payableFee>0) {
                 $db->table('wallet_ledger')->insert([
                     'wallet_account_id'=>$wallet['id'],'user_id'=>$uid,'entry_type'=>'tournament_entry',
-                    'amount_paise'=>-$totalFee,'balance_after_paise'=>$totalBalance,
+                    'amount_paise'=>-$payableFee,'balance_after_paise'=>$totalBalance,
                     'deposit_delta_paise'=>-$useDeposit,'winnings_delta_paise'=>-$useWinnings,'bonus_delta_paise'=>-$useBonus,
                     'reference_type'=>'tournament_registration','reference_id'=>$registrationId,
                     'idempotency_key'=>'te:'.hash('sha256',$key),'description'=>'Tournament entry fee for '.count($slots).' slot(s)',
@@ -208,7 +213,7 @@ class Tournaments extends ResourceController
             }
             $db->table('tournament_slot_locks')->where('tournament_id',(int)$id)->whereIn('slot_number',$slots)->where('locked_by_user_id',$uid)->delete();
             $db->table('tournaments')->where('id',(int)$id)->set('registered_count','registered_count+'.count($slots),false)->update();
-            $payload=['success'=>true,'registration'=>['id'=>$registrationId,'tournament_id'=>(int)$id,'user_id'=>$uid,'slot_numbers'=>$slots,'entry_fee_paise'=>$totalFee,'status'=>'registered']];
+            $payload=['success'=>true,'registration'=>['id'=>$registrationId,'tournament_id'=>(int)$id,'user_id'=>$uid,'slot_numbers'=>$slots,'entry_fee_paise'=>$payableFee,'original_fee_paise'=>$originalFee,'discount_paise'=>$discount,'status'=>'registered']];
             $db->table('idempotency_keys')->where('user_id',$uid)->where('idempotency_key',$key)->update(['response_json'=>json_encode($payload)]);
             if($db->transStatus()===false) throw new \RuntimeException('Transaction failed');
             $db->transCommit();

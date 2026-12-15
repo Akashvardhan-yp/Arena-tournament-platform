@@ -177,12 +177,14 @@ class Auth extends ResourceController
             $db->table('password_reset_tokens')->where('user_id',$user['id'])->where('consumed_at',null)->delete();
             $db->table('password_reset_tokens')->insert(['user_id'=>$user['id'],'token_hash'=>hash('sha256',$token),'expires_at'=>date('Y-m-d H:i:s',time()+3600)]);
             $base=rtrim((string)(getenv('ARENA_WEB_BASE_URL')?:'https://arenaleague.in'),'/');
-            $mailer=service('email'); $mailer->clear(true);
-            $mailer->setFrom((string)(getenv('ARENA_EMAIL_FROM')?:'noreply@arenaleague.in'),'Arena League');
-            $mailer->setTo($email); $mailer->setSubject('Reset your Arena League password');
-            $mailer->setMessage('<p>Reset your password using this link (valid for one hour):</p><p><a href="'.esc($base.'/reset-password?token='.urlencode($token)).'">Reset password</a></p>');
-            if(!$mailer->send(false)) log_message('error','Arena League password reset email could not be sent.');
-            $mailer->clear(true);
+            try {
+                $mailer=service('email'); $mailer->clear(true);
+                $mailer->setFrom((string)(getenv('ARENA_EMAIL_FROM')?:'noreply@arenaleague.in'),'Arena League');
+                $mailer->setTo($email); $mailer->setSubject('Reset your Arena League password');
+                $mailer->setMessage('<p>Reset your password using this link (valid for one hour):</p><p><a href="'.esc($base.'/reset-password?token='.urlencode($token)).'">Reset password</a></p>');
+                if(!$mailer->send(false)) log_message('error','Arena League password reset email could not be sent.');
+                $mailer->clear(true);
+            } catch(\\Throwable $e) { log_message('error','Password reset email service unavailable: '.$e->getMessage()); }
         }
         return $this->respond(['success'=>true,'message'=>'If the account exists, a password reset email will be sent.']);
     }

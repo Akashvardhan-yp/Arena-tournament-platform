@@ -390,7 +390,7 @@ export const saveMatchResultsAndAwards = onCall(async req => {
     });
 
     // Winning balances and matching ledger entries are one atomic operation.
-    const walletByPlayer = new Map<number, FirebaseFirestore.DocumentSnapshot>();
+    const walletByPlayer = new Map<number, any>();
     paidPlayerIds.forEach((id, index) => walletByPlayer.set(id, walletSnaps[index]));
     for (let i = 0; i < playerIds.length; i++) {
       const payout = payouts[i];

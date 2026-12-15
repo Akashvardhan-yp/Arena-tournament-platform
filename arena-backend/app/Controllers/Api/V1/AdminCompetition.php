@@ -11,9 +11,21 @@ class AdminCompetition extends ResourceController
         return $this->request->getHeaderLine('X-Arena-Authenticated-Role')==='admin'?(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'):0;
     }
 
+    private function canPermission(string $permission): int
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        if($role==='admin') return $uid;
+        if($role!=='staff') return 0;
+        $db=db_connect();
+        $active=$db->table('staff_members')->where('user_id',$uid)->where('status','active')->countAllResults()>0;
+        $granted=$db->table('staff_permissions')->where('staff_user_id',$uid)->where('permission_key',$permission)->countAllResults()>0;
+        return ($active && $granted)?$uid:0;
+    }
+
     public function createTournament()
     {
-        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $admin=$this->canPermission('tournament'); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[];
         $title=trim((string)($d['title']??'')); $game=(int)($d['game_id']??0); $fee=(int)($d['entry_fee_paise']??0);
         $max=(int)($d['max_participants']??0); $start=$d['start_time']??null;
@@ -42,7 +54,7 @@ class AdminCompetition extends ResourceController
 
     public function updateTournament($id)
     {
-        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $admin=$this->canPermission('tournament'); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[]; $db=db_connect();
         if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
         $allowed=['title','status','entry_fee_paise','prize_pool_paise','max_participants','rules','banner_url','start_time','end_time','is_featured','is_igl','room_id','room_password','room_reveal_at','check_in_opens_at','check_in_closes_at'];
@@ -59,7 +71,7 @@ class AdminCompetition extends ResourceController
 
     public function createMatch($id)
     {
-        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $admin=$this->canPermission('tournament'); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[]; $db=db_connect();
         if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
         $db->table('matches')->insert([
@@ -78,7 +90,7 @@ class AdminCompetition extends ResourceController
 
     public function saveMatchResult($matchId)
     {
-        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $admin=$this->canPermission('tournament'); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[]; $db=db_connect(); $db->transBegin();
         try {
             $match=$db->query('SELECT * FROM matches WHERE id=? FOR UPDATE',[(int)$matchId])->getRowArray();
@@ -108,7 +120,7 @@ class AdminCompetition extends ResourceController
 
     public function saveSchedule($id=null)
     {
-        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $admin=$this->canPermission('tournament_schedule'); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[]; $game=(int)($d['game_id']??0);
         if($game<1 || trim((string)($d['title_template']??''))==='' || !preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/',(string)($d['daily_time']??''))) return $this->failValidationErrors('Game, title template and valid daily time are required.');
         $db=db_connect();
@@ -121,7 +133,7 @@ class AdminCompetition extends ResourceController
 
     public function generateDailyRuns()
     {
-        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $admin=$this->canPermission('tournament_schedule'); if(!$admin) return $this->failForbidden('Administrator access required.');
         $date=(string)(($this->request->getJSON(true)??[])['date']??date('Y-m-d'));
         $dt=\DateTime::createFromFormat('Y-m-d',$date);
         if(!$dt || $dt->format('Y-m-d')!==$date) return $this->failValidationErrors('Date must be YYYY-MM-DD.');

@@ -102,8 +102,8 @@ class Profile extends ResourceController
     public function myPrizeRank()
     {
         $uid=$this->actor();
-        $sql="SELECT ranked.rank FROM (
-                SELECT p.user_id,RANK() OVER (ORDER BY COALESCE(SUM(w.amount_paise),0) DESC,p.total_wins DESC) AS rank
+        $sql="SELECT ranked.`rank` FROM (
+                SELECT p.user_id,RANK() OVER (ORDER BY COALESCE(SUM(w.amount_paise),0) DESC,p.total_wins DESC) AS `rank`
                 FROM player_profiles p
                 JOIN users u ON u.id=p.user_id AND u.status='active'
                 LEFT JOIN wallet_ledger w ON w.user_id=u.id AND w.entry_type='prize'

@@ -49,6 +49,7 @@ export default function DepositModeCard() {
             <SelectValue placeholder="Choose deposit method" />
           </SelectTrigger>
           <SelectContent>
+            <SelectItem value="disabled">Disabled</SelectItem>
             <SelectItem value="manual_upi">Manual UPI only</SelectItem>
             <SelectItem value="gateway">ZapUPI only</SelectItem>
             <SelectItem value="both">Manual UPI + ZapUPI</SelectItem>

@@ -96,6 +96,26 @@ jobs:
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-book-0001' -d '{"slot_numbers":[1,2],"in_game_names":["SmokeOne","SmokeTwo"],"team_name":"Smoke Team"}' | jq -e '.success == true'
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/hold-slots" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"slot_numbers":[3]}' | jq -e '.success == true'
           curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.is_registered == true and .room_visible == false'
+          # A staff account must retain normal player-facing API access and only
+          # enter privileged routes when its exact permission has been granted.
+          curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d '{"email":"staff-smoke@example.com","password":"ArenaSmoke123!","username":"staffsmoke"}' | jq -e '.verification_required == true'
+          STAFF_TOKEN=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"staff-smoke@example.com","password":"ArenaSmoke123!"}' | jq -r '.token')
+          test -n "$STAFF_TOKEN" && test "$STAFF_TOKEN" != "null"
+          php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          if ($db->connect_error) { fwrite(STDERR, $db->connect_error . PHP_EOL); exit(1); }
+          $owner = $db->query("SELECT id FROM users WHERE email='\''smoke@example.com'\''")->fetch_assoc();
+          $staff = $db->query("SELECT id FROM users WHERE email='\''staff-smoke@example.com'\''")->fetch_assoc();
+          if (!$owner || !$staff) { fwrite(STDERR, "Smoke users were not created" . PHP_EOL); exit(1); }
+          $staffId = (int)$staff["id"]; $ownerId = (int)$owner["id"];
+          $db->query("UPDATE users SET role='\''staff'\'' WHERE id={$staffId}");
+          $db->query("INSERT INTO staff_members (user_id,status,invited_by) VALUES ({$staffId},'\''active'\'',{$ownerId})");
+          $db->query("INSERT INTO staff_permissions (staff_user_id,permission_key,granted_by) VALUES ({$staffId},'\''wallet_approvals'\'',{$ownerId})");
+          '
+          curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $STAFF_TOKEN" | jq -e 'has("balance_paise")'
+          curl -fsS http://127.0.0.1:8080/api/v1/admin/coupons/orders -H "Authorization: Bearer $STAFF_TOKEN" | jq -e 'has("orders")'
+          DENIED_STATUS=$(curl -sS -o /tmp/arena-staff-denied.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/players -H "Authorization: Bearer $STAFF_TOKEN")
+          test "$DENIED_STATUS" = "403"
 
       - name: HTTP health smoke test
         run: |

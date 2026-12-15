@@ -94,6 +94,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('arena-pass/plans','ArenaPass::plans',['filter'=>'api-auth']);
     $routes->get('arena-pass/status','ArenaPass::status',['filter'=>'api-auth']);
     $routes->get('arena-pass/coupons','ArenaPass::coupons',['filter'=>'api-auth']);
+    $routes->post('arena-pass/milestones/claim','ArenaPass::claimMilestoneReward',['filter'=>'api-auth']);
     $routes->get('arena-pass/perks','ArenaPass::perks',['filter'=>'api-auth']);
     $routes->get('arena-pass/deals','ArenaPass::deals',['filter'=>'api-auth']);
     $routes->post('arena-pass/subscribe','ArenaPass::subscribe',['filter'=>'api-auth']);

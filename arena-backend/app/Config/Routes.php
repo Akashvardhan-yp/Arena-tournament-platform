@@ -70,6 +70,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->put('admin/site/social-links/(:num)','AdminWebsite::saveSocialLink/$1',['filter'=>'api-auth:website_management']);
     $routes->post('admin/site/social-accounts','AdminWebsite::saveSocialAccount',['filter'=>'api-auth:website_management']);
     $routes->put('admin/site/social-accounts/(:num)','AdminWebsite::saveSocialAccount/$1',['filter'=>'api-auth:website_management']);
+    $routes->delete('admin/site/social-accounts/(:num)','AdminWebsite::deleteSocialAccount/$1',['filter'=>'api-auth:website_management']);
     $routes->post('admin/site/faqs','AdminWebsite::saveFaq',['filter'=>'api-auth:website_management']);
     $routes->put('admin/site/faqs/(:num)','AdminWebsite::saveFaq/$1',['filter'=>'api-auth:website_management']);
     $routes->post('admin/site/app-versions','AdminWebsite::saveAppVersion',['filter'=>'api-auth:website_management']);

@@ -29,9 +29,10 @@ class Tournaments extends ResourceController
         $admin=$role==='admin';
         $reveal=$t['room_reveal_at'] ?: ($t['start_time'] ? date('Y-m-d H:i:s',strtotime($t['start_time'])-15*60) : null);
         $roomVisible=$admin || ($registration && $reveal && $reveal<=date('Y-m-d H:i:s'));
+        $roomId=$t['room_id']??null; $roomPassword=$t['room_password']??null;
         $slots=$db->table('tournament_registration_slots')->select('slot_number,in_game_name,team_index,team_slot')->where('tournament_id',(int)$id)->orderBy('slot_number')->get()->getResultArray();
         unset($t['room_id'],$t['room_password']);
-        if($roomVisible) { $t['room_id']=$t['room_id']??null; $t['room_password']=$t['room_password']??null; }
+        if($roomVisible) { $t['room_id']=$roomId; $t['room_password']=$roomPassword; }
         return $this->respond(['tournament'=>$t,'is_registered'=>(bool)$registration,'registration'=>$registration,'slots'=>$slots,'room_visible'=>$roomVisible]);
     }
 

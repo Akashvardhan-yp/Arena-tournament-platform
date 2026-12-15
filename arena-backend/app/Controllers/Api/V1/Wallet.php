@@ -80,6 +80,18 @@ class Wallet extends ResourceController
         }
     }
 
+    public function withdrawalEligibility()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $db=db_connect();
+        $wallet=$db->table('wallet_accounts')->where('user_id',$uid)->get()->getRowArray();
+        $settings=$db->table('economy_settings')->where('id',1)->get()->getRowArray();
+        $used=$db->query("SELECT COUNT(*) AS request_count,COALESCE(SUM(amount_paise),0) AS amount_used FROM withdrawal_requests WHERE user_id=? AND created_at>=? AND status IN ('pending','approved')",[$uid,date('Y-m-d 00:00:00')])->getRowArray();
+        $remainingRequests=max(0,(int)$settings['daily_withdrawal_request_cap']-(int)$used['request_count']);
+        $remainingAmount=max(0,(int)$settings['daily_withdrawal_amount_cap_paise']-(int)$used['amount_used']);
+        $eligible=getenv('ARENA_LIVE_MONEY_ENABLED')==='true' && $this->request->getHeaderLine('X-Arena-Email-Verified')==='true' && $wallet && $wallet['status']==='active' && (int)$wallet['winnings_paise']>=(int)$settings['min_withdrawal_paise'] && $remainingRequests>0 && $remainingAmount>0;
+        return $this->respond(['tier_key'=>'normal','tier_name'=>'Normal','minimum_paise'=>(int)$settings['min_withdrawal_paise'],'daily_amount_cap_paise'=>(int)$settings['daily_withdrawal_amount_cap_paise'],'daily_request_cap'=>(int)$settings['daily_withdrawal_request_cap'],'daily_used_requests'=>(int)$used['request_count'],'daily_amount_used_paise'=>(int)$used['amount_used'],'daily_remaining_requests'=>$remainingRequests,'daily_remaining_amount_paise'=>$remainingAmount,'available_winnings_paise'=>(int)($wallet['winnings_paise']??0),'can_withdraw'=>(bool)$eligible,'live_money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
+    }
+
     public function summary()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');

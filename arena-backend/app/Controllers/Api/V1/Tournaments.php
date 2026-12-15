@@ -16,7 +16,7 @@ class Tournaments extends ResourceController
         return $this->respond(['tournaments'=>$rows]);
     }
 
-    public function show($id)
+    public function show($id = null)
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');

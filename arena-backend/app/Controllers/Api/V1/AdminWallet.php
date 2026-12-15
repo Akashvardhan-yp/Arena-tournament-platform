@@ -140,13 +140,22 @@ class AdminWallet extends ResourceController
         if($qr!=='' && (!filter_var($qr,FILTER_VALIDATE_URL) || !str_starts_with($qr,'https://'))) return $this->failValidationErrors('QR image URL must be HTTPS.');
         $active=(getenv('ARENA_LIVE_MONEY_ENABLED')==='true') && !empty($data['is_active']);
         $row=['provider'=>$provider,'gateway_name'=>$name,'mode'=>$mode,'is_active'=>$active?1:0,'is_primary'=>$active && !empty($data['is_primary'])?1:0,'supports_deposits'=>1,'supports_payouts'=>0,'upi_id'=>$upi?:null,'qr_image_url'=>$qr?:null,'updated_at'=>date('Y-m-d H:i:s')];
-        if(!empty($data['api_key'])) {
+        if(!empty($data['api_key']) || !empty($data['api_secret'])) {
             $key=getenv('ARENA_CREDENTIAL_ENCRYPTION_KEY');
             if(!$key) return $this->fail('Set ARENA_CREDENTIAL_ENCRYPTION_KEY in the server environment before saving provider credentials.',503);
             $iv=random_bytes(12); $tag='';
             $cipher=openssl_encrypt((string)$data['api_key'],'aes-256-gcm',hash('sha256',$key,true),OPENSSL_RAW_DATA,$iv,$tag);
             if($cipher===false) return $this->failServerError('Could not encrypt provider credentials.');
-            $row['api_key_encrypted']=base64_encode($iv.$tag.$cipher);
+            if(!empty($data['api_key'])) {
+                $iv=random_bytes(12); $tag=''; $cipher=openssl_encrypt((string)$data['api_key'],'aes-256-gcm',hash('sha256',$key,true),OPENSSL_RAW_DATA,$iv,$tag);
+                if($cipher===false) return $this->failServerError('Could not encrypt provider API key.');
+                $row['api_key_encrypted']=base64_encode($iv.$tag.$cipher);
+            }
+            if(!empty($data['api_secret'])) {
+                $iv=random_bytes(12); $tag=''; $cipher=openssl_encrypt((string)$data['api_secret'],'aes-256-gcm',hash('sha256',$key,true),OPENSSL_RAW_DATA,$iv,$tag);
+                if($cipher===false) return $this->failServerError('Could not encrypt provider API secret.');
+                $row['api_secret_encrypted']=base64_encode($iv.$tag.$cipher);
+            }
         }
         $db=db_connect();
         if(!empty($data['id'])) $db->table('payment_gateway_settings')->where('id',(int)$data['id'])->update($row);
@@ -155,4 +164,137 @@ class AdminWallet extends ResourceController
         $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'payment.gateway.save','entity_type'=>'payment_gateway_setting','entity_id'=>$id]);
         return $this->respond(['success'=>true,'id'=>$id,'is_active'=>$active,'live_money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
     }
+    public function deposits()
+    {
+        if(!$this->approverId()) return $this->failForbidden('Wallet approvals permission required.');
+        $d=$this->request->getGet(); $db=db_connect();
+        $builder=$db->table('deposit_requests d')->select('d.*,u.email,p.username')->join('users u','u.id=d.user_id')->join('player_profiles p','p.user_id=u.id','left');
+        if(!empty($d['status'])) $builder->where('d.status',$d['status']);
+        $rows=$builder->orderBy('d.id','DESC')->limit(300)->get()->getResultArray();
+        return $this->respond(['deposits'=>$rows]);
+    }
+
+    public function withdrawals()
+    {
+        if(!$this->approverId()) return $this->failForbidden('Wallet approvals permission required.');
+        $d=$this->request->getGet(); $builder=db_connect()->table('withdrawal_requests w')->select('w.*,u.email,p.username')->join('users u','u.id=w.user_id')->join('player_profiles p','p.user_id=u.id','left');
+        if(!empty($d['status'])) $builder->where('w.status',$d['status']);
+        return $this->respond(['withdrawals'=>$builder->orderBy('w.id','DESC')->limit(300)->get()->getResultArray()]);
+    }
+
+    public function requests()
+    {
+        if(!$this->approverId()) return $this->failForbidden('Wallet approvals permission required.');
+        $d=$this->request->getGet(); $db=db_connect();
+        $deposits=$db->table('deposit_requests d')->select("d.id,d.user_id,d.amount_paise,d.fee_paise,d.net_amount_paise,d.status,d.method AS request_type,d.created_at,u.email,p.username")->join('users u','u.id=d.user_id')->join('player_profiles p','p.user_id=u.id','left')->orderBy('d.id','DESC')->limit(300)->get()->getResultArray();
+        $withdrawals=$db->table('withdrawal_requests w')->select("w.id,w.user_id,w.amount_paise,w.fee_paise,w.net_amount_paise,w.status,'withdrawal' AS request_type,w.created_at,u.email,p.username")->join('users u','u.id=w.user_id')->join('player_profiles p','p.user_id=u.id','left')->orderBy('w.id','DESC')->limit(300)->get()->getResultArray();
+        $rows=array_merge($deposits,$withdrawals);
+        if(!empty($d['status'])) $rows=array_values(array_filter($rows,fn($row)=>$row['status']===$d['status']));
+        usort($rows,fn($a,$b)=>strcmp((string)$b['created_at'],(string)$a['created_at']));
+        return $this->respond(['requests'=>array_slice($rows,0,500)]);
+    }
+
+    public function upiSettings()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $rows=db_connect()->table('upi_payment_settings')->orderBy('is_primary','DESC')->orderBy('id','DESC')->get()->getResultArray();
+        return $this->respond(['settings'=>$rows]);
+    }
+
+    public function saveUpiSetting($id=null)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $upi=trim((string)($d['upi_id']??'')); $label=trim((string)($d['label']??''));
+        if(!preg_match('/^[\w.\-]{2,256}@[\w]{2,64}$/',$upi)) return $this->failValidationErrors('Enter a valid UPI ID.');
+        $qr=trim((string)($d['qr_image_url']??''));
+        if($qr!=='' && (!filter_var($qr,FILTER_VALIDATE_URL) || !str_starts_with($qr,'https://'))) return $this->failValidationErrors('QR image URL must use HTTPS.');
+        $row=['upi_id'=>$upi,'label'=>substr($label,0,120),'qr_image_url'=>$qr?:null,'is_active'=>empty($d['is_active'])?0:1,'is_primary'=>empty($d['is_primary'])?0:1];
+        $db=db_connect(); $db->transBegin();
+        if(!empty($row['is_primary'])) $db->table('upi_payment_settings')->update(['is_primary'=>0]);
+        if($id) $db->table('upi_payment_settings')->where('id',(int)$id)->update($row);
+        else { $db->table('upi_payment_settings')->insert($row); $id=(int)$db->insertID(); }
+        if($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Could not save UPI setting.'); }
+        $db->transCommit();
+        $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'payment.upi.save','entity_type'=>'upi_setting','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'id'=>(int)$id]);
+    }
+
+    public function deleteUpiSetting($id)
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        db_connect()->table('upi_payment_settings')->where('id',(int)$id)->delete();
+        return $this->respond(['success'=>true]);
+    }
+
+    public function depositMode()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $row=db_connect()->table('deposit_mode_settings')->where('mode_key','deposit')->get()->getRowArray();
+        return $this->respond(['setting'=>$row??['mode_key'=>'deposit','is_enabled'=>0,'config'=>null]]);
+    }
+
+    public function updateDepositMode()
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $mode=(string)($d['deposit_mode']??'disabled');
+        if(!in_array($mode,['disabled','manual_upi','zapupi'],true)) return $this->failValidationErrors('Unsupported deposit mode.');
+        $enabled=$mode!=='disabled' && getenv('ARENA_LIVE_MONEY_ENABLED')==='true';
+        $db=db_connect();
+        $db->query('INSERT INTO deposit_mode_settings (mode_key,is_enabled,config) VALUES (?,?,?) ON DUPLICATE KEY UPDATE is_enabled=VALUES(is_enabled),config=VALUES(config)', ['deposit',$enabled?1:0,json_encode(['mode'=>$mode])]);
+        return $this->respond(['success'=>true,'mode'=>$mode,'is_enabled'=>$enabled]);
+    }
+
+    public function gatewayRotation()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        return $this->respond(['settings'=>db_connect()->table('payment_gateway_rotation_settings')->orderBy('priority')->get()->getResultArray()]);
+    }
+
+    public function updateGatewayRotation()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $id=(int)($d['gateway_id']??0);
+        if(!$id) return $this->failValidationErrors('Gateway ID is required.');
+        $db=db_connect();
+        $db->query('INSERT INTO payment_gateway_rotation_settings (gateway_id,priority,weight,is_enabled) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE priority=VALUES(priority),weight=VALUES(weight),is_enabled=VALUES(is_enabled)',[$id,(int)($d['priority']??0),max(1,(int)($d['weight']??1)),empty($d['is_enabled'])?0:1]);
+        return $this->respond(['success'=>true]);
+    }
+
+    public function payoutGatewayRotation()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        return $this->respond(['settings'=>db_connect()->table('payout_gateway_rotation_settings')->orderBy('priority')->get()->getResultArray()]);
+    }
+
+    public function updatePayoutGatewayRotation()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $id=(int)($d['gateway_id']??0);
+        if(!$id) return $this->failValidationErrors('Gateway ID is required.');
+        $db=db_connect();
+        $db->query('INSERT INTO payout_gateway_rotation_settings (gateway_id,priority,is_enabled) VALUES (?,?,?) ON DUPLICATE KEY UPDATE priority=VALUES(priority),is_enabled=VALUES(is_enabled)',[$id,(int)($d['priority']??0),empty($d['is_enabled'])?0:1]);
+        return $this->respond(['success'=>true]);
+    }
+
+    public function setGatewayActive($id)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $active=!empty($d['is_active']) && getenv('ARENA_LIVE_MONEY_ENABLED')==='true';
+        db_connect()->table('payment_gateway_settings')->where('id',(int)$id)->update(['is_active'=>$active?1:0]);
+        return $this->respond(['success'=>true,'is_active'=>$active]);
+    }
+
+    public function setGatewayPrimary($id)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Live payment provider selection is locked until approval.',403);
+        $db=db_connect(); $db->transBegin();
+        $gateway=$db->table('payment_gateway_settings')->where('id',(int)$id)->where('is_active',1)->get()->getRowArray();
+        if(!$gateway) { $db->transRollback(); return $this->failNotFound('Active gateway not found.'); }
+        $db->table('payment_gateway_settings')->update(['is_primary'=>0]);
+        $db->table('payment_gateway_settings')->where('id',(int)$id)->update(['is_primary'=>1]);
+        $db->transCommit();
+        return $this->respond(['success'=>true]);
+    }
+
 }

@@ -148,10 +148,46 @@ class AdminCompetition extends ResourceController
             $db->table('tournaments')->insert(['game_id'=>$schedule['game_id'],'mode_id'=>$schedule['mode_id'],'title'=>str_replace('{{date}}',$date,$schedule['title_template']),'status'=>'upcoming','entry_fee_paise'=>$schedule['entry_fee_paise'],'prize_pool_paise'=>$schedule['prize_pool_paise'],'max_participants'=>$schedule['max_participants'],'rules'=>$schedule['rules'],'banner_url'=>$schedule['banner_url'],'start_time'=>$start,'is_featured'=>$schedule['is_featured'],'is_igl'=>$schedule['is_igl']]);
             $tid=(int)$db->insertID();
             $db->table('tournament_schedule_runs')->insert(['schedule_id'=>$schedule['id'],'run_date'=>$date,'tournament_id'=>$tid]);
+            if(!empty($schedule['reserve_all_slots'])) { for($slot=1;$slot<=(int)$schedule['max_participants'];$slot++) $db->table('tournament_reserved_slots')->insert(['tournament_id'=>$tid,'slot_number'=>$slot,'reserved_by_user_id'=>$admin,'reason'=>'Schedule reserved all slots']); }
             if($db->transStatus()===false) { $db->transRollback(); throw new \RuntimeException('Could not create scheduled tournament.'); }
             $db->transCommit(); $created++;
         }
         $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'tournament.schedule.generate','entity_type'=>'date','metadata'=>json_encode(['date'=>$date,'created'=>$created])]);
         return $this->respond(['success'=>true,'date'=>$date,'created'=>$created]);
     }
+    public function listSchedules()
+    {
+        if(!$this->canPermission('tournament_schedule')) return $this->failForbidden('Tournament schedule permission required.');
+        $rows=db_connect()->table('tournament_schedules s')->select('s.*,g.name AS game_name,m.name AS mode_name')->join('games g','g.id=s.game_id')->join('game_modes m','m.id=s.mode_id','left')->orderBy('s.daily_time')->get()->getResultArray();
+        return $this->respond(['schedules'=>$rows]);
+    }
+
+    public function deleteSchedule($id)
+    {
+        if(!$this->canPermission('tournament_schedule')) return $this->failForbidden('Tournament schedule permission required.');
+        db_connect()->table('tournament_schedules')->where('id',(int)$id)->update(['is_active'=>0]);
+        return $this->respond(['success'=>true]);
+    }
+
+    public function generateSchedule($id)
+    {
+        $actor=$this->canPermission('tournament_schedule'); if(!$actor) return $this->failForbidden('Tournament schedule permission required.');
+        $date=(string)(($this->request->getJSON(true)??[])['date']??date('Y-m-d'));
+        $dt=\DateTime::createFromFormat('Y-m-d',$date);
+        if(!$dt || $dt->format('Y-m-d')!==$date) return $this->failValidationErrors('Date must be YYYY-MM-DD.');
+        $db=db_connect(); $schedule=$db->table('tournament_schedules')->where('id',(int)$id)->where('is_active',1)->get()->getRowArray();
+        if(!$schedule) return $this->failNotFound('Active schedule not found.');
+        if($db->table('tournament_schedule_runs')->where('schedule_id',(int)$id)->where('run_date',$date)->countAllResults()) return $this->fail('This schedule already generated a tournament for that date.',409);
+        $db->transBegin();
+        $db->table('tournaments')->insert(['game_id'=>$schedule['game_id'],'mode_id'=>$schedule['mode_id'],'title'=>str_replace('{{date}}',$date,$schedule['title_template']),'status'=>'upcoming','entry_fee_paise'=>$schedule['entry_fee_paise'],'prize_pool_paise'=>$schedule['prize_pool_paise'],'max_participants'=>$schedule['max_participants'],'rules'=>$schedule['rules'],'banner_url'=>$schedule['banner_url'],'start_time'=>$date.' '.$schedule['daily_time'],'is_featured'=>$schedule['is_featured'],'is_igl'=>$schedule['is_igl']]);
+        $tid=(int)$db->insertID();
+        $db->table('tournament_schedule_runs')->insert(['schedule_id'=>(int)$id,'run_date'=>$date,'tournament_id'=>$tid]);
+        if(!empty($schedule['reserve_all_slots'])) {
+            for($slot=1;$slot<=(int)$schedule['max_participants'];$slot++) $db->table('tournament_reserved_slots')->insert(['tournament_id'=>$tid,'slot_number'=>$slot,'reserved_by_user_id'=>$actor,'reason'=>'Schedule reserved all slots']);
+        }
+        if($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Could not generate scheduled tournament.'); }
+        $db->transCommit();
+        return $this->respondCreated(['success'=>true,'tournament_id'=>$tid,'date'=>$date]);
+    }
+
 }

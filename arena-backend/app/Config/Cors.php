@@ -107,6 +107,8 @@ class Cors extends BaseConfig
     {
         parent::__construct();
         $origins = array_values(array_filter(array_map('trim', explode(',', (string) (getenv('ARENA_ALLOWED_ORIGINS') ?: 'https://arenaleague.in,https://www.arenaleague.in')))));
+        // Preserve the existing public Firebase Hosting URL during the API migration.
+        $origins[] = 'https://arena-tournament-ece06.web.app';
         $origins[] = 'https://localhost';
         $origins[] = 'capacitor://localhost';
         if (ENVIRONMENT !== 'production') { $origins[] = 'http://localhost:5173'; $origins[] = 'http://localhost'; }

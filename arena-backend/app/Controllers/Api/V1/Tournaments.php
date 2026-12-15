@@ -154,10 +154,16 @@ class Tournaments extends ResourceController
             foreach($lockRows as $lock) if((int)$lock['locked_by_user_id']!==$uid) { $db->transRollback(); return $this->fail('One or more selected slots are temporarily held by another player.',409); }
 
             $feePerSlot=(int)$t['entry_fee_paise'];
-            $totalFee=$feePerSlot*count($slots);
-            if($totalFee>0 && $this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') { $db->transRollback(); return $this->fail('Verify your email before entering a paid tournament.',403); }
-            if($totalFee>0 && $this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') { $db->transRollback(); return $this->fail('Verify your email before joining a paid tournament.',403); }
-            if($totalFee>0 && getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') { $db->transRollback(); return $this->fail('Paid entry is disabled pending legal and payment-provider approval.',403); }
+            $totalFee=$feePerSlot*count($slots); $originalFee=$totalFee; $discount=0; $coupon=null;
+            if(!empty($data['coupon_code'])) {
+                if($totalFee<1) { $db->transRollback(); return $this->failValidationErrors('Coupons can only be applied to paid entries.'); }
+                $coupon=$db->query('SELECT * FROM pass_coupons WHERE code=? AND player_id=? FOR UPDATE',[(string)$data['coupon_code'],(int)$profile['id']])->getRowArray();
+                if(!$coupon || $coupon['status']!=='available' || ($coupon['expires_at'] && $coupon['expires_at']<date('Y-m-d H:i:s'))) { $db->transRollback(); return $this->fail('Coupon is invalid, expired or already used.',409); }
+                $discount=min($totalFee,(int)$coupon['value_paise']);
+            }
+            $payableFee=$totalFee-$discount;
+            if($originalFee>0 && $this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') { $db->transRollback(); return $this->fail('Verify your email before entering a paid tournament.',403); }
+            if($originalFee>0 && getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') { $db->transRollback(); return $this->fail('Paid entry is disabled pending legal and payment-provider approval.',403); }
             $mode=$t['mode_id'] ? $db->table('game_modes')->where('id',$t['mode_id'])->get()->getRowArray() : null;
             $teamSize=max(1,(int)($mode['team_size']??1));
             $labels=['A','B','C','D'];
@@ -165,7 +171,7 @@ class Tournaments extends ResourceController
 
             $db->table('idempotency_keys')->insert(['user_id'=>$uid,'idempotency_key'=>$key,'operation'=>'tournament_book']);
             $useBonus=0; $useDeposit=0; $useWinnings=0; $wallet=null;
-            if($totalFee>0) {
+            if($payableFee>0) {
                 $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
                 if(!$wallet || $wallet['status']!=='active') { $db->transRollback(); return $this->fail('Wallet is unavailable.',409); }
                 $economy=$db->query('SELECT max_bonus_percent_per_entry FROM economy_settings WHERE id=1')->getRowArray();

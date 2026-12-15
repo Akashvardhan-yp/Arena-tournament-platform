@@ -559,53 +559,16 @@ export const core: Record<string, Handler> = {
   // Result rows are the trusted source used by the daily quest progress checker.
   uploadMatchResults: async (p, c) => {
     requirePermission(c, 'tournaments');
-    const matchId = Number(p.matchId), tournamentId = Number(p.tournamentId);
-    const playerIds = Array.isArray(p.playerIds) ? p.playerIds.map(Number) : [];
-    const ranks = Array.isArray(p.rankPositions) ? p.rankPositions.map(Number) : [];
-    const kills = Array.isArray(p.kills) ? p.kills.map(Number) : [];
-    const killAmounts = Array.isArray(p.killAmounts) ? p.killAmounts.map(Number) : [];
-    const rankPrizes = Array.isArray(p.rankPrizeAmounts) ? p.rankPrizeAmounts.map(Number) : [];
-    const count = playerIds.length;
-    if (!Number.isSafeInteger(matchId) || matchId <= 0 || !Number.isSafeInteger(tournamentId) || tournamentId <= 0
-      || count < 1 || count > 80 || [ranks, kills, killAmounts, rankPrizes].some(values => values.length !== count)) {
-      throw new Error('Match results are incomplete or invalid.');
-    }
-    if (new Set(playerIds).size !== count || playerIds.some(id => !Number.isSafeInteger(id) || id <= 0)
-      || ranks.some(value => !Number.isInteger(value) || value <= 0)
-      || kills.some(value => !Number.isInteger(value) || value < 0)
-      || killAmounts.some(value => !Number.isFinite(value) || value !== 0)
-      || rankPrizes.some(value => !Number.isFinite(value) || value !== 0)) {
-      throw new Error('Cash prizes are disabled in India. Enter results with zero cash payout amounts.');
-    }
-    const [match, registrations, oldResults] = await Promise.all([
-      one('matches', matchId), rows('registrations', where('tournament_id', '==', tournamentId)),
-      rows('match_results', where('match_id', '==', matchId)),
-    ]);
-    if (!match || Number(match.tournament_id) !== tournamentId) throw new Error('Match or tournament not found.');
-    if (match.status === 'completed') throw new Error('This match is already completed.');
-    const registrationByPlayer = new Map(registrations.map(registration => [String(registration.player_id), registration]));
-    if (playerIds.some(id => !registrationByPlayer.has(String(id)))) throw new Error('Every player must be registered for this tournament.');
-    const entries = playerIds.map((playerId, index) => ({
-      id: newId(), match_id: matchId, player_id: playerId, rank_position: ranks[index],
-      kills: kills[index], kill_amount: 0, rank_prize_amount: 0, total_payout: 0,
-      payout_player_id: Number(registrationByPlayer.get(String(playerId))?.booked_by_player_id || playerId),
-    }));
-    const winner = entries.find(entry => entry.rank_position === 1);
-    if (!winner) throw new Error('Assign rank 1 to the match winner.');
-    const matchRef = doc(db, 'matches', String(matchId));
-    const oldRefs = oldResults.map(result => doc(db, 'match_results', String(result.id)));
-    await runTransaction(db, async tx => {
-      const matchSnap = await tx.get(matchRef);
-      const oldSnaps = await Promise.all(oldRefs.map(ref => tx.get(ref)));
-      if (!matchSnap.exists() || Number(matchSnap.data()?.tournament_id) !== tournamentId
-        || matchSnap.data()?.status === 'completed') throw new Error('Match changed. Refresh and try again.');
-      await updateMatchStatsInTransaction(tx, matchSnap.data(), 'completed', winner.player_id);
-      oldSnaps.forEach((snap, index) => { if (snap.exists()) tx.delete(oldRefs[index]); });
-      const timestamp = new Date().toISOString();
-      entries.forEach(entry => tx.set(doc(db, 'match_results', String(entry.id)), { ...entry, created_at: timestamp, updated_at: timestamp }));
-      tx.update(matchRef, { winner_id: winner.player_id, status: 'completed', updated_at: timestamp });
+    const entries = await call('saveMatchResultsAndAwards', {
+      matchId: p.matchId,
+      tournamentId: p.tournamentId,
+      playerIds: p.playerIds,
+      rankPositions: p.rankPositions,
+      kills: p.kills,
+      killAmounts: p.killAmounts,
+      rankPrizeAmounts: p.rankPrizeAmounts,
     });
-    return entries;
+    return Array.isArray(entries) ? entries : [];
   },
   // ---------------- match results, app version and public information ----------------
   loadMatchResults: async p => {

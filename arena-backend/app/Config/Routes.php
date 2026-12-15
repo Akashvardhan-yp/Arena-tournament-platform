@@ -14,6 +14,10 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->post('auth/logout','Auth::logout',['filter'=>'api-auth']);
     $routes->get('auth/me','Auth::me',['filter'=>'api-auth']);
     $routes->get('tournaments','Tournaments::index');
+    $routes->get('tournaments/(:num)','Tournaments::show/$1',['filter'=>'api-auth']);
+    $routes->post('tournaments/(:num)/hold-slots','Tournaments::holdSlots/$1',['filter'=>'api-auth']);
+    $routes->delete('tournaments/(:num)/hold-slots','Tournaments::releaseSlots/$1',['filter'=>'api-auth']);
+    $routes->post('tournaments/(:num)/check-in','Tournaments::checkIn/$1',['filter'=>'api-auth']);
     $routes->post('tournaments/(:num)/book','Tournaments::book/$1',['filter'=>'api-auth']);
     $routes->get('wallet/summary','Wallet::summary',['filter'=>'api-auth']);
     $routes->get('wallet/transactions','Wallet::transactions',['filter'=>'api-auth']);

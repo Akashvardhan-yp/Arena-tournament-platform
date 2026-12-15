@@ -83,4 +83,4 @@ jobs:
             sleep 1
           done
           cat /tmp/arena-health.json
-          grep -q '"status":"ok"' /tmp/arena-health.json
+          grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' /tmp/arena-health.json

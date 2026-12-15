@@ -102,4 +102,16 @@ class Cors extends BaseConfig
          */
         'maxAge' => 7200,
     ];
+
+    public function __construct()
+    {
+        parent::__construct();
+        $origins = array_values(array_filter(array_map('trim', explode(',', (string) (getenv('ARENA_ALLOWED_ORIGINS') ?: 'https://arenaleague.in,https://www.arenaleague.in')))));
+        if (ENVIRONMENT !== 'production') $origins[] = 'http://localhost:5173';
+        $this->default['allowedOrigins'] = array_values(array_unique($origins));
+        $this->default['allowedHeaders'] = ['Authorization', 'Content-Type', 'Idempotency-Key'];
+        $this->default['allowedMethods'] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
+        $this->default['supportsCredentials'] = false;
+        $this->default['maxAge'] = 7200;
+    }
 }

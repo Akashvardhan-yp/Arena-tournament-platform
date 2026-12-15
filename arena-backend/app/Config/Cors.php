@@ -107,7 +107,9 @@ class Cors extends BaseConfig
     {
         parent::__construct();
         $origins = array_values(array_filter(array_map('trim', explode(',', (string) (getenv('ARENA_ALLOWED_ORIGINS') ?: 'https://arenaleague.in,https://www.arenaleague.in')))));
-        if (ENVIRONMENT !== 'production') $origins[] = 'http://localhost:5173';
+        $origins[] = 'https://localhost';
+        $origins[] = 'capacitor://localhost';
+        if (ENVIRONMENT !== 'production') { $origins[] = 'http://localhost:5173'; $origins[] = 'http://localhost'; }
         $this->default['allowedOrigins'] = array_values(array_unique($origins));
         $this->default['allowedHeaders'] = ['Authorization', 'Content-Type', 'Idempotency-Key'];
         $this->default['allowedMethods'] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];

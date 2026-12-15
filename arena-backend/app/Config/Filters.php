@@ -12,11 +12,12 @@ class Filters extends BaseFilters
         'invalidchars' => \CodeIgniter\Filters\InvalidChars::class,
         'secureheaders' => \CodeIgniter\Filters\SecureHeaders::class,
         'api-auth' => \App\Filters\ApiAuthFilter::class,
+        'cors' => \CodeIgniter\Filters\Cors::class,
     ];
 
     // Keep the API free of web-only forced-HTTPS, page-cache and debug-toolbar filters.
     public array $required = ['before' => [], 'after' => []];
-    public array $globals = ['before' => [], 'after' => []];
+    public array $globals = ['before' => ['cors'], 'after' => []];
     public array $methods = [];
     public array $filters = [];
 }

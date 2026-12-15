@@ -22,6 +22,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->post('auth/reset-password','Auth::resetPassword');
     $routes->post('auth/resend-verification','Auth::resendVerification',['filter'=>'api-auth']);
     $routes->get('profile/me','Profile::me',['filter'=>'api-auth']);
+    $routes->get('profile/referrals','Profile::referralInfo',['filter'=>'api-auth']);
     $routes->patch('profile/me','Profile::update',['filter'=>'api-auth']);
     $routes->get('admin/games','Games::adminIndex',['filter'=>'api-auth:game']);
     $routes->post('admin/games','Games::save',['filter'=>'api-auth:game']);
@@ -41,6 +42,8 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->post('tournaments/(:num)/book','Tournaments::book/$1',['filter'=>'api-auth']);
     $routes->get('wallet/summary','Wallet::summary',['filter'=>'api-auth']);
     $routes->get('wallet/transactions','Wallet::transactions',['filter'=>'api-auth']);
+    $routes->get('wallet/transfers','Wallet::transfers',['filter'=>'api-auth']);
+    $routes->post('wallet/transfers','Wallet::createTransfer',['filter'=>'api-auth']);
     $routes->get('wallet/payment-methods','Wallet::paymentMethods');
     $routes->post('wallet/deposits/zapupi','ZapupiPayments::createOrder',['filter'=>'api-auth']);
     $routes->post('payments/zapupi/webhook','ZapupiPayments::webhook');

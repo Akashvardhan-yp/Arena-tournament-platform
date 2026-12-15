@@ -66,4 +66,41 @@ class Profile extends ResourceController
         foreach($rows as $i=>&$row) $row['rank']=$i+1;
         return $this->respond(['players'=>$rows]);
     }
+
+    public function prizeLeaderboard()
+    {
+        $scope=strtolower(trim((string)($this->request->getGet('scope')??'all-time')));
+        if(!in_array($scope,['all-time','today','members'],true)) return $this->failValidationErrors('Unknown leaderboard scope.');
+        $ledgerFilter="w.entry_type='prize'";
+        if($scope==='today') $ledgerFilter.=" AND w.created_at >= CURDATE() AND w.created_at < CURDATE() + INTERVAL 1 DAY";
+        $membershipFilter=$scope==='members' ? " AND EXISTS (SELECT 1 FROM arena_pass_subscriptions s WHERE s.player_id=p.id AND s.status='active' AND s.current_period_end>NOW())" : "";
+        $sql="SELECT p.id,p.username,p.avatar_url,p.total_wins,p.total_matches,g.name AS favorite_game_name,
+                     COALESCE(SUM(w.amount_paise),0) AS winnings_paise,
+                     ROUND(COALESCE(SUM(w.amount_paise),0)/100,2) AS winnings
+              FROM player_profiles p
+              JOIN users u ON u.id=p.user_id AND u.status='active'
+              LEFT JOIN games g ON g.id=p.favorite_game_id
+              LEFT JOIN wallet_ledger w ON w.user_id=u.id AND {$ledgerFilter}
+              WHERE 1=1 {$membershipFilter}
+              GROUP BY p.id,p.username,p.avatar_url,p.total_wins,p.total_matches,g.name
+              ORDER BY winnings_paise DESC,p.total_wins DESC,p.username ASC LIMIT 100";
+        $rows=db_connect()->query($sql)->getResultArray();
+        foreach($rows as $i=>&$row) $row['rank']=$i+1;
+        return $this->respond(['players'=>$rows,'scope'=>$scope]);
+    }
+
+    public function myPrizeRank()
+    {
+        $uid=$this->actor();
+        $sql="SELECT ranked.rank FROM (
+                SELECT p.user_id,RANK() OVER (ORDER BY COALESCE(SUM(w.amount_paise),0) DESC,p.total_wins DESC) AS rank
+                FROM player_profiles p
+                JOIN users u ON u.id=p.user_id AND u.status='active'
+                LEFT JOIN wallet_ledger w ON w.user_id=u.id AND w.entry_type='prize'
+                GROUP BY p.user_id,p.total_wins
+              ) ranked WHERE ranked.user_id=?";
+        $row=db_connect()->query($sql,[$uid])->getRowArray();
+        return $this->respond(['rank'=>$row?(int)$row['rank']:null]);
+    }
+
 }

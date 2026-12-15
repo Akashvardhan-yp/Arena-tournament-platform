@@ -64,7 +64,7 @@ class Auth extends ResourceController
         $db=db_connect();
         if($db->table('users')->where('email',$email)->countAllResults()>0) return $this->fail('An account with this email already exists.',409);
         if($db->table('player_profiles')->where('username',$username)->countAllResults()>0) return $this->fail('That username is already taken.',409);
-        $role=$this->ownerRole($email);
+        $role='player';
         $db->transBegin();
         try {
             $db->table('users')->insert(['email'=>$email,'password_hash'=>password_hash($password,PASSWORD_DEFAULT),'role'=>$role,'status'=>'active']);
@@ -144,10 +144,17 @@ class Auth extends ResourceController
         $row=$db->table('email_verification_tokens')->where('token_hash',$hash)->where('consumed_at',null)->where('expires_at >',date('Y-m-d H:i:s'))->get()->getRowArray();
         if(!$row) return $this->fail('Verification link is invalid or expired.',400);
         $db->transBegin();
+        $user=$db->query('SELECT id,email FROM users WHERE id=? FOR UPDATE',[(int)$row['user_id']])->getRowArray();
+        if(!$user) { $db->transRollback(); return $this->failNotFound('Account not found.'); }
         $db->table('users')->where('id',$row['user_id'])->update(['email_verified_at'=>date('Y-m-d H:i:s')]);
+        $owner=strtolower(trim((string)getenv('ARENA_OWNER_EMAIL')));
+        $hasAdmin=$db->table('users')->where('role','admin')->countAllResults()>0;
+        $ownerPromoted=($owner!=='' && hash_equals($owner,strtolower($user['email'])) && !$hasAdmin);
+        if($ownerPromoted) $db->table('users')->where('id',$row['user_id'])->update(['role'=>'admin']);
         $db->table('email_verification_tokens')->where('id',$row['id'])->update(['consumed_at'=>date('Y-m-d H:i:s')]);
+        if($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Could not verify email.'); }
         $db->transCommit();
-        return $this->respond(['success'=>true,'message'=>'Email verified. You can now use eligible wallet features.']);
+        return $this->respond(['success'=>true,'role'=>$ownerPromoted?'admin':'player','message'=>'Email verified. You can now use eligible wallet features.']);
     }
 
     public function resendVerification()

@@ -73,6 +73,12 @@ class Auth extends ResourceController
         $db=db_connect();
         if($db->table('users')->where('email',$email)->countAllResults()>0) return $this->fail('An account with this email already exists.',409);
         if($db->table('player_profiles')->where('username',$username)->countAllResults()>0) return $this->fail('That username is already taken.',409);
+        $referrer=null;
+        $requestedReferralCode=strtoupper(trim((string)($data['referral_code']??'')));
+        if($requestedReferralCode!=='') {
+            $referrer=$db->table('player_profiles')->where('referral_code',$requestedReferralCode)->get()->getRowArray();
+            if(!$referrer) return $this->failValidationErrors('Referral code is invalid.');
+        }
         $role='player';
         $db->transBegin();
         try {

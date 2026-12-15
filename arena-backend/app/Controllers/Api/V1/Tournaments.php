@@ -152,7 +152,8 @@ class Tournaments extends ResourceController
             $placeholders=implode(',',array_fill(0,count($slots),'?'));
             $params=array_merge([(int)$id],$slots);
             $occupied=$db->query("SELECT slot_number FROM tournament_registration_slots WHERE tournament_id=? AND slot_number IN ($placeholders) FOR UPDATE",$params)->getResultArray();
-            if($occupied) { $db->transRollback(); return $this->fail('One or more selected slots have already been booked.',409); }
+            $reserved=$db->query("SELECT slot_number FROM tournament_reserved_slots WHERE tournament_id=? AND slot_number IN ($placeholders) FOR UPDATE",$params)->getResultArray();
+            if($occupied || $reserved) { $db->transRollback(); return $this->fail('One or more selected slots have already been booked.',409); }
             $lockRows=$db->query("SELECT slot_number,locked_by_user_id,expires_at FROM tournament_slot_locks WHERE tournament_id=? AND slot_number IN ($placeholders) AND expires_at>? FOR UPDATE",array_merge([(int)$id],$slots,[date('Y-m-d H:i:s')]))->getResultArray();
             foreach($lockRows as $lock) if((int)$lock['locked_by_user_id']!==$uid) { $db->transRollback(); return $this->fail('One or more selected slots are temporarily held by another player.',409); }
 

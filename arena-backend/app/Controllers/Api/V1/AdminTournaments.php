@@ -20,11 +20,18 @@ class AdminTournaments extends ResourceController
                 if($fee>0) {
                     $w=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[(int)$reg['user_id']])->getRowArray();
                     if(!$w) throw new \RuntimeException('Wallet missing for registered player');
-                    $idem='cancel-refund:'.(int)$id.':'.(int)$reg['user_id'];
+                    $idem='cr:'.(int)$id.':'.(int)$reg['user_id'];
                     if(!$db->table('wallet_ledger')->where('idempotency_key',$idem)->countAllResults()) {
-                        $balance=(int)$w['balance_paise']+$fee;
-                        $db->table('wallet_accounts')->where('id',$w['id'])->update(['balance_paise'=>$balance]);
-                        $db->table('wallet_ledger')->insert(['wallet_account_id'=>$w['id'],'user_id'=>$reg['user_id'],'entry_type'=>'tournament_refund','amount_paise'=>$fee,'balance_after_paise'=>$balance,'reference_type'=>'tournament','reference_id'=>(int)$id,'idempotency_key'=>$idem,'description'=>'Automatic refund for cancelled tournament']);
+                        $bonus=(int)$reg['entry_bonus_paise'];
+                        $deposit=(int)$reg['entry_deposit_paise'];
+                        $winnings=(int)$reg['entry_winnings_paise'];
+                        if(($bonus+$deposit+$winnings)!==$fee) $deposit=$fee-$bonus-$winnings;
+                        $newDeposit=(int)$w['deposit_paise']+$deposit;
+                        $newWinnings=(int)$w['winnings_paise']+$winnings;
+                        $newBonus=(int)$w['bonus_paise']+$bonus;
+                        $total=$newDeposit+$newWinnings+$newBonus;
+                        $db->table('wallet_accounts')->where('id',$w['id'])->update(['deposit_paise'=>$newDeposit,'winnings_paise'=>$newWinnings,'bonus_paise'=>$newBonus]);
+                        $db->table('wallet_ledger')->insert(['wallet_account_id'=>$w['id'],'user_id'=>$reg['user_id'],'entry_type'=>'tournament_refund','amount_paise'=>$fee,'balance_after_paise'=>$total,'deposit_delta_paise'=>$deposit,'winnings_delta_paise'=>$winnings,'bonus_delta_paise'=>$bonus,'reference_type'=>'tournament','reference_id'=>(int)$id,'idempotency_key'=>$idem,'description'=>'Automatic refund for cancelled tournament']);
                         $refunded++;
                     }
                 }

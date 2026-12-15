@@ -21,13 +21,13 @@ class Wallet extends ResourceController
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $username=trim((string)($this->request->getGet('username')??''));
         if(strlen($username)<3 || strlen($username)>40) return $this->failValidationErrors('Enter a valid player username.');
-        $rows=db_connect()->table('player_profiles p')
-            ->select('p.id,p.user_id,p.username,p.avatar_url')
-            ->join('users u','u.id=p.user_id')
-            ->where('u.status','active')
-            ->where('p.user_id !=',$uid)
-            ->where('LOWER(p.username)',strtolower($username))
-            ->limit(2)->get()->getResultArray();
+        $rows=db_connect()->query(
+            "SELECT p.id,p.user_id,p.username,p.avatar_url FROM player_profiles p
+             JOIN users u ON u.id=p.user_id
+             WHERE u.status='active' AND p.user_id<>? AND LOWER(p.username)=?
+             ORDER BY p.username ASC LIMIT 2",
+            [$uid,strtolower($username)]
+        )->getResultArray();
         return $this->respond(['players'=>$rows]);
     }
 

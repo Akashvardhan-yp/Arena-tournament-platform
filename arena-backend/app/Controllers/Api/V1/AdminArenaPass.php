@@ -48,5 +48,60 @@ class AdminArenaPass extends ResourceController
         if($months<1 || $months>120 || $type==='' || $amount<1) return $this->failValidationErrors('Milestone months, reward type and amount are required.');
         $db=db_connect(); $db->query('INSERT INTO arena_pass_milestone_rewards (milestone_months,reward_type,reward_amount,is_active) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE reward_amount=VALUES(reward_amount),is_active=VALUES(is_active)',[$months,$type,$amount,empty($d['is_active'])?0:1]);
         return $this->respond(['success'=>true]);
+    }    public function subscribers()
+    {
+        if(!$this->admin()) return $this->failForbidden('Administrator access required.');
+        $rows=db_connect()->table('arena_pass_subscriptions s')->select('s.*,p.username,u.email,plan.name AS plan_name')->join('player_profiles p','p.id=s.player_id')->join('users u','u.id=p.user_id')->join('arena_pass_plans plan','plan.id=s.plan_id')->orderBy('s.id','DESC')->limit(500)->get()->getResultArray();
+        return $this->respond(['subscriptions'=>$rows]);
     }
+    public function couponAudit()
+    {
+        if(!$this->admin()) return $this->failForbidden('Administrator access required.');
+        $rows=db_connect()->table('pass_coupons c')->select('c.*,p.username,u.email')->join('player_profiles p','p.id=c.player_id')->join('users u','u.id=p.user_id')->orderBy('c.id','DESC')->limit(500)->get()->getResultArray();
+        return $this->respond(['coupons'=>$rows]);
+    }
+    public function perks()
+    {
+        if(!$this->admin()) return $this->failForbidden('Administrator access required.');
+        return $this->respond(['perks'=>db_connect()->table('arena_pass_perks')->orderBy('sort_order')->get()->getResultArray()]);
+    }
+    public function savePerk($planId)
+    {
+        $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $title=trim((string)($d['title']??'')); $key=trim((string)($d['perk_key']??''));
+        if(strlen($title)<2 || strlen($key)<2) return $this->failValidationErrors('Perk title and key are required.');
+        $row=['plan_id'=>(int)$planId?:null,'title'=>$title,'description'=>$d['description']??null,'perk_key'=>$key,'sort_order'=>(int)($d['sort_order']??0),'is_active'=>empty($d['is_active'])?0:1];
+        $db=db_connect();
+        if(!empty($d['id'])) $db->table('arena_pass_perks')->where('id',(int)$d['id'])->update($row);
+        else $db->table('arena_pass_perks')->insert($row);
+        return $this->respond(['success'=>true,'id'=>(int)($d['id']??$db->insertID())]);
+    }
+    public function deletePerk($id)
+    {
+        if(!$this->admin()) return $this->failForbidden('Administrator access required.');
+        db_connect()->table('arena_pass_perks')->where('id',(int)$id)->delete();
+        return $this->respond(['success'=>true]);
+    }
+    public function deals()
+    {
+        if(!$this->admin()) return $this->failForbidden('Administrator access required.');
+        return $this->respond(['deals'=>db_connect()->table('arena_pass_partner_deals')->orderBy('id','DESC')->get()->getResultArray()]);
+    }
+    public function saveDeal($id=null)
+    {
+        $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $partner=(int)($d['partner_id']??0); $title=trim((string)($d['title']??''));
+        if(!$partner || strlen($title)<2 || !db_connect()->table('partners')->where('id',$partner)->countAllResults()) return $this->failValidationErrors('Choose a valid partner and enter a deal title.');
+        $row=['partner_id'=>$partner,'title'=>$title,'description'=>substr((string)($d['description']??''),0,3000),'discount_percent'=>max(0,min(100,(float)($d['discount_percent']??0))),'code'=>substr(trim((string)($d['code']??'')),0,100),'starts_at'=>!empty($d['starts_at'])?date('Y-m-d H:i:s',strtotime((string)$d['starts_at'])):null,'ends_at'=>!empty($d['ends_at'])?date('Y-m-d H:i:s',strtotime((string)$d['ends_at'])):null,'is_active'=>empty($d['is_active'])?0:1];
+        $db=db_connect(); if($id) $db->table('arena_pass_partner_deals')->where('id',(int)$id)->update($row); else { $db->table('arena_pass_partner_deals')->insert($row); $id=(int)$db->insertID(); }
+        return $this->respond(['success'=>true,'id'=>(int)$id]);
+    }
+    public function deleteDeal($id)
+    {
+        if(!$this->admin()) return $this->failForbidden('Administrator access required.');
+        db_connect()->table('arena_pass_partner_deals')->where('id',(int)$id)->delete();
+        return $this->respond(['success'=>true]);
+    }
+
+
 }

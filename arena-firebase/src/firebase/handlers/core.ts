@@ -388,7 +388,7 @@ export const core: Record<string, Handler> = {
       // The callable closes bookings and returns each paid player's wallet/coin entry once.
       return call('cancelTournamentAndRefund', { tournamentId: id });
     }
-    if(entryCoins>0 && entryFee>0) throw new Error('A tournament cannot charge both cash and coins.');
+    if(entryCoins>0) throw new Error('Coin-entry tournaments are not enabled in this build. Use a wallet entry fee or free entry.');
     const registeredPlayers = await rows('registrations', where('tournament_id', '==', id));
     if(registeredPlayers.length && (Number(previous.entry_fee||0)>0 || Number(previous.entry_coins||0)>0 || previous.is_sunday_special===true)
       && (entryFee!==Number(previous.entry_fee||0) || entryCoins!==Number(previous.entry_coins||0)))

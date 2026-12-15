@@ -16,6 +16,19 @@ type GatewayInput = {
   extraConfig?: Record<string, unknown> | null;
 };
 
+export const loadPaymentGatewaySettings = onCall(async req => {
+  requireAdmin(req);
+  const snap = await db.collection('payment_gateway_settings').orderBy('sort_order', 'asc').get();
+  return snap.docs.map(row => {
+    const d = row.data() as any;
+    return {
+      ...d, api_key: '', api_secret: null,
+      api_key_present: !!d.api_key, api_secret_present: !!d.api_secret,
+      extra_config: d.extra_config ? { ...d.extra_config, webhook_secret: '' } : null,
+    };
+  });
+});
+
 /** List is handled in the app from Firestore; secrets are never returned to clients. */
 export const savePaymentGatewaySetting = onCall(async req => {
   const { email } = requireAdmin(req);

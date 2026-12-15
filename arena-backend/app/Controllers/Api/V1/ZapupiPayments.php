@@ -42,6 +42,7 @@ class ZapupiPayments extends ResourceController
 
     public function createOrder()
     {
+        if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') return $this->fail('Verify your email before making a deposit.',403);
         if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('ZapUPI payments are disabled until legal and merchant approval.',403);
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $data=$this->request->getJSON(true)??[];

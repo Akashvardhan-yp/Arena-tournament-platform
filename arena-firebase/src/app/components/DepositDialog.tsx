@@ -113,6 +113,10 @@ export default function DepositDialog({
   };
 
   const startPayment = async () => {
+    if (depositMode === 'disabled') {
+      toast.error('Deposits are currently disabled. Ask the administrator to enable a verified payment method.');
+      return;
+    }
     if (!validAmount) {
       toast.error(`Enter an amount between ${formatCurrency(MIN_DEPOSIT)} and ${formatCurrency(MAX_DEPOSIT)}.`);
       return;
@@ -261,7 +265,7 @@ export default function DepositDialog({
       }}
     >
       <DialogTrigger asChild>
-        <Button>Add Money</Button>
+        <Button disabled={depositMode === 'disabled'}>Add Money</Button>
       </DialogTrigger>
       <DialogContent className="w-[calc(100vw-1.5rem)] p-4 sm:p-6">
         {step === 'amount' && (

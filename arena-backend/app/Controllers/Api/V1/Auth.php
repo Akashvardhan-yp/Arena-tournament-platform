@@ -15,8 +15,11 @@ class Auth extends ResourceController
         if (!filter_var($email,FILTER_VALIDATE_EMAIL) || strlen($password)<10 || strlen($password)>200 || !preg_match('/^[A-Za-z0-9_]{3,40}$/',$username)) return $this->failValidationErrors('Provide a valid email, a 10+ character password, and a 3-40 character username.');
         $db = db_connect();
         if ($db->table('users')->where('email',$email)->countAllResults()>0) return $this->fail('An account with this email already exists.',409);
+        $ownerEmail=strtolower(trim((string)getenv('ARENA_OWNER_EMAIL')));
+        $hasAdmin=$db->table('users')->where('role','admin')->countAllResults()>0;
+        $role=($ownerEmail!=='' && hash_equals($ownerEmail,$email) && !$hasAdmin)?'admin':'player';
         $db->transBegin();
-        $db->table('users')->insert(['email'=>$email,'password_hash'=>password_hash($password,PASSWORD_DEFAULT),'role'=>'player','status'=>'active']);
+        $db->table('users')->insert(['email'=>$email,'password_hash'=>password_hash($password,PASSWORD_DEFAULT),'role'=>$role,'status'=>'active']);
         $userId = (int)$db->insertID();
         $db->table('player_profiles')->insert(['user_id'=>$userId,'username'=>$username]);
         $db->table('wallet_accounts')->insert(['user_id'=>$userId,'deposit_paise'=>0,'winnings_paise'=>0,'bonus_paise'=>0]);
@@ -34,10 +37,10 @@ class Auth extends ResourceController
         $user = $db->table('users')->where('email',$email)->get()->getRowArray();
         if (!$user || $user['status']!=='active' || !password_verify($password,$user['password_hash'])) return $this->failUnauthorized('Email or password is incorrect.');
         $plain = bin2hex(random_bytes(32));
-        $db->table('api_tokens')->insert(['user_id'=>$user['id'],'token_hash'=>hash('sha256',$plain),'expires_at'=>date('Y-m-d H:i:s',time()+2592000)]);
+        $db->table('api_tokens')->insert(['user_id'=>$user['id'],'token_hash'=>hash('sha256',$plain),'expires_at'=>date('Y-m-d H:i:s',time()+365*24*60*60)]);
         $db->table('users')->where('id',$user['id'])->update(['last_login_at'=>date('Y-m-d H:i:s')]);
         $profile = $db->table('player_profiles')->where('user_id',$user['id'])->get()->getRowArray();
-        return $this->respond(['token'=>$plain,'token_type'=>'Bearer','expires_in'=>2592000,'user'=>['id'=>(int)$user['id'],'email'=>$user['email'],'role'=>$user['role'],'username'=>$profile['username']??null]]);
+        return $this->respond(['token'=>$plain,'token_type'=>'Bearer','expires_in'=>31536000,'user'=>['id'=>(int)$user['id'],'email'=>$user['email'],'role'=>$user['role'],'username'=>$profile['username']??null]]);
     }
 
     public function logout()

@@ -109,7 +109,9 @@ jobs:
           $userId = (int)$user["id"];
           $db->query("UPDATE wallet_accounts SET deposit_paise=5000 WHERE user_id={$userId}");
           '
-          PAID_TOURNAMENT_ID=$(curl -fsS http://127.0.0.1:8080/api/v1/tournaments | jq -r '.tournaments[] | select(.title == "CI Paid Gate Smoke Test Tournament") | .id' | head -n1)
+          PUBLIC_TOURNAMENT_STATUS=$(curl -sS -o /tmp/arena-public-tournaments.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/tournaments || true)
+          if [ "$PUBLIC_TOURNAMENT_STATUS" != "200" ]; then echo "Public tournament list returned HTTP $PUBLIC_TOURNAMENT_STATUS"; cat /tmp/arena-public-tournaments.json; cat /tmp/arena-api.log; exit 1; fi
+          PAID_TOURNAMENT_ID=$(jq -r '.tournaments[] | select(.title == "CI Paid Gate Smoke Test Tournament") | .id' /tmp/arena-public-tournaments.json | head -n1)
           test -n "$PAID_TOURNAMENT_ID" && test "$PAID_TOURNAMENT_ID" != "null"
           PAID_BOOK_STATUS=$(curl -sS -o /tmp/arena-paid-book.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/v1/tournaments/$PAID_TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-paid-gate-0001' -d '{"slot_number":1,"in_game_names":["SmokePaid"]}')
           test "$PAID_BOOK_STATUS" = "403"

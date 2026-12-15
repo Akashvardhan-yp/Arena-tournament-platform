@@ -14,7 +14,7 @@ export const recordCashDeposit = onCall(async req => {
   const playerEmail = String(req.data?.playerEmail || '').trim().toLowerCase();
   const reference = String(req.data?.reference || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 64);
   const amount = round2(Number(req.data?.amount));
-  if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(playerEmail)) {
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(playerEmail)) {
     throw new HttpsError('invalid-argument', 'Enter the player account email.');
   }
   if (reference.length < 4) throw new HttpsError('invalid-argument', 'Enter a cash receipt/reference number (at least 4 characters).');
@@ -326,7 +326,7 @@ export const requestWithdrawal = onCall(async req => {
     if (!/^[\\w.\\-]{2,256}@[\\w]{2,64}$/.test(upiId)) throw new HttpsError('invalid-argument', 'Enter a valid UPI ID.');
   } else {
     const gmail = String(req.data?.gmail || '').trim();
-    if (gmail.length < 5 || gmail.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(gmail)) {
+    if (gmail.length < 5 || gmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmail)) {
       throw new HttpsError('invalid-argument', 'Enter a valid email address for your redeem code.');
     }
   }

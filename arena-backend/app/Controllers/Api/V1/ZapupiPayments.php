@@ -59,6 +59,9 @@ class ZapupiPayments extends ResourceController
         $db->table('deposit_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'net_amount_paise'=>$amount,'method'=>'gateway','status'=>'pending','gateway_provider'=>'zapupi']);
         $depositId=(int)$db->insertID();
         $orderId='arena_'.$depositId;
+        // Persist the provider order reference before the network call so an early
+        // provider callback can resolve the pending deposit without a race.
+        $db->table('deposit_requests')->where('id',$depositId)->update(['gateway_order_id'=>$orderId]);
         $webhook=$base.'/api/v1/payments/zapupi/webhook?gateway_id='.(int)$gateway['id'];
         $user=db_connect()->table('users')->select('email')->where('id',$uid)->get()->getRowArray();
         try {

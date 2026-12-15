@@ -323,15 +323,13 @@ export const saveMatchResultsAndAwards = onCall(async req => {
   const oldResultsQuery = db.collection('match_results').where('match_id', '==', matchId);
   const priorPrizeQuery = db.collection('wallet_transactions').where('tournament_id', '==', tournamentId);
   const profileRefs = playerIds.map(id => db.doc(`player_profiles/${id}`));
-  const paidPlayerIds = playerIds.filter((_, i) => payouts[i] > 0);
-  const walletRefs = [...new Set(paidPlayerIds)].map(id => walletRef(id));
 
   return db.runTransaction(async tx => {
     const [tournamentSnap, matchSnap, registrationsSnap, oldResultsSnap, priorPrizesSnap,
-      ...accountSnaps] = await Promise.all([
+      ...profileSnaps] = await Promise.all([
       tx.get(tournamentRef), tx.get(matchRef), tx.get(registrationsQuery),
       tx.get(oldResultsQuery), tx.get(priorPrizeQuery),
-      ...profileRefs.map(ref => tx.get(ref)), ...walletRefs.map(ref => tx.get(ref)),
+      ...profileRefs.map(ref => tx.get(ref)),
     ]);
     if (!tournamentSnap.exists || !matchSnap.exists || Number(matchSnap.data()?.tournament_id) !== tournamentId) {
       throw new HttpsError('not-found', 'Tournament or match not found.');
@@ -342,9 +340,8 @@ export const saveMatchResultsAndAwards = onCall(async req => {
     if (playerIds.some(id => !registeredPlayers.has(id))) {
       throw new HttpsError('permission-denied', 'Every player must be registered for this tournament.');
     }
-    const profiles = accountSnaps.slice(0, profileRefs.length);
+    const profiles = profileSnaps;
     if (profiles.some(snap => !snap.exists)) throw new HttpsError('failed-precondition', 'A player profile was not found.');
-    const walletSnaps = accountSnaps.slice(profileRefs.length);
     const prizePool = round2(Number((tournamentSnap.data() as any)?.prize_pool || 0));
     const existingPrizes = priorPrizesSnap.docs
       .map(doc => doc.data() as any)
@@ -367,12 +364,32 @@ export const saveMatchResultsAndAwards = onCall(async req => {
     if (statSnaps.some(snap => !snap.exists)) throw new HttpsError('failed-precondition', 'A player in this match no longer exists.');
 
     const registrationByPlayer = new Map(registrations.map(row => [Number(row.player_id), row]));
+    const payoutRecipients = playerIds.map(playerId =>
+      Number(registrationByPlayer.get(playerId)?.booked_by_player_id || playerId));
+    const payoutTotals = new Map<number, number>();
+    payouts.forEach((amount, index) => {
+      if (amount > 0) {
+        const recipientId = payoutRecipients[index];
+        payoutTotals.set(recipientId, round2((payoutTotals.get(recipientId) || 0) + amount));
+      }
+    });
+    const walletRecipientIds = [...payoutTotals.keys()];
+    const walletRefs = walletRecipientIds.map(id => walletRef(id));
+    // Resolve booker wallets inside this transaction before any writes. This
+    // matches the admin UI label "payout → booker" for multi-slot bookings.
+    const walletSnaps = await Promise.all(walletRefs.map(ref => tx.get(ref)));
+    const walletByPlayer = new Map<number, any>();
+    walletRecipientIds.forEach((id, index) => walletByPlayer.set(id, walletSnaps[index]));
+    for (const recipientId of walletRecipientIds) {
+      const profile = await tx.get(db.doc(`player_profiles/${recipientId}`));
+      if (!profile.exists) throw new HttpsError('failed-precondition', 'A prize recipient profile was not found.');
+    }
     const timestamp = now();
     const entries = playerIds.map((playerId, i) => ({
       id: newId(), match_id: matchId, tournament_id: tournamentId, player_id: playerId,
       rank_position: ranks[i], kills: kills[i], kill_amount: round2(killAmounts[i]),
       rank_prize_amount: round2(rankPrizes[i]), total_payout: payouts[i],
-      payout_player_id: Number(registrationByPlayer.get(playerId)?.booked_by_player_id || playerId),
+      payout_player_id: payoutRecipients[i],
       created_at: timestamp, updated_at: timestamp,
     }));
 
@@ -389,25 +406,30 @@ export const saveMatchResultsAndAwards = onCall(async req => {
       });
     });
 
-    // Winning balances and matching ledger entries are one atomic operation.
-    const walletByPlayer = new Map<number, any>();
-    paidPlayerIds.forEach((id, index) => walletByPlayer.set(id, walletSnaps[index]));
+    // Credit each booker's winnings bucket once with the combined payout for
+    // all registered slots they booked. Every individual award still has its
+    // own ledger row linked to the actual competing player.
+    for (const [recipientId, total] of payoutTotals) {
+      const walletSnap = walletByPlayer.get(recipientId);
+      if (!walletSnap?.exists) throw new HttpsError('failed-precondition', 'A prize recipient wallet is not initialized.');
+      const buckets = readBuckets(walletSnap.data());
+      tx.set(walletRef(recipientId), { winnings: round2(buckets.winnings + total), updated_at: timestamp }, { merge: true });
+      notifyInTx(tx, recipientId, 'Tournament prize credited',
+        `₹${total.toFixed(2)} has been added to your winnings balance.`, 'success');
+    }
     for (let i = 0; i < playerIds.length; i++) {
       const payout = payouts[i];
       if (payout <= 0) continue;
-      const playerId = playerIds[i];
-      const walletSnap = walletByPlayer.get(playerId);
-      if (!walletSnap?.exists) throw new HttpsError('failed-precondition', 'A prize recipient wallet is not initialized.');
-      const buckets = readBuckets(walletSnap.data());
-      tx.set(walletRef(playerId), { winnings: round2(buckets.winnings + payout), updated_at: timestamp }, { merge: true });
+      const participantId = playerIds[i];
+      const recipientId = payoutRecipients[i];
       const ledgerId = newId();
       tx.create(db.doc(`wallet_transactions/${ledgerId}`), {
-        id: ledgerId, player_id: playerId, type: 'prize', amount: payout, status: 'approved',
-        bucket: 'winnings', tournament_id: tournamentId, match_id: matchId,
-        reference_note: `Tournament prize · Match ${matchId} · Rank ${ranks[i]}`,
+        id: ledgerId, player_id: recipientId, participant_player_id: participantId,
+        type: 'prize', amount: payout, status: 'approved', bucket: 'winnings',
+        tournament_id: tournamentId, match_id: matchId,
+        reference_note: `Tournament prize · Match ${matchId} · Rank ${ranks[i]} (player ${participantId})`,
         created_at: timestamp, updated_at: timestamp,
       });
-      notifyInTx(tx, playerId, 'Tournament prize credited', `₹${payout.toFixed(2)} has been added to your winnings balance.`, 'success');
     }
 
     oldResultsSnap.docs.forEach(doc => tx.delete(doc.ref));

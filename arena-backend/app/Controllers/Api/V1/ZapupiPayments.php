@@ -44,6 +44,9 @@ class ZapupiPayments extends ResourceController
     {
         if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') return $this->fail('Verify your email before making a deposit.',403);
         if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('ZapUPI payments are disabled until legal and merchant approval.',403);
+        $mode=db_connect()->table('deposit_mode_settings')->where('mode_key','deposit')->get()->getRowArray();
+        $config=$mode && !empty($mode['config'])?json_decode($mode['config'],true):[];
+        if(!$mode || !(int)$mode['is_enabled'] || ($config['mode']??'')!=='zapupi') return $this->fail('ZapUPI deposits are not enabled by the administrator.',403);
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $data=$this->request->getJSON(true)??[];
         $amount=(int)($data['amount_paise']??0);

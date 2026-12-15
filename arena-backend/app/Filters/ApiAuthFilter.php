@@ -8,15 +8,22 @@ class ApiAuthFilter implements FilterInterface
 {
     public function before(RequestInterface $request, $arguments = null)
     {
-        $header = $request->getHeaderLine('Authorization');
-        if (!preg_match('/^Bearer\s+([A-Fa-f0-9]{64})$/', $header, $matches)) return service('response')->setStatusCode(401)->setJSON(['error'=>'unauthorized']);
-        $hash = hash('sha256', $matches[1]);
-        $db = db_connect();
-        $row = $db->table('api_tokens')->select('api_tokens.user_id,users.role,users.status')->join('users','users.id=api_tokens.user_id')->where('api_tokens.token_hash',$hash)->where('api_tokens.expires_at >',date('Y-m-d H:i:s'))->get()->getRowArray();
-        if (!$row || $row['status'] !== 'active') return service('response')->setStatusCode(401)->setJSON(['error'=>'invalid_or_expired_token']);
+        $header=$request->getHeaderLine('Authorization');
+        if(!preg_match('/^Bearer\s+([A-Fa-f0-9]{64})$/',$header,$matches)) return service('response')->setStatusCode(401)->setJSON(['error'=>'unauthorized']);
+        $hash=hash('sha256',$matches[1]); $db=db_connect();
+        $row=$db->table('api_tokens')->select('api_tokens.user_id,users.role,users.status')->join('users','users.id=api_tokens.user_id')->where('api_tokens.token_hash',$hash)->where('api_tokens.expires_at >',date('Y-m-d H:i:s'))->get()->getRowArray();
+        if(!$row || $row['status']!=='active') return service('response')->setStatusCode(401)->setJSON(['error'=>'invalid_or_expired_token']);
         $db->table('api_tokens')->where('token_hash',$hash)->update(['last_used_at'=>date('Y-m-d H:i:s')]);
         $request->setHeader('X-Arena-Authenticated-User',(string)$row['user_id']);
         $request->setHeader('X-Arena-Authenticated-Role',(string)$row['role']);
+
+        if($row['role']==='staff') {
+            $permission=(string)($arguments[0]??'');
+            if($permission==='') return service('response')->setStatusCode(403)->setJSON(['error'=>'staff_permission_required']);
+            $active=$db->table('staff_members')->where('user_id',(int)$row['user_id'])->where('status','active')->countAllResults()>0;
+            $granted=$db->table('staff_permissions')->where('staff_user_id',(int)$row['user_id'])->where('permission_key',$permission)->countAllResults()>0;
+            if(!$active || !$granted) return service('response')->setStatusCode(403)->setJSON(['error'=>'missing_staff_permission','permission'=>$permission]);
+        }
     }
-    public function after(RequestInterface $request, ResponseInterface $response, $arguments = null): void {}
+    public function after(RequestInterface $request,ResponseInterface $response,$arguments=null):void {}
 }

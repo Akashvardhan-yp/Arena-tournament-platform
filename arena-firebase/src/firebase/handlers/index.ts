@@ -169,6 +169,7 @@ const direct: Record<string, Handler> = {
   loadAppVersions: async () => adminSite().then((r: any) => r.versions || []),
   createAppVersion: async p => post('admin/site/app-versions',p),
   loadContactInfo: async () => { const r: any = await site(); return r.contact ? [r.contact] : []; },
+  saveContactInfo: async p => patch('admin/site/contact',p),
   loadSiteGames: async () => get('site').then((r: any) => r.games || []),
   loadSocialLinks: async () => get('site').then((r: any) => r.social_links || []),
   loadStatTiles: async () => get('site').then((r: any) => r.stat_tiles || []),

@@ -54,10 +54,10 @@ jobs:
         run: php -d display_errors=1 -d error_reporting=-1 spark routes --no-header
       - name: Run MySQL schema migrations
         env:
-          CI_ENVIRONMENT: testing
+          CI_ENVIRONMENT: development
         run: |
           cat > .env <<'EOF'
-          CI_ENVIRONMENT = testing
+          CI_ENVIRONMENT = development
           app.baseURL = 'http://localhost:8080/'
           database.default.hostname = 127.0.0.1
           database.default.database = arena_league

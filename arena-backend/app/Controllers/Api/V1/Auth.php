@@ -10,6 +10,8 @@ class Auth extends ResourceController
     private function issueSession(array $user, ?array $profile=null)
     {
         $db=db_connect();
+        $permissions=[];
+        if(($user['role']??'')==='staff' && $db->table('staff_members')->where('user_id',$user['id'])->where('status','active')->countAllResults()>0) $permissions=array_column($db->table('staff_permissions')->select('permission_key')->where('staff_user_id',$user['id'])->get()->getResultArray(),'permission_key');
         $plain=bin2hex(random_bytes(32));
         $days=max(1,min(3650,(int)(getenv('ARENA_SESSION_DAYS')?:365)));
         $seconds=$days*86400;
@@ -17,7 +19,7 @@ class Auth extends ResourceController
         $db->table('users')->where('id',$user['id'])->update(['last_login_at'=>date('Y-m-d H:i:s')]);
         return $this->respond([
             'token'=>$plain,'token_type'=>'Bearer','expires_in'=>$seconds,
-            'user'=>['id'=>(int)$user['id'],'email'=>$user['email'],'role'=>$user['role'],'username'=>$profile['username']??null,'email_verified'=>(bool)$user['email_verified_at']],
+            'user'=>['id'=>(int)$user['id'],'email'=>$user['email'],'role'=>$user['role'],'roles'=>[$user['role']],'staff_permissions'=>$permissions,'username'=>$profile['username']??null,'email_verified'=>(bool)$user['email_verified_at']],
         ]);
     }
 
@@ -229,6 +231,9 @@ class Auth extends ResourceController
         $row=db_connect()->table('users u')->select('u.id,u.email,u.role,u.status,u.email_verified_at,p.username,p.avatar_url')->join('player_profiles p','p.user_id=u.id','left')->where('u.id',$uid)->get()->getRowArray();
         if(!$row) return $this->failNotFound();
         $row['email_verified']=(bool)$row['email_verified_at'];
+        $row['roles']=[$row['role']];
+        $row['staff_permissions']=[];
+        if($row['role']==='staff' && db_connect()->table('staff_members')->where('user_id',$uid)->where('status','active')->countAllResults()>0) $row['staff_permissions']=array_column(db_connect()->table('staff_permissions')->select('permission_key')->where('staff_user_id',$uid)->get()->getResultArray(),'permission_key');
         return $this->respond(['user'=>$row]);
     }
 }

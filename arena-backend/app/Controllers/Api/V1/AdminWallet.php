@@ -205,7 +205,7 @@ class AdminWallet extends ResourceController
         if(!preg_match('/^[\w.\-]{2,256}@[\w]{2,64}$/',$upi)) return $this->failValidationErrors('Enter a valid UPI ID.');
         $qr=trim((string)($d['qr_image_url']??''));
         if($qr!=='' && (!filter_var($qr,FILTER_VALIDATE_URL) || !str_starts_with($qr,'https://'))) return $this->failValidationErrors('QR image URL must use HTTPS.');
-        $row=['upi_id'=>$upi,'label'=>substr($label,0,120),'qr_image_url'=>$qr?:null,'is_active'=>empty($d['is_active'])?0:1,'is_primary'=>empty($d['is_primary'])?0:1];
+        $row=['upi_id'=>$upi,'label'=>substr($label,0,120),'qr_image_url'=>$qr?:null,'is_active'=>(!empty($d['is_active']) && getenv('ARENA_LIVE_MONEY_ENABLED')==='true')?1:0,'is_primary'=>(!empty($d['is_primary']) && !empty($d['is_active']) && getenv('ARENA_LIVE_MONEY_ENABLED')==='true')?1:0];
         $db=db_connect(); $db->transBegin();
         if(!empty($row['is_primary'])) $db->table('upi_payment_settings')->update(['is_primary'=>0]);
         if($id) $db->table('upi_payment_settings')->where('id',(int)$id)->update($row);

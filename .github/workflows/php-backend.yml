@@ -145,6 +145,9 @@ jobs:
           DENIED_STATUS=$(curl -sS -o /tmp/arena-staff-denied.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/players -H "Authorization: Bearer $STAFF_TOKEN" || true)
           echo "Staff without users permission received HTTP $DENIED_STATUS"
           if [ "$DENIED_STATUS" != "403" ]; then cat /tmp/arena-staff-denied.json; cat /tmp/arena-api.log; exit 1; fi
+          UNCLASSIFIED_ADMIN_STATUS=$(curl -sS -o /tmp/arena-staff-admin.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/arena-pass/plans -H "Authorization: Bearer $STAFF_TOKEN" || true)
+          echo "Staff without admin-only grant received HTTP $UNCLASSIFIED_ADMIN_STATUS on Arena Pass admin API"
+          if [ "$UNCLASSIFIED_ADMIN_STATUS" != "403" ]; then cat /tmp/arena-staff-admin.json; cat /tmp/arena-api.log; exit 1; fi
 
       - name: HTTP health smoke test
         run: |

@@ -32,7 +32,7 @@ class Tournaments extends ResourceController
         $roomId=$t['room_id']??null; $roomPassword=$t['room_password']??null;
         $slots=$db->table('tournament_registration_slots')->select('slot_number,in_game_name,team_index,team_slot')->where('tournament_id',(int)$id)->orderBy('slot_number')->get()->getResultArray();
         $reserved=$db->table('tournament_reserved_slots')->select('slot_number,team_index,team_slot,reason')->where('tournament_id',(int)$id)->orderBy('slot_number')->get()->getResultArray();
-        $locks=$db->table('tournament_slot_locks')->select('slot_number,expires_at')->where('tournament_id',(int)$id)->where('expires_at >',date('Y-m-d H:i:s'))->where('user_id !=',$uid)->get()->getResultArray();
+        $locks=$db->table('tournament_slot_locks')->select('slot_number,expires_at')->where('tournament_id',(int)$id)->where('expires_at >',date('Y-m-d H:i:s'))->where('locked_by_user_id !=',$uid)->get()->getResultArray();
         unset($t['room_id'],$t['room_password']);
         if($roomVisible) { $t['room_id']=$roomId; $t['room_password']=$roomPassword; }
         return $this->respond(['tournament'=>$t,'is_registered'=>(bool)$registration,'registration'=>$registration,'slots'=>$slots,'reserved_slots'=>$reserved,'locked_slots'=>$locks,'room_visible'=>$roomVisible]);

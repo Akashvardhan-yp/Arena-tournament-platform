@@ -52,6 +52,19 @@ class Rewards extends ResourceController
         $rows=db_connect()->table('daily_quests')->where('player_id',$pid)->orderBy('quest_date','DESC')->limit(90)->get()->getResultArray();
         return $this->respond(['history'=>$rows]);
     }
+    public function publicEconomySettings()
+    {
+        $row=db_connect()->table('economy_settings')->where('id',1)->get()->getRowArray();
+        return $this->respond(['settings'=>[
+            'max_bonus_percent_per_entry'=>(float)$row['max_bonus_percent_per_entry'],
+            'daily_checkin_coins'=>(int)$row['daily_checkin_coins'],
+            'daily_streak_bonus_coins'=>(int)$row['daily_streak_bonus_coins'],
+            'min_deposit_paise'=>(int)$row['min_deposit_paise'],
+            'max_deposit_paise'=>(int)$row['max_deposit_paise'],
+            'min_withdrawal_paise'=>(int)$row['min_withdrawal_paise'],
+        ]]);
+    }
+
     public function economySettings()
     {
         $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');

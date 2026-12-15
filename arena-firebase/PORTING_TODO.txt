@@ -1,6 +1,5 @@
 addStoreOrderItem
 cancelTransferRequest
-claimArenaPassMilestoneReward
 createStoreOrderWithPayment
 createTransferRequest
 purchaseCouponWithCoins

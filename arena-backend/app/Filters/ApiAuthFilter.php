@@ -22,12 +22,20 @@ class ApiAuthFilter implements FilterInterface
         // staff must have an active staff record and the exact named grant. Regular
         // authenticated routes intentionally remain available to staff accounts too.
         $permission=(string)($arguments[0]??'');
+        $path='/'.ltrim($request->getUri()->getPath(),'/');
+        $isAdminRoute=str_starts_with($path,'/api/v1/admin/');
         if($permission!=='') {
             if($row['role']==='admin') return;
             if($row['role']!=='staff') return service('response')->setStatusCode(403)->setJSON(['error'=>'permission_denied','permission'=>$permission]);
             $active=$db->table('staff_members')->where('user_id',(int)$row['user_id'])->where('status','active')->countAllResults()>0;
             $granted=$db->table('staff_permissions')->where('staff_user_id',(int)$row['user_id'])->where('permission_key',$permission)->countAllResults()>0;
             if(!$active || !$granted) return service('response')->setStatusCode(403)->setJSON(['error'=>'missing_staff_permission','permission'=>$permission]);
+            return;
+        }
+        // Unclassified /admin routes are owner-only. This prevents a signed-in
+        // player or staff member from reaching admin APIs that lack a grant label.
+        if($isAdminRoute && $row['role']!=='admin') {
+            return service('response')->setStatusCode(403)->setJSON(['error'=>'admin_role_required']);
         }
     }
     public function after(RequestInterface $request,ResponseInterface $response,$arguments=null):void {}

@@ -155,9 +155,9 @@ export const updateDepositMode = onCall(async req => {
       .where('is_active', '==', true).where('supports_deposits', '==', true).limit(20).get();
     const ready = gateways.docs.some(row => {
       const d = row.data() as any;
-      return String(d.provider || '').toLowerCase() === 'zapupi' && String(d.api_key || '').trim().length > 0;
+      return String(d.provider || '').toLowerCase() === 'zapupi' && String(d.mode || '').toLowerCase() === 'live' && String(d.api_key || '').trim().length > 0;
     });
-    if (!ready) throw new HttpsError('failed-precondition', 'Add and activate a ZapUPI gateway with its API key first.');
+    if (!ready) throw new HttpsError('failed-precondition', 'Add an active ZapUPI gateway with its API key and set it to Live mode first.');
   }
   await db.doc('settings/deposit_mode').set({
     id: 'deposit_mode', deposit_mode: mode, updated_by: email, updated_at: now(),

@@ -41,7 +41,7 @@ class Auth extends ResourceController
             if(!$sent) log_message('error','Arena League verification email could not be sent; check SMTP configuration.');
             $mailer->clear(true);
             return $sent;
-        } catch(\\Throwable $e) {
+        } catch(\Throwable $e) {
             log_message('error','Arena League verification email service unavailable: '.$e->getMessage());
             return false;
         }

@@ -2646,12 +2646,7 @@ export const core: Record<string, Handler> = {
   },
   loadAllPaymentGatewaySettings: async (p, c) => {
     adminOnly(c);
-    return (await rows('payment_gateway_settings'))
-      .sort((a, b) => (+a.sort_order || 0) - (+b.sort_order || 0))
-      .map(g => ({
-        ...g, api_key: '', api_secret: '',
-        api_key_present: !!g.api_key, api_secret_present: !!g.api_secret,
-      }));
+    return call('loadPaymentGatewaySettings', {});
   },
   createPaymentGatewaySetting: async (p, c) => {
     adminOnly(c);

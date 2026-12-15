@@ -433,6 +433,7 @@ export const pickGateway = onCall(async req => {
   const g = await pick('payment_gateway_settings', 'settings/gateway_rotation', false, d =>
     String(d.provider || '').toLowerCase() === 'zapupi'
     && d.supports_deposits === true
+    && String(d.mode || '').toLowerCase() === 'live'
     && typeof d.api_key === 'string'
     && d.api_key.trim().length > 0);
   return { id: g.id, gateway_name: g.gateway_name, mode: g.mode, provider: g.provider };

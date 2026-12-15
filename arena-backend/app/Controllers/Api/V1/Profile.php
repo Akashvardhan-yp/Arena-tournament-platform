@@ -17,7 +17,7 @@ class Profile extends ResourceController
         if(!$row) return $this->failNotFound('Player profile not found.');
         return $this->respond(['profile'=>$row]);
     }
-    public function update()
+    public function update($id = null)
     {
         $uid=$this->actor(); $d=$this->request->getJSON(true)??[]; $db=db_connect();
         $profile=$db->table('player_profiles')->where('user_id',$uid)->get()->getRowArray();

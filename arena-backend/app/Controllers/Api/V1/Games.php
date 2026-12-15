@@ -46,7 +46,7 @@ class Games extends ResourceController
         $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'game.save','entity_type'=>'game','entity_id'=>(int)$id]);
         return $this->respond(['success'=>true,'id'=>(int)$id]);
     }
-    public function delete($id)
+    public function delete($id = null)
     {
         $actor=$this->actor(); if(!$actor) return $this->failForbidden('Game management permission required.');
         db_connect()->table('games')->where('id',(int)$id)->update(['is_active'=>0]);

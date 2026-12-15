@@ -1,0 +1,52 @@
+<?php
+namespace App\Controllers\Api\V1;
+use CodeIgniter\RESTful\ResourceController;
+class AdminArenaPass extends ResourceController
+{
+    protected $format='json';
+    private function admin(): int { return $this->request->getHeaderLine('X-Arena-Authenticated-Role')==='admin'?(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'):0; }
+    public function plans()
+    {
+        if(!$this->admin()) return $this->failForbidden('Administrator access required.');
+        $db=db_connect(); $rows=$db->table('arena_pass_plans')->orderBy('sort_order')->get()->getResultArray();
+        foreach($rows as &$row) { $row['durations']=$db->table('arena_pass_plan_durations')->where('plan_id',$row['id'])->orderBy('duration_months')->get()->getResultArray(); $row['perks']=$db->table('arena_pass_perks')->where('plan_id',$row['id'])->orderBy('sort_order')->get()->getResultArray(); }
+        return $this->respond(['plans'=>$rows,'milestones'=>$db->table('arena_pass_milestone_rewards')->orderBy('milestone_months')->get()->getResultArray()]);
+    }
+    public function savePlan($id=null)
+    {
+        $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $name=trim((string)($d['name']??'')); $price=(int)($d['price_paise']??0);
+        if(strlen($name)<2 || strlen($name)>120 || $price<1) return $this->failValidationErrors('Plan name and positive price are required.');
+        $row=['name'=>$name,'price_paise'=>$price,'billing_period'=>substr((string)($d['billing_period']??'monthly'),0,30),'discount_percent'=>max(0,min(100,(float)($d['discount_percent']??10))),'discount_cap_paise'=>max(0,(int)($d['discount_cap_paise']??2000)),'monthly_coupon_count'=>max(0,min(24,(int)($d['monthly_coupon_count']??3))),'monthly_coupon_value_paise'=>max(0,(int)($d['monthly_coupon_value_paise']??1000)),'early_access_minutes'=>max(0,min(1440,(int)($d['early_access_minutes']??30))),'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1,'sort_order'=>(int)($d['sort_order']??0)];
+        $db=db_connect();
+        if($id) $db->table('arena_pass_plans')->where('id',(int)$id)->update($row);
+        else { $db->table('arena_pass_plans')->insert($row); $id=(int)$db->insertID(); }
+        $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'arena_pass.plan.save','entity_type'=>'arena_pass_plan','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'id'=>(int)$id]);
+    }
+    public function saveDuration($planId)
+    {
+        $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $months=(int)($d['duration_months']??0); $price=(int)($d['price_paise']??0);
+        if($months<1 || $months>12 || $price<1) return $this->failValidationErrors('Duration must be 1-12 months and price must be positive.');
+        $db=db_connect();
+        $db->query('INSERT INTO arena_pass_plan_durations (plan_id,duration_months,price_paise,is_active) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE price_paise=VALUES(price_paise),is_active=VALUES(is_active)',[(int)$planId,$months,$price,empty($d['is_active'])?0:1]);
+        return $this->respond(['success'=>true]);
+    }
+    public function savePerk($planId)
+    {
+        $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $title=trim((string)($d['title']??'')); $key=trim((string)($d['perk_key']??''));
+        if(strlen($title)<2 || strlen($key)<2) return $this->failValidationErrors('Perk title and key are required.');
+        $db=db_connect(); $db->table('arena_pass_perks')->insert(['plan_id'=>(int)$planId,'title'=>$title,'description'=>$d['description']??null,'perk_key'=>$key,'sort_order'=>(int)($d['sort_order']??0),'is_active'=>empty($d['is_active'])?0:1]);
+        return $this->respondCreated(['id'=>(int)$db->insertID()]);
+    }
+    public function saveMilestone()
+    {
+        $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $months=(int)($d['milestone_months']??0); $type=trim((string)($d['reward_type']??'')); $amount=(int)($d['reward_amount']??0);
+        if($months<1 || $months>120 || $type==='' || $amount<1) return $this->failValidationErrors('Milestone months, reward type and amount are required.');
+        $db=db_connect(); $db->query('INSERT INTO arena_pass_milestone_rewards (milestone_months,reward_type,reward_amount,is_active) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE reward_amount=VALUES(reward_amount),is_active=VALUES(is_active)',[$months,$type,$amount,empty($d['is_active'])?0:1]);
+        return $this->respond(['success'=>true]);
+    }
+}

@@ -16,6 +16,21 @@ class Wallet extends ResourceController
         return null;
     }
 
+    public function findTransferRecipient()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $username=trim((string)($this->request->getGet('username')??''));
+        if(strlen($username)<3 || strlen($username)>40) return $this->failValidationErrors('Enter a valid player username.');
+        $rows=db_connect()->table('player_profiles p')
+            ->select('p.id,p.user_id,p.username,p.avatar_url')
+            ->join('users u','u.id=p.user_id')
+            ->where('u.status','active')
+            ->where('p.user_id !=',$uid)
+            ->where('LOWER(p.username)',strtolower($username))
+            ->limit(2)->get()->getResultArray();
+        return $this->respond(['players'=>$rows]);
+    }
+
     public function transfers()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $db=db_connect();

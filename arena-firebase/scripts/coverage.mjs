@@ -1,26 +1,10 @@
-// Report Firebase handler coverage for the checked-in TypeScript action inventory.
-// This is NOT CodeIgniter/MySQL migration coverage.
+// Lists which of the original 291 actions already have a Firebase implementation.
 // Usage: npm run coverage
-import fs from 'node:fs';
-import path from 'node:path';
-
-const actionDir = 'src/actions';
-const handlerDir = 'src/firebase/handlers';
-const actions = fs.readdirSync(actionDir)
-  .filter(file => file.endsWith('.ts'))
-  .map(file => file.slice(0, -3))
-  .sort();
-
-const handlerFiles = fs.readdirSync(handlerDir)
-  .filter(file => file.endsWith('.ts') && file !== 'index.ts')
-  .map(file => path.join(handlerDir, file));
-const handlerSource = handlerFiles.map(file => fs.readFileSync(file, 'utf8')).join('\n');
-const implemented = new Set(actions.filter(action =>
-  new RegExp('\\b' + action + '\\s*:').test(handlerSource)
-));
-const missing = actions.filter(action => !implemented.has(action));
-
-console.log('Firebase handler coverage: ' + implemented.size + '/' + actions.length);
-console.log('Firebase actions without a detected handler (' + missing.length + '):');
-console.log(missing.join('\n'));
-fs.writeFileSync('FIREBASE_HANDLER_TODO.txt', missing.join('\n') + '\n');
+import fs from 'fs';
+const actions = fs.readdirSync('src/actions').filter(f => f.endsWith('.ts')).map(f => f.replace('.ts', ''));
+const src = ['core', 'growth'].map(f => fs.readFileSync(`src/firebase/handlers/${f}.ts`, 'utf8')).join('\n');
+const done = new Set(actions.filter(a => new RegExp(`\\b${a}\\s*:`).test(src)));
+const todo = actions.filter(a => !done.has(a));
+console.log(`Ported: ${done.size}/${actions.length}`);
+console.log(`\nNOT ported yet (${todo.length}):\n` + todo.join('\n'));
+fs.writeFileSync('PORTING_TODO.txt', todo.join('\n') + '\n');

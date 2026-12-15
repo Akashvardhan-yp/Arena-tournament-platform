@@ -68,10 +68,10 @@ class ArenaPass extends ResourceController
                 $db->table('arena_pass_milestone_claims')->where('player_id',$pid)->where('milestone_type',$milestone)->where('reward_year',$year)->update(['coupon_id'=>$couponId]);
                 $issued[]=['type'=>$milestone,'coupon_id'=>$couponId,'code'=>$code,'value_paise'=>(int)$sub['monthly_coupon_value_paise'],'expires_at'=>$expires];
             }
-            if($db->transStatus()===false) throw new \\RuntimeException('Arena Pass milestone claim failed.');
+            if($db->transStatus()===false) throw new \RuntimeException('Arena Pass milestone claim failed.');
             $db->transCommit();
             return $this->respond(['success'=>true,'issued'=>$issued]);
-        } catch(\\Throwable $e) {
+        } catch(\Throwable $e) {
             $db->transRollback(); log_message('error','Arena Pass milestone reward failed: '.$e->getMessage());
             return $this->failServerError('Could not claim Arena Pass milestone reward.');
         }

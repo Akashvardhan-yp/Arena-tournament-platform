@@ -98,6 +98,23 @@ jobs:
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-book-0001' -d '{"slot_numbers":[1,2],"in_game_names":["SmokeOne","SmokeTwo"],"team_name":"Smoke Team"}' | jq -e '.success == true'
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/hold-slots" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"slot_numbers":[3]}' | jq -e '.success == true'
           curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.is_registered == true and .room_visible == false'
+          # Keep money features blocked by default even when a user has a balance.
+          php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $user = $db->query("SELECT id FROM users WHERE email='\''smoke@example.com'\''")->fetch_assoc();
+          if (!$user) { fwrite(STDERR, "Smoke player missing" . PHP_EOL); exit(1); }
+          $userId = (int)$user["id"];
+          $db->query("UPDATE wallet_accounts SET deposit_paise=5000 WHERE user_id={$userId}");
+          '
+          PAID_TOURNAMENT_ID=$(curl -fsS http://127.0.0.1:8080/api/v1/tournaments | jq -r '.tournaments[] | select(.title == "CI Paid Gate Smoke Test Tournament") | .id' | head -n1)
+          test -n "$PAID_TOURNAMENT_ID" && test "$PAID_TOURNAMENT_ID" != "null"
+          PAID_BOOK_STATUS=$(curl -sS -o /tmp/arena-paid-book.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/v1/tournaments/$PAID_TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-paid-gate-0001' -d '{"slot_number":1,"in_game_names":["SmokePaid"]}')
+          test "$PAID_BOOK_STATUS" = "403"
+          curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 5000 and .deposit_paise == 5000'
+          DEPOSIT_STATUS=$(curl -sS -o /tmp/arena-deposit-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/wallet/deposits -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"amount_paise":10000,"utr_number":"TEST1234","payer_upi_id":"test@upi"}')
+          test "$DEPOSIT_STATUS" = "403"
+          WITHDRAWAL_STATUS=$(curl -sS -o /tmp/arena-withdrawal-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/wallet/withdrawals -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{}')
+          test "$WITHDRAWAL_STATUS" = "403"
           # A staff account must retain normal player-facing API access and only
           # enter privileged routes when its exact permission has been granted.
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d '{"email":"staff-smoke@example.com","password":"ArenaSmoke123!","username":"staffsmoke"}' | jq -e '.verification_required == true'

@@ -1738,7 +1738,7 @@ export const core: Record<string, Handler> = {
     if (!Number.isFinite(tournamentId) || tournamentId <= 0 || !slots.length || slots.length > 30
       || slots.some((n: number) => !Number.isInteger(n) || n <= 0)) throw new Error('Select valid tournament slots');
     const paidTournament = await one('public_tournaments', tournamentId);
-    if (Number(paidTournament?.entry_fee || 0) > 0 || Number(paidTournament?.entry_coins || 0) > 0 || Number(paidTournament?.prize_pool || 0) > 0) {
+    if (Number(paidTournament?.entry_coins || 0) > 0) {
       throw new Error('Paid-entry and cash-prize tournaments are unavailable in India. Only free tournaments can be joined.');
     }
     const tournamentRef = doc(db, 'public_tournaments', String(tournamentId));

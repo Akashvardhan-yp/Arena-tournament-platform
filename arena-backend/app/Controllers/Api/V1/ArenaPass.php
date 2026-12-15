@@ -16,6 +16,19 @@ class ArenaPass extends ResourceController
         foreach($plans as &$plan) $plan['durations']=$db->table('arena_pass_plan_durations')->where('plan_id',$plan['id'])->where('is_active',1)->orderBy('duration_months')->get()->getResultArray();
         return $this->respond(['plans'=>$plans]);
     }
+    public function perks()
+    {
+        $planId=(int)($this->request->getGet('plan_id')??0); $db=db_connect();
+        $builder=$db->table('arena_pass_perks')->where('is_active',1)->groupStart()->where('plan_id',null)->orWhere('plan_id',$planId)->groupEnd()->orderBy('sort_order');
+        return $this->respond(['perks'=>$builder->get()->getResultArray()]);
+    }
+    public function deals()
+    {
+        $now=date('Y-m-d H:i:s');
+        $rows=db_connect()->table('arena_pass_partner_deals d')->select('d.*,p.name AS partner_name,p.logo_url')->join('partners p','p.id=d.partner_id')->where('d.is_active',1)->groupStart()->where('d.starts_at',null)->orWhere('d.starts_at <=',$now)->groupEnd()->groupStart()->where('d.ends_at',null)->orWhere('d.ends_at >=',$now)->groupEnd()->orderBy('d.id','DESC')->get()->getResultArray();
+        return $this->respond(['deals'=>$rows]);
+    }
+
     public function status()
     {
         $pid=$this->playerId((int)$this->request->getHeaderLine('X-Arena-Authenticated-User'));

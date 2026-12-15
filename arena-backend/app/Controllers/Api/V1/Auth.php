@@ -79,7 +79,7 @@ class Auth extends ResourceController
             $referrer=$db->table('player_profiles')->where('referral_code',$requestedReferralCode)->get()->getRowArray();
             if(!$referrer) return $this->failValidationErrors('Referral code is invalid.');
         }
-        $role='player';
+        $role=$this->ownerRole($email);
         $db->transBegin();
         try {
             $db->table('users')->insert(['email'=>$email,'password_hash'=>password_hash($password,PASSWORD_DEFAULT),'role'=>$role,'status'=>'active']);

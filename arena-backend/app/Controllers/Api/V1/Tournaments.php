@@ -155,6 +155,7 @@ class Tournaments extends ResourceController
 
             $feePerSlot=(int)$t['entry_fee_paise'];
             $totalFee=$feePerSlot*count($slots);
+            if($totalFee>0 && $this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') { $db->transRollback(); return $this->fail('Verify your email before entering a paid tournament.',403); }
             if($totalFee>0 && getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') { $db->transRollback(); return $this->fail('Paid entry is disabled pending legal and payment-provider approval.',403); }
             $mode=$t['mode_id'] ? $db->table('game_modes')->where('id',$t['mode_id'])->get()->getRowArray() : null;
             $teamSize=max(1,(int)($mode['team_size']??1));

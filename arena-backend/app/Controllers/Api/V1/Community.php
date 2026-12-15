@@ -69,24 +69,24 @@ class Community extends ResourceController
         try {
             $pollId=null;
             if($question!=='') {
-                if(strlen($question)>500) throw new \\InvalidArgumentException('Poll question is too long.');
+                if(strlen($question)>500) throw new \InvalidArgumentException('Poll question is too long.');
                 $db->table('polls')->insert(['question'=>$question,'status'=>'active','created_by'=>$uid]);
                 $pollId=(int)$db->insertID();
                 foreach(array_values($options) as $index=>$option) {
                     $option=trim((string)$option);
-                    if($option==='') throw new \\InvalidArgumentException('Poll options cannot be empty.');
+                    if($option==='') throw new \InvalidArgumentException('Poll options cannot be empty.');
                     $db->table('poll_options')->insert(['poll_id'=>$pollId,'option_text'=>substr($option,0,255),'sort_order'=>$index]);
                 }
             }
             $db->table('creator_feed_posts')->insert(['player_id'=>(int)$profile['id'],'author_role'=>$isAdmin?'admin':'creator','caption'=>$caption,'image_url'=>$image,'poll_id'=>$pollId,'status'=>'pending']);
             $postId=(int)$db->insertID();
-            if($db->transStatus()===false) throw new \\RuntimeException('Creator feed post transaction failed.');
+            if($db->transStatus()===false) throw new \RuntimeException('Creator feed post transaction failed.');
             $db->transCommit();
             return $this->respondCreated(['success'=>true,'id'=>$postId,'status'=>'pending']);
-        } catch(\\InvalidArgumentException $e) {
+        } catch(\InvalidArgumentException $e) {
             $db->transRollback();
             return $this->failValidationErrors($e->getMessage());
-        } catch(\\Throwable $e) {
+        } catch(\Throwable $e) {
             $db->transRollback(); log_message('error','Creator feed post failed: '.$e->getMessage());
             return $this->failServerError('Could not create creator feed post.');
         }

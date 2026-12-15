@@ -33,14 +33,6 @@ class AdminArenaPass extends ResourceController
         $db->query('INSERT INTO arena_pass_plan_durations (plan_id,duration_months,price_paise,is_active) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE price_paise=VALUES(price_paise),is_active=VALUES(is_active)',[(int)$planId,$months,$price,empty($d['is_active'])?0:1]);
         return $this->respond(['success'=>true]);
     }
-    public function savePerk($planId)
-    {
-        $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');
-        $d=$this->request->getJSON(true)??[]; $title=trim((string)($d['title']??'')); $key=trim((string)($d['perk_key']??''));
-        if(strlen($title)<2 || strlen($key)<2) return $this->failValidationErrors('Perk title and key are required.');
-        $db=db_connect(); $db->table('arena_pass_perks')->insert(['plan_id'=>(int)$planId,'title'=>$title,'description'=>$d['description']??null,'perk_key'=>$key,'sort_order'=>(int)($d['sort_order']??0),'is_active'=>empty($d['is_active'])?0:1]);
-        return $this->respondCreated(['id'=>(int)$db->insertID()]);
-    }
     public function saveMilestone()
     {
         $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');

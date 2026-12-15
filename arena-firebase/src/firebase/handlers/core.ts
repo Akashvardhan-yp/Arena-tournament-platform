@@ -348,7 +348,7 @@ export const core: Record<string, Handler> = {
     if(!Number.isFinite(entryFee)||entryFee<0||!Number.isFinite(prizePool)||prizePool<0
       ||!Number.isInteger(maxParticipants)||maxParticipants<1||!Number.isInteger(entryCoins)||entryCoins<0)
       throw new Error('Enter valid fee, prize, capacity and coin values');
-    if(entryCoins>0 && entryFee>0) throw new Error('A tournament cannot charge both cash and coins.');
+    if(entryCoins>0) throw new Error('Coin-entry tournaments are not enabled in this build. Use a wallet entry fee or free entry.');
     const id=newId(), now=new Date().toISOString();
     const data={id,game_id:gameId,title,mode_id:modeId,status,entry_fee:entryFee,prize_pool:prizePool,
       max_participants:maxParticipants,rules:p.rules??null,banner_url:p.bannerUrl??null,
@@ -1761,7 +1761,7 @@ export const core: Record<string, Handler> = {
       if (!profileSnap.exists() || profileSnap.data().status !== 'active') throw new Error('Player account is not active');
       const tournament = tournamentSnap.data();
       const category = String(tournament.category || 'open').toLowerCase();
-      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0 || Number(tournament.prize_pool || 0) !== 0
+      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
         || !['open', 'normal', 'standard', 'free', 'igl', 'special'].includes(category)) {
         throw new Error('Only free-entry, non-cash-prize tournaments are available.');
       }
@@ -1850,7 +1850,7 @@ export const core: Record<string, Handler> = {
       const tournament = tournamentSnap.data();
       const category = String(tournament.category || 'open').toLowerCase();
       if (!['upcoming', 'live'].includes(tournament.status)) throw new Error('Tournament is not open for booking');
-      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0 || Number(tournament.prize_pool || 0) !== 0
+      if (Number(tournament.entry_fee || 0) !== 0 || Number(tournament.entry_coins || 0) !== 0
         || !['open', 'normal', 'standard', 'free', 'igl', 'special'].includes(category)) {
         throw new Error('Only free-entry, non-cash-prize tournaments can be booked.');
       }

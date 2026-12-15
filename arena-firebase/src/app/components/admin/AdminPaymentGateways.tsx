@@ -40,11 +40,9 @@ import type {
 } from '@/app/lib/types';
 
 const PROVIDER_OPTIONS: { value: PaymentGatewayProvider; label: string }[] = [
-  { value: 'razorpay', label: 'Razorpay' },
-  { value: 'cashfree', label: 'Cashfree' },
-  { value: 'stripe', label: 'Stripe' },
+  // ZapUPI is the only provider whose checkout and server-side status verification
+  // are wired end-to-end in this build. Do not expose unimplemented providers as ready.
   { value: 'zapupi', label: 'ZapUPI' },
-  { value: 'other', label: 'Other / Custom' },
 ];
 
 const emptyGatewayForm = {

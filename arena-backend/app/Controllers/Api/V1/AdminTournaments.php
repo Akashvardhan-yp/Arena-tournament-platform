@@ -28,7 +28,7 @@ class AdminTournaments extends ResourceController
             if (!$t) { $db->transRollback(); return $this->failNotFound('Tournament not found.'); }
             if ($t['status'] === 'cancelled') { $db->transRollback(); return $this->respond(['success'=>true,'message'=>'Tournament already cancelled.']); }
             if ($t['status'] === 'completed') { $db->transRollback(); return $this->fail('Completed tournaments cannot be cancelled.', 409); }
-            $regs = $db->query("SELECT * FROM tournament_registrations WHERE tournament_id = ? AND status IN ('registered','checked_in') FOR UPDATE", [(int)$id])->getResultArray();
+            $regs = $db->query("SELECT * FROM tournament_registrations WHERE tournament_id = ? AND status NOT IN ('refunded','cancelled') FOR UPDATE", [(int)$id])->getResultArray();
             $count = 0;
             foreach ($regs as $reg) {
                 $fee = (int)$reg['entry_fee_paise'];

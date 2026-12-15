@@ -83,8 +83,9 @@ class Store extends ResourceController
             }
             if($subtotal<1) throw new \InvalidArgumentException('Order total is invalid.');
             $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
+            if(!$wallet || $wallet['status']!=='active') { $db->transRollback(); return $this->fail('Wallet is unavailable.',409); }
             $spendable=(int)$wallet['deposit_paise']+(int)$wallet['winnings_paise'];
-            if(!$wallet || $wallet['status']!=='active' || $spendable<$subtotal) { $db->transRollback(); return $this->fail('Insufficient spendable wallet balance. Bonus balance cannot be used for shop orders.',409); }
+            if($spendable<$subtotal) { $db->transRollback(); return $this->fail('Insufficient spendable wallet balance. Bonus balance cannot be used for shop orders.',409); }
             $fromDeposit=min((int)$wallet['deposit_paise'],$subtotal); $fromWinnings=$subtotal-$fromDeposit;
             $newDeposit=(int)$wallet['deposit_paise']-$fromDeposit; $newWinnings=(int)$wallet['winnings_paise']-$fromWinnings;
             $totalBalance=$newDeposit+$newWinnings+(int)$wallet['bonus_paise'];

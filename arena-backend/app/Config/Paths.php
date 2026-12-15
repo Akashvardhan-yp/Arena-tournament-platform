@@ -1,5 +1,4 @@
 <?php
-
 namespace Config;
 
 class Paths
@@ -9,4 +8,5 @@ class Paths
     public string $writableDirectory = __DIR__ . '/../../writable';
     public string $testsDirectory = __DIR__ . '/../../tests';
     public string $viewDirectory = __DIR__ . '/../Views';
+    public string $envDirectory = __DIR__ . '/../../';
 }

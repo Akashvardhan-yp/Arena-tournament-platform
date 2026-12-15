@@ -1,44 +1,124 @@
-import { collection, doc, getDocs, setDoc, updateDoc, deleteDoc, orderBy, query, limit } from 'firebase/firestore';
-import { db } from './config';
+import { apiRequest, hasArenaToken } from './phpApi';
 
-// All 44 original actions are plain CRUD on 13 tables, so they are table-driven.
-// Collections are prefixed "web_" so they never clash with the app's own `games` / `faq` data
-// when both share one Firebase project.
-const col = (t: string) => collection(db, `web_${t}`);
-const snake = (o: Record<string, any>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k.replace(/[A-Z]/g, m => '_' + m.toLowerCase()), v === undefined ? null : v]));
-const newId = () => Date.now() * 1000 + Math.floor(Math.random() * 1000);
-const now = () => new Date().toISOString();
-
-// [plural load name, singular name, table]
-const LISTS: [string, string, string][] = [
-  ['TrustBadges', 'TrustBadge', 'trust_badges'], ['StatTiles', 'StatTile', 'stat_tiles'], ['Games', 'Game', 'games'],
-  ['TournamentCategories', 'TournamentCategory', 'tournament_categories'], ['FaqItems', 'FaqItem', 'faq_items'],
-  ['SocialLinks', 'SocialLink', 'social_links'], ['PartnerBenefits', 'PartnerBenefit', 'partner_benefits'],
-  ['RecommendedFeatures', 'RecommendedFeature', 'recommended_features'], ['OtherPlatformsDrawbacks', 'OtherPlatformsDrawback', 'other_platforms_drawbacks'],
-];
-// [load name, save name, table]
-const SINGLES: [string, string, string][] = [
-  ['SiteSettings', 'SiteSettings', 'site_settings'], ['FeaturedTournament', 'FeaturedTournament', 'featured_tournament'],
-  ['PartnerProgram', 'PartnerProgram', 'partner_program'], ['ContactInfo', 'ContactInfo', 'contact_info'],
-];
-
-export type Handler = (p: any) => Promise<any>;
+export type Handler = (params: any) => Promise<any>;
 export const HANDLERS: Record<string, Handler> = {};
 
-for (const [plural, singular, t] of LISTS) {
-  HANDLERS[`load${plural}`] = async p => {
-    const rows = (await getDocs(query(col(t)))).docs.map(d => d.data());
-    return rows.filter(r => !p?.onlyActive || r.is_active).sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-  };
-  HANDLERS[`insert${singular}`] = async p => { const id = newId(); await setDoc(doc(col(t), String(id)), { ...snake(p), id, created_at: now() }); };
-  HANDLERS[`update${singular}`] = async p => { const { id, ...rest } = snake(p); await updateDoc(doc(col(t), String(id)), rest); };
-  HANDLERS[`delete${singular}`] = async p => { await deleteDoc(doc(col(t), String(p.id))); };
-}
-for (const [load, save, t] of SINGLES) {
-  HANDLERS[`load${load}`] = async () => (await getDocs(query(col(t), orderBy('id'), limit(1)))).docs.map(d => d.data());
-  HANDLERS[`save${save}`] = async p => { const { id, ...rest } = snake(p); await setDoc(doc(col(t), String(id)), { ...rest, id: Number(id), updated_at: now() }, { merge: true }); };
+type SiteData = Record<string, any>;
+let cachedSite: SiteData | null = null;
+let cachedAt = 0;
+let pendingSite: Promise<SiteData> | null = null;
+
+async function siteData(): Promise<SiteData> {
+  if (cachedSite && Date.now() - cachedAt < 1500) return cachedSite;
+  if (pendingSite) return pendingSite;
+  pendingSite = (async () => {
+    let data: SiteData;
+    if (hasArenaToken()) {
+      try { data = await apiRequest<SiteData>('admin/site'); }
+      catch { data = await apiRequest<SiteData>('site'); }
+    } else data = await apiRequest<SiteData>('site');
+    cachedSite = data;
+    cachedAt = Date.now();
+    return data;
+  })();
+  try { return await pendingSite; }
+  finally { pendingSite = null; }
 }
 
-// Used by the Download button: newest app release published from the app's admin panel (shared project).
-HANDLERS.loadLatestAppVersion = async () =>
-  (await getDocs(query(collection(db, 'app_versions'), orderBy('created_at', 'desc'), limit(1)))).docs.map(d => d.data());
+function invalidate() { cachedSite = null; cachedAt = 0; pendingSite = null; }
+const snake = (value: any): any => {
+  if (Array.isArray(value)) return value.map(snake);
+  if (!value || typeof value !== 'object') return value;
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key.replace(/[A-Z]/g, m => '_' + m.toLowerCase()), snake(item)]));
+};
+const list = async (key: string, mapper: (row: any) => any = row => row) => {
+  const data = await siteData();
+  return ((data[key] || []) as any[]).map(mapper);
+};
+const single = async (key: string, mapper: (row: any) => any = row => row) => {
+  const data = await siteData();
+  const value = data[key];
+  return value ? [mapper(value)] : [];
+};
+
+HANDLERS.loadSiteSettings = async () => single('site');
+HANDLERS.loadTrustBadges = async () => list('trust_badges');
+HANDLERS.loadStatTiles = async () => list('stat_tiles');
+HANDLERS.loadGames = async () => list('games', row => ({ ...row, icon: row.icon || row.icon_url, image_url: row.image_url || row.banner_url }));
+HANDLERS.loadTournamentCategories = async () => list('tournament_categories');
+HANDLERS.loadFeaturedTournament = async () => single('featured_tournament');
+HANDLERS.loadPartnerProgram = async () => single('partner_program', row => ({ ...row, headline: row.headline || row.title }));
+HANDLERS.loadPartnerBenefits = async () => list('partner_benefits');
+HANDLERS.loadRecommendedFeatures = async () => list('recommended_features', row => ({ ...row, label: row.label || row.title }));
+HANDLERS.loadOtherPlatformsDrawbacks = async () => list('other_platforms_drawbacks', row => ({ ...row, label: row.label || row.title }));
+HANDLERS.loadFaqItems = async () => list('faqs');
+HANDLERS.loadSocialLinks = async () => list('social_links');
+HANDLERS.loadContactInfo = async () => single('contact');
+HANDLERS.loadLatestAppVersion = async () => {
+  const data = await siteData();
+  if (Array.isArray(data.versions) && data.versions.length) return data.versions.filter((v: any) => v.platform === 'android' && v.is_active).slice(0, 1).map((v: any) => ({ ...v, version_label: v.version_name }));
+  return data.latest_android ? [data.latest_android] : [];
+};
+
+const LIST_ACTIONS: Record<string, string> = {
+  TrustBadge: 'trust-badges',
+  StatTile: 'stat-tiles',
+  Game: 'games',
+  TournamentCategory: 'tournament-categories',
+  FaqItem: 'faq-items',
+  SocialLink: 'social-links',
+  PartnerBenefit: 'partner-benefits',
+  RecommendedFeature: 'recommended-features',
+  OtherPlatformsDrawback: 'other-platforms-drawbacks',
+};
+
+for (const [singular, type] of Object.entries(LIST_ACTIONS)) {
+  HANDLERS['insert' + singular] = async params => {
+    const payload = snake(params || {});
+    if (singular === 'RecommendedFeature' || singular === 'OtherPlatformsDrawback') {
+      if (payload.label && !payload.title) payload.title = payload.label;
+      delete payload.label;
+    }
+    const result = await apiRequest('admin/site/lists/' + type, { method: 'POST', body: JSON.stringify(payload) });
+    invalidate();
+    return result;
+  };
+  HANDLERS['update' + singular] = async params => {
+    const payload = snake(params || {});
+    const id = Number(payload.id);
+    delete payload.id;
+    if (singular === 'RecommendedFeature' || singular === 'OtherPlatformsDrawback') {
+      if (payload.label && !payload.title) payload.title = payload.label;
+      delete payload.label;
+    }
+    const result = await apiRequest('admin/site/lists/' + type + '/' + id, { method: 'PUT', body: JSON.stringify(payload) });
+    invalidate();
+    return result;
+  };
+  HANDLERS['delete' + singular] = async params => {
+    const result = await apiRequest('admin/site/lists/' + type + '/' + Number(params?.id), { method: 'DELETE' });
+    invalidate();
+    return result;
+  };
+}
+
+HANDLERS.saveSiteSettings = async params => {
+  const result = await apiRequest('admin/site/settings', { method: 'PATCH', body: JSON.stringify(snake(params || {})) });
+  invalidate();
+  return result;
+};
+HANDLERS.saveFeaturedTournament = async params => {
+  const result = await apiRequest('admin/site/featured-tournament', { method: 'PATCH', body: JSON.stringify(snake(params || {})) });
+  invalidate();
+  return result;
+};
+HANDLERS.savePartnerProgram = async params => {
+  const result = await apiRequest('admin/site/partner-program', { method: 'PATCH', body: JSON.stringify(snake(params || {})) });
+  invalidate();
+  return result;
+};
+HANDLERS.saveContactInfo = async params => {
+  const result = await apiRequest('admin/site/contact', { method: 'PATCH', body: JSON.stringify(snake(params || {})) });
+  invalidate();
+  return result;
+};

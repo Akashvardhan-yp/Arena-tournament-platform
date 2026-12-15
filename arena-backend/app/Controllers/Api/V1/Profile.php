@@ -44,6 +44,15 @@ class Profile extends ResourceController
         $db->table('player_profiles')->where('id',$profile['id'])->update($row);
         return $this->respond(['success'=>true,'profile'=>$this->profile($uid)]);
     }
+    public function referralInfo()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $profile=db_connect()->table('player_profiles')->where('user_id',$uid)->get()->getRowArray();
+        if(!$profile) return $this->failNotFound('Player profile not found.');
+        $rows=db_connect()->table('referrals')->where('referrer_player_id',$profile['id'])->orderBy('id','DESC')->limit(100)->get()->getResultArray();
+        return $this->respond(['referral_code'=>$profile['referral_code'],'referral_count'=>(int)$profile['referral_count'],'referral_earnings_paise'=>(int)$profile['referral_earnings_paise'],'referrals'=>$rows]);
+    }
+
     public function leaderboard()
     {
         $rows=db_connect()->table('player_profiles p')->select('p.id,p.username,p.avatar_url,p.total_wins,p.total_matches,p.points,p.referral_count')->orderBy('p.points','DESC')->orderBy('p.total_wins','DESC')->limit(100)->get()->getResultArray();

@@ -50,7 +50,14 @@ class Profile extends ResourceController
         $profile=db_connect()->table('player_profiles')->where('user_id',$uid)->get()->getRowArray();
         if(!$profile) return $this->failNotFound('Player profile not found.');
         $rows=db_connect()->table('referrals')->where('referrer_player_id',$profile['id'])->orderBy('id','DESC')->limit(100)->get()->getResultArray();
-        return $this->respond(['referral_code'=>$profile['referral_code'],'referral_count'=>(int)$profile['referral_count'],'referral_earnings_paise'=>(int)$profile['referral_earnings_paise'],'referrals'=>$rows]);
+        return $this->respond(['referral_code'=>$profile['referral_code'],'referral_count'=>(int)$profile['referral_count'],'successful_referrals'=>(int)$profile['referral_count'],'referral_earnings_paise'=>(int)$profile['referral_earnings_paise'],'referrals'=>$rows]);
+    }
+
+    public function referralLeaderboard()
+    {
+        $rows=db_connect()->table('player_profiles p')->select('p.username,p.avatar_url,p.referral_count,p.referral_earnings_paise')->where('p.referral_count >',0)->orderBy('p.referral_count','DESC')->orderBy('p.referral_earnings_paise','DESC')->limit(100)->get()->getResultArray();
+        foreach($rows as $i=>&$row) $row['rank']=$i+1;
+        return $this->respond(['players'=>$rows]);
     }
 
     public function leaderboard()

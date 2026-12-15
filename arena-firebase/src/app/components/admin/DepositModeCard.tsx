@@ -12,7 +12,7 @@ export default function DepositModeCard() {
     useLoadAction(loadDepositModeSetting, [], {});
   const [updateMode, saving] = useMutateAction(updateDepositModeSetting);
   const setting = rows?.[0] ?? null;
-  const mode = setting?.deposit_mode ?? 'manual_upi';
+  const mode = setting?.deposit_mode ?? 'disabled';
 
   const changeMode = async (nextMode: string) => {
     try {

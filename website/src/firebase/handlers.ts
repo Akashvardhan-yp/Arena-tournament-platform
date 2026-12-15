@@ -38,6 +38,7 @@ const list = async (key: string, mapper: (row: any) => any = row => row) => {
 const single = async (key: string, mapper: (row: any) => any = row => row) => {
   const data = await siteData();
   const value = data[key];
+  if (Array.isArray(value)) return value.map(mapper);
   return value ? [mapper(value)] : [];
 };
 
@@ -46,14 +47,14 @@ HANDLERS.loadTrustBadges = async () => list('trust_badges');
 HANDLERS.loadStatTiles = async () => list('stat_tiles');
 HANDLERS.loadGames = async () => list('games', row => ({ ...row, icon: row.icon || row.icon_url, image_url: row.image_url || row.banner_url }));
 HANDLERS.loadTournamentCategories = async () => list('tournament_categories');
-HANDLERS.loadFeaturedTournament = async () => single('featured_tournament');
-HANDLERS.loadPartnerProgram = async () => single('partner_program', row => ({ ...row, headline: row.headline || row.title }));
+HANDLERS.loadFeaturedTournament = async () => single('featured_tournament', row => ({ ...row, title: row.title || '', game_name: row.game_name || '', prize_pool: row.prize_pool || '', entry_fee: row.entry_fee || '', players_joined: Number(row.players_joined || 0), players_capacity: Number(row.players_capacity || 0), starts_at: row.starts_at || '', is_live: Boolean(row.is_live) }));
+HANDLERS.loadPartnerProgram = async () => single('partner_program', row => ({ ...row, headline: row.headline || row.title || '', description: row.description || '', cta_label: row.cta_label || 'Apply Now', cta_url: row.cta_url || '#partner' }));
 HANDLERS.loadPartnerBenefits = async () => list('partner_benefits');
 HANDLERS.loadRecommendedFeatures = async () => list('recommended_features', row => ({ ...row, label: row.label || row.title }));
 HANDLERS.loadOtherPlatformsDrawbacks = async () => list('other_platforms_drawbacks', row => ({ ...row, label: row.label || row.title }));
 HANDLERS.loadFaqItems = async () => list('faqs');
 HANDLERS.loadSocialLinks = async () => list('social_links');
-HANDLERS.loadContactInfo = async () => single('contact');
+HANDLERS.loadContactInfo = async () => single('contact', row => ({ ...row, support_email: row.support_email || '', support_phone: row.support_phone || '', address_line: row.address_line || '' }));
 HANDLERS.loadLatestAppVersion = async () => {
   const data = await siteData();
   if (Array.isArray(data.versions) && data.versions.length) return data.versions.filter((v: any) => v.platform === 'android' && v.is_active).slice(0, 1).map((v: any) => ({ ...v, version_label: v.version_name }));

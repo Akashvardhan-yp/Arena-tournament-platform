@@ -113,12 +113,15 @@ class Wallet extends ResourceController
         $rows=$db->table('payment_gateway_settings')->select('id,provider,gateway_name,mode,upi_id,qr_image_url,supports_deposits,is_primary')->where('is_active',1)->where('supports_deposits',1)->orderBy('is_primary','DESC')->get()->getResultArray();
         $mode=$db->table('deposit_mode_settings')->where('mode_key','deposit')->get()->getRowArray();
         $upiMethods=$db->table('upi_payment_settings')->select('id,label,upi_id,qr_image_url,is_primary')->where('is_active',1)->orderBy('is_primary','DESC')->get()->getResultArray();
-        return $this->respond(['methods'=>$rows,'upi_methods'=>$upiMethods,'deposit_mode'=>$mode['config']?json_decode($mode['config'],true):['mode'=>'disabled'],'money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
+        return $this->respond(['methods'=>$rows,'upi_methods'=>$upiMethods,'deposit_mode'=>($mode && !empty($mode['config']))?json_decode($mode['config'],true):['mode'=>'disabled'],'money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
     }
 
     public function createDeposit()
     {
         if($blocked=$this->requireLiveMoney()) return $blocked;
+        $mode=db_connect()->table('deposit_mode_settings')->where('mode_key','deposit')->get()->getRowArray();
+        $config=$mode && !empty($mode['config'])?json_decode($mode['config'],true):[];
+        if(!$mode || !(int)$mode['is_enabled'] || ($config['mode']??'')!=='manual_upi') return $this->fail('Manual UPI deposits are not enabled by the administrator.',403);
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $data=$this->request->getJSON(true)??[];
         $amount=(int)($data['amount_paise']??0);

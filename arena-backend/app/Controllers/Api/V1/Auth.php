@@ -47,6 +47,13 @@ class Auth extends ResourceController
         }
     }
 
+    private function referralCode(): string
+    {
+        $db=db_connect();
+        do { $code='AL'.strtoupper(bin2hex(random_bytes(4))); } while($db->table('player_profiles')->where('referral_code',$code)->countAllResults()>0);
+        return $code;
+    }
+
     private function ownerRole(string $email): string
     {
         $owner=strtolower(trim((string)getenv('ARENA_OWNER_EMAIL')));
@@ -69,7 +76,12 @@ class Auth extends ResourceController
         try {
             $db->table('users')->insert(['email'=>$email,'password_hash'=>password_hash($password,PASSWORD_DEFAULT),'role'=>$role,'status'=>'active']);
             $userId=(int)$db->insertID();
-            $db->table('player_profiles')->insert(['user_id'=>$userId,'username'=>$username]);
+            $db->table('player_profiles')->insert(['user_id'=>$userId,'username'=>$username,'referral_code'=>$this->referralCode()]);
+            $profileId=(int)$db->insertID();
+            if($referrer) {
+                $db->table('referrals')->insert(['referrer_player_id'=>$referrer['id'],'referred_player_id'=>$profileId,'referral_code'=>$referrer['referral_code'],'status'=>'pending']);
+                $db->table('player_profiles')->where('id',$referrer['id'])->set('referral_count','referral_count+1',false)->update();
+            }
             $db->table('wallet_accounts')->insert(['user_id'=>$userId,'deposit_paise'=>0,'winnings_paise'=>0,'bonus_paise'=>0]);
             if($db->transStatus()===false) throw new \RuntimeException('Account creation transaction failed');
             $db->transCommit();
@@ -118,7 +130,7 @@ class Auth extends ResourceController
                 $db->transBegin();
                 $db->table('users')->insert(['email'=>$email,'password_hash'=>password_hash(bin2hex(random_bytes(32)),PASSWORD_DEFAULT),'google_sub'=>$sub,'role'=>$role,'status'=>'active','email_verified_at'=>date('Y-m-d H:i:s')]);
                 $uid=(int)$db->insertID();
-                $db->table('player_profiles')->insert(['user_id'=>$uid,'username'=>$username]);
+                $db->table('player_profiles')->insert(['user_id'=>$uid,'username'=>$username,'referral_code'=>$this->referralCode()]);
                 $db->table('wallet_accounts')->insert(['user_id'=>$uid,'deposit_paise'=>0,'winnings_paise'=>0,'bonus_paise'=>0]);
                 if($db->transStatus()===false) throw new \RuntimeException('Google account creation failed');
                 $db->transCommit();

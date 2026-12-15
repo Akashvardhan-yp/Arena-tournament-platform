@@ -75,6 +75,8 @@ jobs:
           CI_ENVIRONMENT: testing
         run: |
           php spark serve --host 127.0.0.1 --port 8080 > /tmp/arena-api.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:8080/api/v1/health > /tmp/arena-health.json; then break; fi
             sleep 1

@@ -78,7 +78,7 @@ class AdminWebsite extends ResourceController
         $maps=[
             'trust-badges'=>['table'=>'trust_badges','fields'=>['icon','label','description','sort_order','is_active']],
             'stat-tiles'=>['table'=>'stat_tiles','fields'=>['label','value','sort_order','is_active']],
-            'games'=>['table'=>'games','fields'=>['name','slug','icon_url','banner_url','description','sort_order','is_active']],
+            'games'=>['table'=>'games','fields'=>['name','slug','icon','image_url','description','sort_order','is_active']],
             'tournament-categories'=>['table'=>'tournament_categories','fields'=>['name','slug','description','schedule_text','prize_pool','entry_fee','fair_play_badge','icon','sort_order','is_active']],
             'faq-items'=>['table'=>'faq_items','fields'=>['question','answer','sort_order','is_active']],
             'social-links'=>['table'=>'social_links','fields'=>['platform','url','sort_order','is_active']],

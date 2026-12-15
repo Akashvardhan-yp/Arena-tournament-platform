@@ -233,4 +233,94 @@ class Tournaments extends ResourceController
             return $this->failServerError('Could not complete tournament booking.');
         }
     }
+    public function registrations($id)
+    {
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        if(!in_array($role,['admin','staff'],true)) return $this->failForbidden('Tournament management permission required.');
+        $db=db_connect();
+        $rows=$db->table('tournament_registrations r')->select('r.*,u.email,p.username,p.avatar_url')
+            ->join('users u','u.id=r.user_id')->join('player_profiles p','p.user_id=u.id','left')
+            ->where('r.tournament_id',(int)$id)->orderBy('r.created_at','ASC')->get()->getResultArray();
+        foreach($rows as &$row) $row['slots']=$db->table('tournament_registration_slots')->where('registration_id',$row['id'])->orderBy('slot_number')->get()->getResultArray();
+        return $this->respond(['registrations'=>$rows]);
+    }
+
+    public function myRegistration($id)
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $db=db_connect();
+        $row=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
+        if(!$row) return $this->failNotFound('You are not registered for this tournament.');
+        $row['slots']=$db->table('tournament_registration_slots')->where('registration_id',$row['id'])->orderBy('slot_number')->get()->getResultArray();
+        return $this->respond(['registration'=>$row]);
+    }
+
+    public function matchResults($matchId)
+    {
+        $db=db_connect();
+        $match=$db->table('matches')->where('id',(int)$matchId)->get()->getRowArray();
+        if(!$match) return $this->failNotFound('Match not found.');
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        $registered=$db->table('tournament_registrations')->where('tournament_id',$match['tournament_id'])->where('user_id',$uid)->countAllResults()>0;
+        if($role!=='admin' && !$registered) return $this->failForbidden('Match results are available to registered players.');
+        $rows=$db->table('match_results r')->select('r.*,p.username,p.avatar_url')->join('player_profiles p','p.user_id=r.user_id','left')->where('r.match_id',(int)$matchId)->orderBy('r.rank_position')->get()->getResultArray();
+        return $this->respond(['results'=>$rows]);
+    }
+
+    public function reserveAllSlots($id)
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        if(!in_array($role,['admin','staff'],true)) return $this->failForbidden('Tournament management permission required.');
+        $d=$this->request->getJSON(true)??[]; $db=db_connect(); $db->transBegin();
+        try {
+            $t=$db->query('SELECT * FROM tournaments WHERE id=? FOR UPDATE',[(int)$id])->getRowArray();
+            if(!$t || !in_array($t['status'],['upcoming','registration_open'],true)) { $db->transRollback(); return $this->fail('Only upcoming tournaments can have slots reserved.',409); }
+            $slots=isset($d['slot_numbers'])?array_values(array_unique(array_map('intval',(array)$d['slot_numbers']))):range(1,(int)$t['max_participants']);
+            if(!$slots || count($slots)>1000 || min($slots)<1 || max($slots)>(int)$t['max_participants']) { $db->transRollback(); return $this->failValidationErrors('Invalid reserved slot range.'); }
+            $ph=implode(',',array_fill(0,count($slots),'?')); $params=array_merge([(int)$id],$slots);
+            $booked=$db->query("SELECT slot_number FROM tournament_registration_slots WHERE tournament_id=? AND slot_number IN ($ph) FOR UPDATE",$params)->getResultArray();
+            $locked=$db->query("SELECT slot_number FROM tournament_slot_locks WHERE tournament_id=? AND slot_number IN ($ph) AND expires_at>? FOR UPDATE",array_merge($params,[date('Y-m-d H:i:s')]))->getResultArray();
+            if($booked || $locked) { $db->transRollback(); return $this->fail('Some requested slots are already booked or temporarily held.',409); }
+            $existing=$db->query("SELECT slot_number FROM tournament_reserved_slots WHERE tournament_id=? AND slot_number IN ($ph) FOR UPDATE",$params)->getResultArray();
+            $existingNumbers=array_map('intval',array_column($existing,'slot_number'));
+            $created=0;
+            foreach($slots as $slot) {
+                if(in_array($slot,$existingNumbers,true)) continue;
+                $db->table('tournament_reserved_slots')->insert(['tournament_id'=>(int)$id,'slot_number'=>$slot,'reserved_by_user_id'=>$uid,'team_index'=>isset($d['team_index'])?(int)$d['team_index']:null,'team_slot'=>isset($d['team_slot'])?substr((string)$d['team_slot'],0,8):null,'reason'=>substr(trim((string)($d['reason']??'Admin reserved')),0,255)]);
+                $created++;
+            }
+            if($db->transStatus()===false) throw new \RuntimeException('Could not reserve tournament slots');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'reserved'=>$created,'slot_numbers'=>$slots]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Tournament slot reservation failed: '.$e->getMessage());
+            return $this->failServerError('Could not reserve tournament slots.');
+        }
+    }
+
+    public function releaseReservedSlots($id)
+    {
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        if(!in_array($role,['admin','staff'],true)) return $this->failForbidden('Tournament management permission required.');
+        $d=$this->request->getJSON(true)??[]; $builder=db_connect()->table('tournament_reserved_slots')->where('tournament_id',(int)$id);
+        if(!empty($d['slot_numbers'])) $builder->whereIn('slot_number',array_map('intval',(array)$d['slot_numbers']));
+        $builder->delete();
+        return $this->respond(['success'=>true]);
+    }
+
+    public function delete($id)
+    {
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        if($role!=='admin') return $this->failForbidden('Administrator access required.');
+        $db=db_connect(); $t=$db->table('tournaments')->where('id',(int)$id)->get()->getRowArray();
+        if(!$t) return $this->failNotFound('Tournament not found.');
+        $count=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->countAllResults();
+        if($count>0) return $this->fail('A tournament with registrations cannot be deleted. Cancel it through the refund workflow instead.',409);
+        if(in_array($t['status'],['live','completed'],true)) return $this->fail('Live or completed tournaments cannot be deleted.',409);
+        $db->table('tournaments')->where('id',(int)$id)->delete();
+        return $this->respond(['success'=>true]);
+    }
+
+
 }

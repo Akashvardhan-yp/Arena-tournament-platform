@@ -10,7 +10,7 @@ import { createGatewayOrder } from './gateways';
 // bucket and transaction ledger are updated atomically; the receipt reference
 // prevents the same cash collection from being credited twice.
 export const recordCashDeposit = onCall(async req => {
-  const { email } = requireAdmin(req);
+  const { email } = await requirePermission(req, 'wallet_approvals');
   const playerEmail = String(req.data?.playerEmail || '').trim().toLowerCase();
   const reference = String(req.data?.reference || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 64);
   const amount = round2(Number(req.data?.amount));

@@ -131,10 +131,15 @@ jobs:
           $db->query("INSERT INTO staff_members (user_id,status,invited_by) VALUES ({$staffId},'\''active'\'',{$ownerId})");
           $db->query("INSERT INTO staff_permissions (staff_user_id,permission_key,granted_by) VALUES ({$staffId},'\''wallet_approvals'\'',{$ownerId})");
           '
-          curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $STAFF_TOKEN" | jq -e 'has("balance_paise")'
-          curl -fsS http://127.0.0.1:8080/api/v1/admin/coupons/orders -H "Authorization: Bearer $STAFF_TOKEN" | jq -e 'has("orders")'
-          DENIED_STATUS=$(curl -sS -o /tmp/arena-staff-denied.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/players -H "Authorization: Bearer $STAFF_TOKEN")
-          test "$DENIED_STATUS" = "403"
+          STAFF_WALLET_STATUS=$(curl -sS -o /tmp/arena-staff-wallet.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $STAFF_TOKEN" || true)
+          if [ "$STAFF_WALLET_STATUS" != "200" ]; then echo "Staff wallet API returned $STAFF_WALLET_STATUS"; cat /tmp/arena-staff-wallet.json 2>/dev/null || true; cat /tmp/arena-api.log; exit 1; fi
+          jq -e 'has("balance_paise")' /tmp/arena-staff-wallet.json
+          STAFF_APPROVAL_STATUS=$(curl -sS -o /tmp/arena-staff-approvals.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/coupons/orders -H "Authorization: Bearer $STAFF_TOKEN" || true)
+          if [ "$STAFF_APPROVAL_STATUS" != "200" ]; then echo "Staff wallet-approvals API returned $STAFF_APPROVAL_STATUS"; cat /tmp/arena-staff-approvals.json 2>/dev/null || true; cat /tmp/arena-api.log; exit 1; fi
+          jq -e 'has("orders")' /tmp/arena-staff-approvals.json
+          DENIED_STATUS=$(curl -sS -o /tmp/arena-staff-denied.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/players -H "Authorization: Bearer $STAFF_TOKEN" || true)
+          echo "Staff without users permission received HTTP $DENIED_STATUS"
+          if [ "$DENIED_STATUS" != "403" ]; then cat /tmp/arena-staff-denied.json; cat /tmp/arena-api.log; exit 1; fi
 
       - name: HTTP health smoke test
         run: |

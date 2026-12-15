@@ -143,9 +143,6 @@ class AdminWallet extends ResourceController
         if(!empty($data['api_key']) || !empty($data['api_secret'])) {
             $key=getenv('ARENA_CREDENTIAL_ENCRYPTION_KEY');
             if(!$key) return $this->fail('Set ARENA_CREDENTIAL_ENCRYPTION_KEY in the server environment before saving provider credentials.',503);
-            $iv=random_bytes(12); $tag='';
-            $cipher=openssl_encrypt((string)$data['api_key'],'aes-256-gcm',hash('sha256',$key,true),OPENSSL_RAW_DATA,$iv,$tag);
-            if($cipher===false) return $this->failServerError('Could not encrypt provider credentials.');
             if(!empty($data['api_key'])) {
                 $iv=random_bytes(12); $tag=''; $cipher=openssl_encrypt((string)$data['api_key'],'aes-256-gcm',hash('sha256',$key,true),OPENSSL_RAW_DATA,$iv,$tag);
                 if($cipher===false) return $this->failServerError('Could not encrypt provider API key.');

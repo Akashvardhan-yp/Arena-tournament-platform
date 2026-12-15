@@ -8,6 +8,8 @@ $routes->setTranslateURIDashes(false);
 $routes->set404Override();
 $routes->setAutoRoute(false);
 $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static function(RouteCollection $routes):void{
+    // Accept browser CORS preflight requests for every versioned API endpoint.
+    $routes->options('(:any)', static fn () => service('response')->setStatusCode(204));
     $routes->get('health','Health::index');
     $routes->get('site','Website::index');
     $routes->get('games','Games::index');

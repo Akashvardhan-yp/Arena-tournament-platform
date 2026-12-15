@@ -15,6 +15,8 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('games','Games::index');
     $routes->get('games/(:num)/modes','Games::modes/$1');
     $routes->get('leaderboard','Profile::leaderboard');
+    $routes->get('leaderboard/prizes','Profile::prizeLeaderboard');
+    $routes->get('leaderboard/prizes/me','Profile::myPrizeRank',['filter'=>'api-auth']);
     $routes->get('referrals/leaderboard','Profile::referralLeaderboard',['filter'=>'api-auth']);
     $routes->get('rewards/daily','Rewards::dailyStatus',['filter'=>'api-auth']);
     $routes->post('rewards/daily/claim','Rewards::claimDailyCheckin',['filter'=>'api-auth']);
@@ -56,6 +58,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('wallet/withdrawal-eligibility','Wallet::withdrawalEligibility',['filter'=>'api-auth']);
     $routes->get('wallet/transactions','Wallet::transactions',['filter'=>'api-auth']);
     $routes->get('wallet/transfers','Wallet::transfers',['filter'=>'api-auth']);
+    $routes->get('wallet/transfers/recipients','Wallet::findTransferRecipient',['filter'=>'api-auth']);
     $routes->post('wallet/transfers','Wallet::createTransfer',['filter'=>'api-auth']);
     $routes->get('wallet/payment-methods','Wallet::paymentMethods');
     $routes->post('wallet/deposits/zapupi','ZapupiPayments::createOrder',['filter'=>'api-auth']);
@@ -165,6 +168,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->delete('admin/tournaments/(:num)','Tournaments::delete/$1',['filter'=>'api-auth:tournament']);
     $routes->post('admin/tournaments/(:num)/reserve-all','Tournaments::reserveAllSlots/$1',['filter'=>'api-auth:tournament']);
     $routes->delete('admin/tournaments/(:num)/reserved-slots','Tournaments::releaseReservedSlots/$1',['filter'=>'api-auth:tournament']);
+    $routes->delete('admin/tournaments/(:num)/slots/(:num)','Tournaments::freeSlot/$1/$2',['filter'=>'api-auth:tournament']);
     $routes->post('admin/tournaments/(:num)/matches','AdminCompetition::createMatch/$1',['filter'=>'api-auth:tournament']);
     $routes->post('admin/matches/(:num)/result','AdminCompetition::saveMatchResult/$1',['filter'=>'api-auth:tournament']);
     $routes->get('admin/tournament-schedules','AdminCompetition::listSchedules',['filter'=>'api-auth:tournament_schedule']);

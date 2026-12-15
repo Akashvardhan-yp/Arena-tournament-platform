@@ -45,6 +45,63 @@ class Community extends ResourceController
         $db->table('poll_votes')->insert(['poll_id'=>(int)$pollId,'option_id'=>$option,'player_id'=>$pid]);
         return $this->respond(['success'=>true]);
     }
+    public function createCreatorFeedPost()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=strtolower($this->request->getHeaderLine('X-Arena-Authenticated-Role'));
+        $db=db_connect();
+        $profile=$db->table('player_profiles')->where('user_id',$uid)->get()->getRowArray();
+        if(!$profile) return $this->failNotFound('Player profile not found.');
+        $isAdmin=in_array($role,['admin','moderator'],true);
+        if(!$isAdmin) {
+            $approved=$db->table('partner_program_applications')->where('player_id',(int)$profile['id'])->where('status','approved')->countAllResults()>0;
+            if(!$approved) return $this->failForbidden('Only admin-approved partner creators can publish creator feed posts.');
+        }
+        $d=$this->request->getJSON(true)??[];
+        $caption=trim((string)($d['caption']??''));
+        $image=trim((string)($d['image_url']??$d['imageUrl']??''));
+        if(strlen($caption)>5000 || !filter_var($image,FILTER_VALIDATE_URL) || !str_starts_with($image,'https://')) return $this->failValidationErrors('Provide a caption and a secure HTTPS image URL.');
+        $question=trim((string)($d['poll_question']??$d['pollQuestion']??''));
+        $options=$d['option_texts']??$d['optionTexts']??[];
+        if($question!=='' && (!is_array($options) || count($options)<2 || count($options)>8)) return $this->failValidationErrors('A poll needs 2-8 answer options.');
+        if($question==='' && !empty($options)) return $this->failValidationErrors('Poll options require a poll question.');
+        $db->transBegin();
+        try {
+            $pollId=null;
+            if($question!=='') {
+                if(strlen($question)>500) throw new \\InvalidArgumentException('Poll question is too long.');
+                $db->table('polls')->insert(['question'=>$question,'status'=>'active','created_by'=>$uid]);
+                $pollId=(int)$db->insertID();
+                foreach(array_values($options) as $index=>$option) {
+                    $option=trim((string)$option);
+                    if($option==='') throw new \\InvalidArgumentException('Poll options cannot be empty.');
+                    $db->table('poll_options')->insert(['poll_id'=>$pollId,'option_text'=>substr($option,0,255),'sort_order'=>$index]);
+                }
+            }
+            $db->table('creator_feed_posts')->insert(['player_id'=>(int)$profile['id'],'author_role'=>$isAdmin?'admin':'creator','caption'=>$caption,'image_url'=>$image,'poll_id'=>$pollId,'status'=>'pending']);
+            $postId=(int)$db->insertID();
+            if($db->transStatus()===false) throw new \\RuntimeException('Creator feed post transaction failed.');
+            $db->transCommit();
+            return $this->respondCreated(['success'=>true,'id'=>$postId,'status'=>'pending']);
+        } catch(\\InvalidArgumentException $e) {
+            $db->transRollback();
+            return $this->failValidationErrors($e->getMessage());
+        } catch(\\Throwable $e) {
+            $db->transRollback(); log_message('error','Creator feed post failed: '.$e->getMessage());
+            return $this->failServerError('Could not create creator feed post.');
+        }
+    }
+
+    public function deleteOldResolvedConversations()
+    {
+        $db=db_connect();
+        $rows=$db->query("SELECT id FROM support_conversations WHERE status='resolved' AND resolved_at IS NOT NULL AND resolved_at < NOW() - INTERVAL 3 DAY")->getResultArray();
+        if(!$rows) return $this->respond(['success'=>true,'deleted'=>0]);
+        $ids=array_map('intval',array_column($rows,'id'));
+        $db->table('support_conversations')->whereIn('id',$ids)->delete();
+        return $this->respond(['success'=>true,'deleted'=>count($ids)]);
+    }
+
     public function giveaways()
     {
         $rows=db_connect()->table('giveaways')->where('status','active')->where('ends_at >',date('Y-m-d H:i:s'))->orderBy('ends_at')->get()->getResultArray();

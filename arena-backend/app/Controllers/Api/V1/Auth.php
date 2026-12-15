@@ -30,16 +30,21 @@ class Auth extends ResourceController
         $base=rtrim((string)(getenv('ARENA_WEB_BASE_URL')?:'https://arenaleague.in'),'/');
         $link=$base.'/verify-email?token='.urlencode($token);
         $from=(string)(getenv('ARENA_EMAIL_FROM')?:'noreply@arenaleague.in');
-        $mailer=service('email');
-        $mailer->clear(true);
-        $mailer->setFrom($from,'Arena League');
-        $mailer->setTo($email);
-        $mailer->setSubject('Verify your Arena League account');
-        $mailer->setMessage('<p>Welcome to Arena League.</p><p>Verify your email using this secure link (valid for 24 hours):</p><p><a href="'.esc($link).'">Verify email</a></p><p>If you did not create this account, ignore this message.</p>');
-        $sent=$mailer->send(false);
-        if(!$sent) log_message('error','Arena League verification email could not be sent; check SMTP configuration.');
-        $mailer->clear(true);
-        return $sent;
+        try {
+            $mailer=service('email');
+            $mailer->clear(true);
+            $mailer->setFrom($from,'Arena League');
+            $mailer->setTo($email);
+            $mailer->setSubject('Verify your Arena League account');
+            $mailer->setMessage('<p>Welcome to Arena League.</p><p>Verify your email using this secure link (valid for 24 hours):</p><p><a href="'.esc($link).'">Verify email</a></p><p>If you did not create this account, ignore this message.</p>');
+            $sent=$mailer->send(false);
+            if(!$sent) log_message('error','Arena League verification email could not be sent; check SMTP configuration.');
+            $mailer->clear(true);
+            return $sent;
+        } catch(\\Throwable $e) {
+            log_message('error','Arena League verification email service unavailable: '.$e->getMessage());
+            return false;
+        }
     }
 
     private function ownerRole(string $email): string

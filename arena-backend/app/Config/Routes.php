@@ -11,6 +11,11 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('health','Health::index');
     $routes->post('auth/register','Auth::register');
     $routes->post('auth/login','Auth::login');
+    $routes->post('auth/google','Auth::google');
+    $routes->post('auth/verify-email','Auth::verifyEmail');
+    $routes->post('auth/forgot-password','Auth::forgotPassword');
+    $routes->post('auth/reset-password','Auth::resetPassword');
+    $routes->post('auth/resend-verification','Auth::resendVerification',['filter'=>'api-auth']);
     $routes->post('auth/logout','Auth::logout',['filter'=>'api-auth']);
     $routes->get('auth/me','Auth::me',['filter'=>'api-auth']);
     $routes->get('tournaments','Tournaments::index');

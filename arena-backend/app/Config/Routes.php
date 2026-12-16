@@ -20,6 +20,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('referrals/leaderboard','Profile::referralLeaderboard',['filter'=>'api-auth']);
     $routes->get('rewards/daily','Rewards::dailyStatus',['filter'=>'api-auth']);
     $routes->post('rewards/daily/claim','Rewards::claimDailyCheckin',['filter'=>'api-auth']);
+    $routes->post('rewards/quest/claim','Rewards::claimDailyQuestReward',['filter'=>'api-auth']);
     $routes->get('rewards/daily/history','Rewards::dailyHistory',['filter'=>'api-auth']);
     $routes->get('economy','Rewards::publicEconomySettings',['filter'=>'api-auth']);
     $routes->get('admin/economy-settings','Rewards::economySettings',['filter'=>'api-auth']);

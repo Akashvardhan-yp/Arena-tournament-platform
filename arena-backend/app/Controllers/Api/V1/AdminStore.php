@@ -32,6 +32,12 @@ class AdminStore extends ResourceController
         $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'store.product.save','entity_type'=>'store_product','entity_id'=>(int)$id]);
         return $this->respond(['success'=>true,'id'=>(int)$id]);
     }
+    public function categories()
+    {
+        if (!$this->actor()) return $this->failForbidden('Store management permission required.');
+        return $this->respond(['categories'=>db_connect()->table('store_categories')->orderBy('sort_order')->get()->getResultArray()]);
+    }
+
     public function saveCategory($id=null)
     {
         $actor=$this->actor(); if(!$actor) return $this->failForbidden('Store management permission required.');
@@ -68,6 +74,20 @@ class AdminStore extends ResourceController
         $db->table('store_product_variants')->where('product_id',(int)$id)->update(['is_active'=>0,'stock_quantity'=>0]);
         $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'store.product.archive','entity_type'=>'store_product','entity_id'=>(int)$id]);
         return $this->respond(['success'=>true]);
+    }
+
+    public function setProductStock($id)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Store management permission required.');
+        $d=$this->request->getJSON(true)??[]; $quantity=(int)($d['stock_quantity']??$d['stockQuantity']??-1);
+        if($quantity<0 || $quantity>1000000) return $this->failValidationErrors('Enter a valid non-negative stock quantity.');
+        $db=db_connect();
+        $variants=$db->table('store_product_variants')->where('product_id',(int)$id)->where('is_active',1)->countAllResults();
+        if($variants>0) return $this->fail('This product uses variants. Update stock on each variant instead.',409);
+        if(!$db->table('store_products')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Store product not found.');
+        $db->table('store_products')->where('id',(int)$id)->update(['stock_quantity'=>$quantity,'out_of_stock'=>$quantity<=0?1:0]);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'store.product.stock','entity_type'=>'store_product','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'stock_quantity'=>$quantity,'out_of_stock'=>$quantity<=0]);
     }
 
     public function variants($productId)
@@ -136,7 +156,19 @@ class AdminStore extends ResourceController
                     $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['deposit_paise'=>$newDeposit,'winnings_paise'=>$newWinnings]);
                     $db->table('wallet_ledger')->insert(['wallet_account_id'=>$wallet['id'],'user_id'=>$profile['user_id'],'entry_type'=>'admin_adjustment','amount_paise'=>$deposit+$winnings,'balance_after_paise'=>$total,'deposit_delta_paise'=>$deposit,'winnings_delta_paise'=>$winnings,'bonus_delta_paise'=>0,'reference_type'=>'store_order','reference_id'=>(int)$id,'idempotency_key'=>'store-refund:'.(int)$id,'description'=>'Store order refund']);
                     $items=$db->table('store_order_items')->where('order_id',(int)$id)->get()->getResultArray();
-                    foreach($items as $item) if($item['product_id']) $db->table('store_products')->where('id',$item['product_id'])->set('stock_quantity','stock_quantity+'.(int)$item['quantity'],false)->update();
+                    foreach($items as $item) {
+                        if(!empty($item['variant_id'])) {
+                            $db->table('store_product_variants')->where('id',(int)$item['variant_id'])
+                                ->set('stock_quantity','stock_quantity+'.(int)$item['quantity'],false)->update();
+                            if(!empty($item['product_id'])) {
+                                $db->query('UPDATE store_products SET out_of_stock = NOT EXISTS (SELECT 1 FROM store_product_variants WHERE product_id=? AND is_active=1 AND stock_quantity>0) WHERE id=?',[(int)$item['product_id'],(int)$item['product_id']]);
+                            }
+                        } elseif(!empty($item['product_id'])) {
+                            $db->table('store_products')->where('id',(int)$item['product_id'])
+                                ->set('stock_quantity','stock_quantity+'.(int)$item['quantity'],false)
+                                ->set('out_of_stock',0)->update();
+                        }
+                    }
                 }
                 $db->table('store_orders')->where('id',(int)$id)->update(['status'=>'refunded','refunded_at'=>date('Y-m-d H:i:s')]);
             } else {

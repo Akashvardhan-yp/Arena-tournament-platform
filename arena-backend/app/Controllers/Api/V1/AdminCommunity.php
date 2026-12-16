@@ -48,6 +48,107 @@ class AdminCommunity extends ResourceController
         db_connect()->table('community_posts')->where('id',(int)$id)->update(['status'=>$status]);
         return $this->respond(['success'=>true,'status'=>$status]);
     }
+    public function giveaways()
+    {
+        if(!$this->actor()) return $this->failForbidden('Community permission required.');
+        $rows=db_connect()->query(
+            "SELECT g.*,COUNT(e.id) AS entry_count,w.username AS winner_username
+             FROM giveaways g
+             LEFT JOIN giveaway_entries e ON e.giveaway_id=g.id
+             LEFT JOIN player_profiles w ON w.id=g.winner_player_id
+             GROUP BY g.id,w.username ORDER BY g.created_at DESC LIMIT 300"
+        )->getResultArray();
+        return $this->respond(['giveaways'=>$rows]);
+    }
+
+    public function giveawayEntries($id)
+    {
+        if(!$this->actor()) return $this->failForbidden('Community permission required.');
+        $db=db_connect();
+        if(!$db->table('giveaways')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Giveaway not found.');
+        $entries=$db->table('giveaway_entries e')->select('e.id,e.giveaway_id,e.player_id,e.created_at,p.username,p.avatar_url')
+            ->join('player_profiles p','p.id=e.player_id')->where('e.giveaway_id',(int)$id)->orderBy('e.created_at','ASC')->get()->getResultArray();
+        return $this->respond(['entries'=>$entries]);
+    }
+
+    public function updateGiveaway($id)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Community permission required.');
+        $d=$this->request->getJSON(true)??[];
+        $title=trim((string)($d['title']??'')); $prize=trim((string)($d['prize']??''));
+        $ends=trim((string)($d['ends_at']??$d['endsAt']??''));
+        if(strlen($title)<3 || strlen($title)>180 || strlen($prize)<2 || !$ends || strtotime($ends)===false) return $this->failValidationErrors('Provide a valid title, prize and end date.');
+        if(strtotime($ends)<=time()) return $this->failValidationErrors('Giveaway end time must be in the future.');
+        $image=trim((string)($d['image_url']??$d['imageUrl']??''));
+        if($image!=='' && (!filter_var($image,FILTER_VALIDATE_URL)||!str_starts_with($image,'https://'))) return $this->failValidationErrors('Giveaway image URL must use HTTPS.');
+        $db=db_connect();
+        $old=$db->table('giveaways')->where('id',(int)$id)->get()->getRowArray();
+        if(!$old) return $this->failNotFound('Giveaway not found.');
+        if($old['status']!=='active') return $this->fail('Only active giveaways can be edited.',409);
+        $db->table('giveaways')->where('id',(int)$id)->update([
+            'title'=>$title,'description'=>substr((string)($d['description']??''),0,5000),
+            'prize'=>$prize,'image_url'=>$image?:null,'ends_at'=>date('Y-m-d H:i:s',strtotime($ends)),
+        ]);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'giveaway.update','entity_type'=>'giveaway','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true]);
+    }
+
+    public function deleteGiveaway($id)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Community permission required.');
+        $db=db_connect();
+        $giveaway=$db->table('giveaways')->where('id',(int)$id)->get()->getRowArray();
+        if(!$giveaway) return $this->failNotFound('Giveaway not found.');
+        if($giveaway['status']==='completed') return $this->fail('A completed giveaway cannot be deleted.',409);
+        $db->table('giveaways')->where('id',(int)$id)->update(['status'=>'cancelled']);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'giveaway.cancel','entity_type'=>'giveaway','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'status'=>'cancelled']);
+    }
+
+    public function selectGiveawayWinner($id)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Community permission required.');
+        $d=$this->request->getJSON(true)??[];
+        $winnerId=(int)($d['winner_player_id']??$d['winnerPlayerId']??0);
+        if($winnerId<1) return $this->failValidationErrors('Select a valid entrant as the winner.');
+        $db=db_connect(); $db->transBegin();
+        try {
+            $giveaway=$db->query('SELECT * FROM giveaways WHERE id=? FOR UPDATE',[(int)$id])->getRowArray();
+            if(!$giveaway) { $db->transRollback(); return $this->failNotFound('Giveaway not found.'); }
+            if($giveaway['status']!=='active' || strtotime($giveaway['ends_at'])>time()) {
+                $db->transRollback();
+                return $this->fail('Winner selection is only available after an active giveaway has ended.',409);
+            }
+            $entry=$db->table('giveaway_entries')->where('giveaway_id',(int)$id)->where('player_id',$winnerId)->get()->getRowArray();
+            if(!$entry) { $db->transRollback(); return $this->failValidationErrors('Winner must be a participant in this giveaway.'); }
+            $winner=$db->table('player_profiles')->select('username')->where('id',$winnerId)->get()->getRowArray();
+            $db->table('giveaways')->where('id',(int)$id)->update([
+                'status'=>'completed','winner_player_id'=>$winnerId,'announced_at'=>date('Y-m-d H:i:s'),
+            ]);
+            $db->table('notifications')->insert([
+                'player_id'=>$winnerId,'title'=>'You won a giveaway!',
+                'message'=>'Congratulations! You won "'.substr($giveaway['title'],0,150).'".',
+                'type'=>'success',
+            ]);
+            $db->query(
+                "INSERT INTO notifications(player_id,title,message,type)
+                 SELECT player_id,'Giveaway winner announced',?,'info'
+                 FROM giveaway_entries WHERE giveaway_id=? AND player_id<>?",
+                ['The giveaway "'.substr($giveaway['title'],0,150).'" has ended. Winner: '.($winner['username']??'Player'),(int)$id,$winnerId]
+            );
+            $db->table('audit_logs')->insert([
+                'actor_user_id'=>$actor,'action'=>'giveaway.winner.select','entity_type'=>'giveaway','entity_id'=>(int)$id,
+                'metadata'=>json_encode(['winner_player_id'=>$winnerId]),
+            ]);
+            if($db->transStatus()===false) throw new \RuntimeException('Giveaway winner transaction failed.');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'id'=>(int)$id,'winner_player_id'=>$winnerId]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Giveaway winner selection failed: '.$e->getMessage());
+            return $this->failServerError('Could not select giveaway winner.');
+        }
+    }
+
     public function creatorFeedPosts()
     {
         if(!$this->actor()) return $this->failForbidden('Community permission required.');

@@ -71,6 +71,7 @@ const direct: Record<string, Handler> = {
   updateTournament: async p => patch('admin/tournaments/' + id(p, 'id', 'tournamentId'), p),
   loadMatchesByTournament: async p => get('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/matches', 'matches'),
   createMatch: async p => post('admin/tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/matches', p),
+  deleteMatch: async p => del('admin/matches/' + id(p,'id','matchId')),
   uploadMatchResults: async p => post('admin/matches/' + id(p, 'matchId', 'match_id', 'id') + '/result', p),
   updateMatchResult: async p => post('admin/matches/' + id(p, 'matchId', 'match_id', 'id') + '/result', p),
   confirmPaidSlotBooking: async p => post('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/book', p),

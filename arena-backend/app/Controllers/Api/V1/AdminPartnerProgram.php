@@ -71,6 +71,16 @@ class AdminPartnerProgram extends ResourceController
         return $this->respond(['success'=>true,'is_active'=>(bool)$active]);
     }
 
+    public function memberEvents($playerId)
+    {
+        if(!$this->actor('partner_program')) return $this->failForbidden('Partner program permission required.');
+        $application=db_connect()->table('partner_program_applications')->select('id')
+            ->where('player_id',(int)$playerId)->orderBy('id','DESC')->get()->getRowArray();
+        if(!$application) return $this->respond(['events'=>[]]);
+        return $this->respond(['events'=>db_connect()->table('partner_program_status_events')
+            ->where('application_id',(int)$application['id'])->orderBy('created_at','DESC')->get()->getResultArray()]);
+    }
+
     public function members()
     {
         if(!$this->actor('partner_program')) return $this->failForbidden('Partner program permission required.');
@@ -150,8 +160,19 @@ class AdminPartnerProgram extends ResourceController
         $db=db_connect(); $db->transBegin();
         $app=$db->query('SELECT * FROM partner_program_applications WHERE id=? FOR UPDATE',[(int)$id])->getRowArray();
         if(!$app) { $db->transRollback(); return $this->failNotFound('Partner application not found.'); }
-        $db->table('partner_program_applications')->where('id',(int)$id)->update(['status'=>$status,'reviewed_by'=>$actor,'review_note'=>substr((string)($d['review_note']??''),0,3000),'reviewed_at'=>date('Y-m-d H:i:s')]);
-        $db->table('partner_program_status_events')->insert(['application_id'=>(int)$id,'from_status'=>$app['status'],'to_status'=>$status,'actor_user_id'=>$actor,'note'=>substr((string)($d['review_note']??''),0,3000)]);
+        $note=substr((string)($d['review_note']??''),0,3000);
+        $db->table('partner_program_applications')->where('id',(int)$id)->update(['status'=>$status,'reviewed_by'=>$actor,'review_note'=>$note,'reviewed_at'=>date('Y-m-d H:i:s')]);
+        $db->table('player_profiles')->where('id',(int)$app['player_id'])->update([
+            'partner_status'=>$status==='approved'?'active':($status==='suspended'?'suspended':'none'),
+            'is_program_partner'=>$status==='approved'?1:0,
+        ]);
+        $db->table('partner_program_status_events')->insert(['application_id'=>(int)$id,'from_status'=>$app['status'],'to_status'=>$status,'actor_user_id'=>$actor,'note'=>$note]);
+        $db->table('notifications')->insert([
+            'player_id'=>(int)$app['player_id'],
+            'title'=>$status==='approved'?'Partner application approved':'Partner application reviewed',
+            'message'=>$status==='approved'?'Your Arena League partner application has been approved.':('Your partner application status is '.$status.'. '.$note),
+            'type'=>$status==='approved'?'success':'warning',
+        ]);
         if($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Could not review partner application.'); }
         $db->transCommit();
         return $this->respond(['success'=>true,'status'=>$status]);
@@ -177,7 +198,7 @@ class AdminPartnerProgram extends ResourceController
         $d=$this->request->getJSON(true)??[]; $terms=trim((string)($d['terms_text']??$d['content']??''));
         if(strlen($terms)<100 || strlen($terms)>50000) return $this->failValidationErrors('Provide complete partner program terms (100-50000 characters).');
         $db=db_connect(); $db->transBegin();
-        $version=(int)$db->query('SELECT COALESCE(MAX(version),0)+1 AS next_version FROM partner_program_terms FOR UPDATE')->getRow()->next_version;
+        $latest=$db->query('SELECT version FROM partner_program_terms ORDER BY version DESC LIMIT 1 FOR UPDATE')->getRowArray(); $version=(int)($latest['version']??0)+1;
         $db->table('partner_program_terms')->where('is_active',1)->update(['is_active'=>0]);
         $db->table('partner_program_terms')->insert(['version'=>$version,'terms_text'=>$terms,'is_active'=>1]);
         if($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Could not publish terms.'); }

@@ -155,6 +155,7 @@ const direct: Record<string, Handler> = {
   createWalletTransfer: async p => sendWalletTransfer(p),
   loadDailyQuest: async () => { const r: any = await get('rewards/daily'); return [r]; },
   claimDailyCheckIn: async () => { const r: any = await post('rewards/daily/claim'); return { ...r, coinsAwarded: r.reward_coins, alreadyCheckedIn: Boolean(r.already_checked_in) }; },
+  claimDailyQuestReward: async () => post('rewards/quest/claim'),
   loadDailyQuestHistory: async () => get('rewards/daily/history', 'history'),
   loadWithdrawalEligibility: async () => { const r: any = await get('wallet/withdrawal-eligibility'); return [{ tier_key: r.tier_key, tier_name: r.tier_name, daily_amount_cap: r.daily_amount_cap_paise / 100, daily_request_cap: r.daily_request_cap, daily_used: r.daily_used_requests, daily_amount_used: r.daily_amount_used_paise / 100, daily_remaining_requests: r.daily_remaining_requests, daily_remaining_amount: r.daily_remaining_amount_paise / 100, can_withdraw: r.can_withdraw }]; },
   loadWalletDailyActivity: async () => { const tx: any[] = await get('wallet/transactions', 'transactions'); const days = Array.from({length:7},(_,i)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(6-i));return d;}); return days.map(d=>({day:d.toISOString().slice(0,10),total_amount:tx.filter(t=>new Date(String(t.created_at).replace(' ','T')+'Z').toDateString()===d.toDateString()).reduce((sum,t)=>sum+(Number(t.amount_paise)||0)/100,0)})); },

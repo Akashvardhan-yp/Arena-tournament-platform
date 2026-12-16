@@ -13,6 +13,62 @@ class AdminWebsite extends ResourceController
         $granted=$db->table('staff_permissions')->where('staff_user_id',$uid)->where('permission_key','website_management')->countAllResults()>0;
         return ($active && $granted)?$uid:0;
     }
+    public function contentBlocks()
+    {
+        if(!$this->actor()) return $this->failForbidden('Website management permission required.');
+        return $this->respond(['blocks'=>db_connect()->table('content_blocks')->orderBy('sort_order')->orderBy('block_key')->get()->getResultArray()]);
+    }
+
+    public function updateContentBlock($key)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Website management permission required.');
+        $key=trim((string)$key);
+        if(!preg_match('/^[a-zA-Z0-9._-]{2,100}$/',$key)) return $this->failValidationErrors('Invalid content block key.');
+        $d=$this->request->getJSON(true)??[];
+        $image=trim((string)($d['image_url']??$d['imageUrl']??''));
+        $link=trim((string)($d['link_url']??$d['linkUrl']??''));
+        foreach(['image'=>$image,'link'=>$link] as $label=>$url) if($url!=='' && (!filter_var($url,FILTER_VALIDATE_URL)||!str_starts_with($url,'https://'))) return $this->failValidationErrors(ucfirst($label).' URL must use HTTPS.');
+        $row=[
+            'block_key'=>$key,'title'=>substr(trim((string)($d['title']??'')),0,255),
+            'subtitle'=>substr((string)($d['subtitle']??''),0,10000),
+            'image_url'=>$image?:null,'link_url'=>$link?:null,
+            'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):(!empty($d['isActive'])?1:0),
+            'sort_order'=>(int)($d['sort_order']??$d['sortOrder']??0),'updated_by'=>$actor,
+        ];
+        $db=db_connect(); $exists=$db->table('content_blocks')->where('block_key',$key)->countAllResults()>0;
+        if($exists) $db->table('content_blocks')->where('block_key',$key)->update($row); else $db->table('content_blocks')->insert($row);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'website.content_block.update','entity_type'=>'content_block','entity_id'=>0,'metadata'=>json_encode(['block_key'=>$key])]);
+        return $this->respond(['success'=>true,'block_key'=>$key]);
+    }
+
+    public function platformTerms()
+    {
+        if(!$this->actor()) return $this->failForbidden('Website management permission required.');
+        $rows=db_connect()->table('platform_terms')->orderBy('version','DESC')->get()->getResultArray();
+        foreach($rows as &$row) $row['content']=$row['terms_text'];
+        return $this->respond(['terms'=>$rows]);
+    }
+
+    public function publishPlatformTerms()
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Website management permission required.');
+        $content=trim((string)(($this->request->getJSON(true)??[])['content']??''));
+        if(strlen($content)<100 || strlen($content)>100000) return $this->failValidationErrors('Platform terms must be 100-100000 characters.');
+        $db=db_connect(); $db->transBegin();
+        try {
+            $latest=$db->query('SELECT version FROM platform_terms ORDER BY version DESC LIMIT 1 FOR UPDATE')->getRowArray();
+            $version=(int)($latest['version']??0)+1;
+            $db->table('platform_terms')->where('is_active',1)->update(['is_active'=>0]);
+            $db->table('platform_terms')->insert(['version'=>$version,'terms_text'=>$content,'is_active'=>1,'created_by_user_id'=>$actor]);
+            $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'website.platform_terms.publish','entity_type'=>'platform_terms','entity_id'=>$version]);
+            if($db->transStatus()===false) throw new \RuntimeException('Platform terms publish transaction failed.');
+            $db->transCommit(); return $this->respond(['success'=>true,'version'=>$version]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Platform terms publish failed: '.$e->getMessage());
+            return $this->failServerError('Could not publish platform terms.');
+        }
+    }
+
     public function settings()
     {
         if(!$this->actor()) return $this->failForbidden('Website management permission required.');

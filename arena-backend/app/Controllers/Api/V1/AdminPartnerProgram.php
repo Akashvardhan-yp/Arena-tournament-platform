@@ -183,6 +183,33 @@ class AdminPartnerProgram extends ResourceController
         $rows=db_connect()->table('partner_program_videos v')->select('v.*,p.username')->join('player_profiles p','p.id=v.player_id')->orderBy('v.created_at','DESC')->limit(200)->get()->getResultArray();
         return $this->respond(['videos'=>$rows]);
     }
+    public function removeVideo($id)
+    {
+        $actor=$this->actor('video_hub');
+        if(!$actor) return $this->failForbidden('Video hub permission required.');
+        $d=$this->request->getJSON(true)??[];
+        $reason=substr(trim((string)($d['reason']??'')),0,2000);
+        $db=db_connect();
+        $video=$db->table('partner_program_videos')->where('id',(int)$id)->get()->getRowArray();
+        if(!$video) return $this->failNotFound('Partner video not found.');
+        if($video['status']==='removed') return $this->respond(['success'=>true,'status'=>'removed','already_removed'=>true]);
+        $db->table('partner_program_videos')->where('id',(int)$id)->update([
+            'status'=>'removed',
+            'removed_by'=>$actor,
+            'removed_reason'=>$reason,
+            'removed_at'=>date('Y-m-d H:i:s'),
+        ]);
+        $db->table('audit_logs')->insert([
+            'actor_user_id'=>$actor,'action'=>'partner_video.remove','entity_type'=>'partner_program_video',
+            'entity_id'=>(int)$id,'metadata'=>json_encode(['reason'=>$reason]),
+        ]);
+        $db->table('notifications')->insert([
+            'player_id'=>(int)$video['player_id'],'title'=>'Partner video removed',
+            'message'=>'Your partner video was removed from the video hub. '.$reason,'type'=>'warning',
+        ]);
+        return $this->respond(['success'=>true,'status'=>'removed']);
+    }
+
     public function reviewVideo($id)
     {
         $actor=$this->actor('video_hub'); if(!$actor) return $this->failForbidden('Video hub permission required.');

@@ -85,4 +85,75 @@ class Rewards extends ResourceController
         db_connect()->table('audit_logs')->insert(['actor_user_id'=>$uid,'action'=>'economy.settings.update','entity_type'=>'economy_settings','entity_id'=>1]);
         return $this->respond(['success'=>true]);
     }
+    public function claimDailyQuestReward()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $pid=$this->playerId($uid);
+        $today=date('Y-m-d');
+        $db=db_connect();
+        $db->transBegin();
+        try {
+            $profile=$db->query('SELECT * FROM player_profiles WHERE id=? FOR UPDATE',[$pid])->getRowArray();
+            if(!$profile || ($profile['status']??'active')!=='active') {
+                $db->transRollback();
+                return $this->failForbidden('An active player account is required.');
+            }
+            $quest=$db->query('SELECT * FROM daily_quests WHERE player_id=? AND quest_date=? FOR UPDATE',[$pid,$today])->getRowArray();
+            if(!$quest || (int)$quest['checked_in']!==1) {
+                $db->transRollback();
+                return $this->fail('Complete today’s daily check-in before claiming the daily quest reward.',409);
+            }
+            if((int)$quest['quest_reward_claimed']===1) {
+                $db->transCommit();
+                return $this->respond(['success'=>true,'already_claimed'=>true,'reward_coins'=>0]);
+            }
+            $dayStart=$today.' 00:00:00';
+            $dayEnd=date('Y-m-d 00:00:00',strtotime($today.' +1 day'));
+            $registrationCount=(int)$db->table('tournament_registrations')
+                ->where('user_id',$uid)->where('registered_at >=',$dayStart)->where('registered_at <',$dayEnd)->countAllResults();
+            $topThree=(int)$db->query(
+                "SELECT COUNT(*) AS total FROM match_results r
+                 JOIN matches m ON m.id=r.match_id
+                 WHERE r.user_id=? AND r.rank_position<=3 AND m.updated_at>=? AND m.updated_at<? AND m.status='completed'",
+                [$uid,$dayStart,$dayEnd]
+            )->getRow()->total;
+            $kills=(int)$db->query(
+                "SELECT COALESCE(SUM(r.kills),0) AS total FROM match_results r
+                 JOIN matches m ON m.id=r.match_id
+                 WHERE r.user_id=? AND m.updated_at>=? AND m.updated_at<? AND m.status='completed'",
+                [$uid,$dayStart,$dayEnd]
+            )->getRow()->total;
+            $progress=[
+                'registrations'=>$registrationCount,'registrations_required'=>5,
+                'top_three_finishes'=>$topThree,'top_three_required'=>5,
+                'kills'=>$kills,'kills_required'=>15,
+            ];
+            if($registrationCount<5 || $topThree<5 || $kills<15) {
+                $db->transRollback();
+                return $this->respond(['success'=>false,'eligible'=>false,'progress'=>$progress,'message'=>'Complete all daily quest objectives to claim the 100-coin reward.'],409);
+            }
+            $db->table('daily_quests')->where('id',$quest['id'])->update([
+                'quest_reward_claimed'=>1,'quest_reward_claimed_at'=>date('Y-m-d H:i:s'),
+            ]);
+            $expires=date('Y-m-d H:i:s',time()+28*86400);
+            $db->table('coin_transactions')->insert([
+                'player_id'=>$pid,'type'=>'daily_quest','amount'=>100,
+                'reference_note'=>'Daily Quest reward for '.$today,'expires_at'=>$expires,
+            ]);
+            $db->table('notifications')->insert([
+                'player_id'=>$pid,'title'=>'Daily quest completed',
+                'message'=>'100 Arena coins have been added to your rewards. They expire in 28 days.',
+                'type'=>'success',
+            ]);
+            if($db->transStatus()===false) throw new \RuntimeException('Daily quest reward transaction failed.');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'eligible'=>true,'reward_coins'=>100,'expires_at'=>$expires,'progress'=>$progress]);
+        } catch(\Throwable $e) {
+            $db->transRollback();
+            log_message('error','Daily quest reward claim failed: '.$e->getMessage());
+            return $this->failServerError('Could not claim daily quest reward.');
+        }
+    }
+
+
 }

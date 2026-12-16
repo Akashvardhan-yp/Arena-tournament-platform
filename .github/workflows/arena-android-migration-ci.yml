@@ -1,0 +1,72 @@
+name: Arena League Android Migration CI
+
+on:
+  push:
+    branches:
+      - migration/codeigniter4-mysql-foundation
+    paths:
+      - 'arena-firebase/**'
+      - '.github/workflows/arena-android-migration-ci.yml'
+  pull_request:
+    branches:
+      - migration/codeigniter4-mysql-foundation
+    paths:
+      - 'arena-firebase/**'
+      - '.github/workflows/arena-android-migration-ci.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  android-debug:
+    name: Build and validate Android debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: arena-firebase
+    env:
+      VITE_ARENA_API_URL: https://api.arenaleague.in
+      GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+      VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: TypeScript validation
+        run: npm run typecheck
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Generate Capacitor Android project
+        run: npx cap add android
+
+      - name: Sync Capacitor plugins and assets
+        run: npx cap sync android
+
+      - name: Assemble debug APK
+        working-directory: arena-firebase/android
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-league-migration-debug-apk
+          path: arena-firebase/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

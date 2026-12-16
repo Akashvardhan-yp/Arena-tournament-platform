@@ -38,6 +38,20 @@ const storeProductPayload = (p: any = {}) => ({
 });
 const storeVariantPayload = (p: any = {}) => ({ ...p, price_paise: p.price_paise ?? Math.round(Number(p.price || 0) * 100) });
 
+const purchaseCouponFromWallet = async (p: any = {}) => {
+  const key = String(p.clientRef || p.client_ref || ('coupon-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)));
+  return apiRequest('coupons/orders', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: data({
+      brand_id: p.brandId ?? p.brand_id,
+      face_amount_paise: p.face_amount_paise ?? Math.round(Number(p.faceAmount ?? p.face_amount ?? p.amount ?? 0) * 100),
+      delivery_email: p.deliveryEmail ?? p.delivery_email,
+      client_ref: key,
+    }),
+  });
+};
+
 const direct: Record<string, Handler> = {
   loadMyProfile: async () => { const r: any = await get('profile/me'); return r.profile ? [{ ...r.profile, status: r.profile.account_status }] : []; },
   createMyProfile: async () => { const r: any = await get('profile/me'); return r.profile ? [r.profile] : []; },
@@ -97,8 +111,14 @@ const direct: Record<string, Handler> = {
   loadMyStoreOrders: async () => get('store/orders', 'orders'),
   loadAllStoreOrders: async () => get('admin/store/orders', 'orders'),
   updateStoreOrderStatus: async p => patch('admin/store/orders/' + id(p, 'id', 'orderId'), p),
-  loadCouponBrands: async () => get('coupons/brands', 'brands'),
+  loadCouponBrands: async (_p, c) => c?.isAdmin || c?.staffPermissions?.includes('wallet_approvals') ? get('admin/coupons/brands', 'brands') : get('coupons/brands', 'brands'),
   loadMyCouponOrders: async () => get('coupons/orders', 'orders'),
+  purchaseCouponWithWallet: async p => purchaseCouponFromWallet(p),
+  createCouponBrand: async p => post('admin/coupons/brands', p),
+  updateCouponBrand: async p => put('admin/coupons/brands/' + id(p, 'id'), p),
+  deleteCouponBrand: async p => del('admin/coupons/brands/' + id(p, 'id')),
+  setCouponBrandActive: async p => patch('admin/coupons/brands/' + id(p, 'id') + '/active', { is_active: p.isActive ?? p.is_active }),
+  setCouponBrandStock: async p => patch('admin/coupons/brands/' + id(p, 'id') + '/stock', { in_stock: p.inStock ?? p.in_stock }),
   loadAllCouponOrders: async () => get('admin/coupons/orders', 'orders'),
   fulfillCouponOrder: async p => post('admin/coupons/orders/' + id(p, 'id', 'orderId') + '/fulfill', p),
   markCouponOrderFailed: async p => post('admin/coupons/orders/' + id(p, 'id', 'orderId') + '/reject', p),

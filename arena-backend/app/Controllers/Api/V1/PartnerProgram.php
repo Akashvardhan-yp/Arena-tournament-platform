@@ -68,6 +68,16 @@ class PartnerProgram extends ResourceController
         $db->table('partner_program_applications')->insert(['player_id'=>$pid,'channel_name'=>$channel,'platform_links'=>json_encode(array_slice($links,0,10)),'audience_size'=>substr((string)($d['audience_size']??''),0,80),'pitch'=>$pitch,'status'=>'pending','terms_version_accepted'=>$terms['version']]);
         return $this->respondCreated(['id'=>(int)$db->insertID(),'status'=>'pending']);
     }
+    public function myVideos()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $profile=db_connect()->table('player_profiles')->select('id')->where('user_id',$uid)->get()->getRowArray();
+        if(!$profile) return $this->failNotFound('Player profile not found.');
+        $rows=db_connect()->table('partner_program_videos')->where('player_id',(int)$profile['id'])
+            ->orderBy('created_at','DESC')->limit(100)->get()->getResultArray();
+        return $this->respond(['videos'=>$rows]);
+    }
+
     public function videos()
     {
         $rows=db_connect()->table('partner_program_videos v')->select('v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.duration_seconds,v.view_count,v.like_count,v.comment_count,v.created_at,p.username,p.avatar_url')->join('player_profiles p','p.id=v.player_id')->where('v.status','published')->groupStart()->where('v.expires_at',null)->orWhere('v.expires_at >',date('Y-m-d H:i:s'))->groupEnd()->orderBy('v.created_at','DESC')->limit(100)->get()->getResultArray();

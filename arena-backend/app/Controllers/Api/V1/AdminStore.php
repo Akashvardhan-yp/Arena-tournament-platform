@@ -25,13 +25,89 @@ class AdminStore extends ResourceController
         if(strlen($name)<2 || strlen($name)>180 || $price<1) return $this->failValidationErrors('Product name and positive price are required.');
         $image=trim((string)($d['image_url']??''));
         if($image!=='' && (!filter_var($image,FILTER_VALIDATE_URL) || !str_starts_with($image,'https://'))) return $this->failValidationErrors('Product image URL must use HTTPS.');
-        $row=['category_id'=>!empty($d['category_id'])?(int)$d['category_id']:null,'name'=>$name,'description'=>substr((string)($d['description']??''),0,10000),'image_url'=>$image?:null,'price_paise'=>$price,'original_price_paise'=>isset($d['original_price_paise'])?max(0,(int)$d['original_price_paise']):null,'discount_percent'=>max(0,min(100,(float)($d['discount_percent']??0))),'stock_quantity'=>max(0,(int)($d['stock_quantity']??0)),'out_of_stock'=>!empty($d['out_of_stock'])?1:0,'is_best_seller'=>!empty($d['is_best_seller'])?1:0,'is_new_arrival'=>!empty($d['is_new_arrival'])?1:0,'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1,'sort_order'=>(int)($d['sort_order']??0)];
+        $row=['category_id'=>!empty($d['category_id'])?(int)$d['category_id']:null,'name'=>$name,'description'=>substr((string)($d['description']??''),0,10000),'image_url'=>$image?:null,'gallery_urls'=>isset($d['gallery_urls'])?(is_string($d['gallery_urls'])?$d['gallery_urls']:json_encode($d['gallery_urls'])):null,'price_paise'=>$price,'original_price_paise'=>isset($d['original_price_paise'])?max(0,(int)$d['original_price_paise']):null,'discount_percent'=>max(0,min(100,(float)($d['discount_percent']??0))),'stock_quantity'=>max(0,(int)($d['stock_quantity']??0)),'out_of_stock'=>!empty($d['out_of_stock'])?1:0,'is_best_seller'=>!empty($d['is_best_seller'])?1:0,'is_new_arrival'=>!empty($d['is_new_arrival'])?1:0,'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1,'sort_order'=>(int)($d['sort_order']??0)];
         $db=db_connect();
         if($id) $db->table('store_products')->where('id',(int)$id)->update($row);
         else { $db->table('store_products')->insert($row); $id=(int)$db->insertID(); }
         $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'store.product.save','entity_type'=>'store_product','entity_id'=>(int)$id]);
         return $this->respond(['success'=>true,'id'=>(int)$id]);
     }
+    public function saveCategory($id=null)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Store management permission required.');
+        $d=$this->request->getJSON(true)??[]; $name=trim((string)($d['name']??''));
+        $slug=strtolower(trim((string)($d['slug']??preg_replace('/[^a-z0-9]+/','-',strtolower($name))),'-'));
+        $slug=trim($slug,'-');
+        if(strlen($name)<2 || strlen($name)>120 || !preg_match('/^[a-z0-9]+(?:-[a-z0-9]+)*$/',$slug)) return $this->failValidationErrors('Enter a category name and valid URL slug.');
+        $image=trim((string)($d['image_url']??''));
+        if($image!=='' && (!filter_var($image,FILTER_VALIDATE_URL) || !str_starts_with($image,'https://'))) return $this->failValidationErrors('Category image URL must use HTTPS.');
+        $row=['name'=>$name,'slug'=>$slug,'image_url'=>$image?:null,'sort_order'=>(int)($d['sort_order']??0),'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1];
+        $db=db_connect();
+        if($id) $db->table('store_categories')->where('id',(int)$id)->update($row);
+        else { $db->table('store_categories')->insert($row); $id=(int)$db->insertID(); }
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'store.category.save','entity_type'=>'store_category','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'id'=>(int)$id]);
+    }
+
+    public function deleteCategory($id)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Store management permission required.');
+        $db=db_connect();
+        if(!$db->table('store_categories')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Store category not found.');
+        $db->table('store_categories')->where('id',(int)$id)->update(['is_active'=>0]);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'store.category.archive','entity_type'=>'store_category','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true]);
+    }
+
+    public function deleteProduct($id)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Store management permission required.');
+        $db=db_connect();
+        if(!$db->table('store_products')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Store product not found.');
+        $db->table('store_products')->where('id',(int)$id)->update(['is_active'=>0,'out_of_stock'=>1,'stock_quantity'=>0]);
+        $db->table('store_product_variants')->where('product_id',(int)$id)->update(['is_active'=>0,'stock_quantity'=>0]);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'store.product.archive','entity_type'=>'store_product','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true]);
+    }
+
+    public function variants($productId)
+    {
+        if(!$this->actor()) return $this->failForbidden('Store management permission required.');
+        if(!db_connect()->table('store_products')->where('id',(int)$productId)->countAllResults()) return $this->failNotFound('Store product not found.');
+        return $this->respond(['variants'=>db_connect()->table('store_product_variants')->where('product_id',(int)$productId)->orderBy('sort_order')->orderBy('id')->get()->getResultArray()]);
+    }
+
+    public function saveVariant($productId,$id=null)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Store management permission required.');
+        $db=db_connect();
+        if(!$db->table('store_products')->where('id',(int)$productId)->countAllResults()) return $this->failNotFound('Store product not found.');
+        $d=$this->request->getJSON(true)??[]; $name=trim((string)($d['name']??'')); $price=(int)($d['price_paise']??0);
+        if(strlen($name)<1 || strlen($name)>120 || $price<1) return $this->failValidationErrors('Variant name and positive price are required.');
+        $options=$d['options']??null;
+        if(is_array($options)) $options=json_encode($options);
+        if(is_string($options) && strlen($options)>4000) return $this->failValidationErrors('Variant options are too long.');
+        $row=['product_id'=>(int)$productId,'name'=>$name,'options'=>$options,'price_paise'=>$price,'stock_quantity'=>max(0,(int)($d['stock_quantity']??0)),'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1,'sort_order'=>(int)($d['sort_order']??0)];
+        if($id) {
+            if(!$db->table('store_product_variants')->where('id',(int)$id)->where('product_id',(int)$productId)->countAllResults()) return $this->failNotFound('Product variant not found.');
+            $db->table('store_product_variants')->where('id',(int)$id)->update($row);
+        } else { $db->table('store_product_variants')->insert($row); $id=(int)$db->insertID(); }
+        $db->query('UPDATE store_products SET out_of_stock = NOT EXISTS (SELECT 1 FROM store_product_variants WHERE product_id=? AND is_active=1 AND stock_quantity>0) WHERE id=?',[(int)$productId,(int)$productId]);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'store.variant.save','entity_type'=>'store_product_variant','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'id'=>(int)$id]);
+    }
+
+    public function deleteVariant($id)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Store management permission required.');
+        $db=db_connect(); $variant=$db->table('store_product_variants')->where('id',(int)$id)->get()->getRowArray();
+        if(!$variant) return $this->failNotFound('Product variant not found.');
+        $db->table('store_product_variants')->where('id',(int)$id)->update(['is_active'=>0,'stock_quantity'=>0]);
+        $db->query('UPDATE store_products SET out_of_stock = NOT EXISTS (SELECT 1 FROM store_product_variants WHERE product_id=? AND is_active=1 AND stock_quantity>0) WHERE id=?',[(int)$variant['product_id'],(int)$variant['product_id']]);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'store.variant.archive','entity_type'=>'store_product_variant','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true]);
+    }
+
     public function orders()
     {
         if(!$this->actor()) return $this->failForbidden('Store management permission required.');

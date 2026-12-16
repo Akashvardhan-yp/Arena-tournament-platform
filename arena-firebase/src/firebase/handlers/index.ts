@@ -255,13 +255,5 @@ const direct: Record<string, Handler> = {
   saveEconomySettings: async p => patch('admin/economy-settings', p),
 };
 
-export const HANDLERS: Record<string, Handler> = new Proxy(direct, {
-  get(target, property: string | symbol) {
-    if (typeof property !== 'string') return undefined;
-    if (property in target) return target[property];
-    return async (params: any = {}) => apiRequest('actions/' + encodeURIComponent(property), {
-      method: 'POST',
-      body: JSON.stringify(params || {}),
-    });
-  },
-});
+// Do not fabricate routes for legacy actions that have not been ported yet.
+export const HANDLERS: Record<string, Handler> = direct;

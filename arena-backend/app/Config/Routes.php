@@ -58,8 +58,10 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('wallet/withdrawal-eligibility','Wallet::withdrawalEligibility',['filter'=>'api-auth']);
     $routes->get('wallet/transactions','Wallet::transactions',['filter'=>'api-auth']);
     $routes->get('wallet/transfers','Wallet::transfers',['filter'=>'api-auth']);
+    $routes->post('wallet/transfers/complete-due','Wallet::completeDueTransfers',['filter'=>'api-auth']);
     $routes->get('wallet/transfers/recipients','Wallet::findTransferRecipient',['filter'=>'api-auth']);
     $routes->post('wallet/transfers','Wallet::createTransfer',['filter'=>'api-auth']);
+    $routes->delete('wallet/transfers/(:num)','Wallet::cancelTransfer/$1',['filter'=>'api-auth']);
     $routes->get('wallet/payment-methods','Wallet::paymentMethods');
     $routes->post('wallet/deposits/zapupi','ZapupiPayments::createOrder',['filter'=>'api-auth']);
     $routes->post('payments/zapupi/webhook','ZapupiPayments::webhook');

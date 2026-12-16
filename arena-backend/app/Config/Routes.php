@@ -12,6 +12,11 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->options('(:any)', static fn () => service('response')->setStatusCode(204));
     $routes->get('health','Health::index');
     $routes->get('site','Website::index');
+    $routes->get('platform/terms','Website::platformTerms');
+    $routes->get('admin/site/content-blocks','AdminWebsite::contentBlocks',['filter'=>'api-auth:website_management']);
+    $routes->put('admin/site/content-blocks/(:segment)','AdminWebsite::updateContentBlock/$1',['filter'=>'api-auth:website_management']);
+    $routes->get('admin/site/platform-terms','AdminWebsite::platformTerms',['filter'=>'api-auth:website_management']);
+    $routes->post('admin/site/platform-terms','AdminWebsite::publishPlatformTerms',['filter'=>'api-auth:website_management']);
     $routes->get('games','Games::index');
     $routes->get('games/(:num)/modes','Games::modes/$1');
     $routes->get('leaderboard','Profile::leaderboard');
@@ -34,6 +39,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->post('auth/reset-password','Auth::resetPassword');
     $routes->post('auth/resend-verification','Auth::resendVerification',['filter'=>'api-auth']);
     $routes->get('profile/me','Profile::me',['filter'=>'api-auth']);
+    $routes->get('profile/leaderboard-unlock','Profile::leaderboardUnlockStatus',['filter'=>'api-auth']);
     $routes->get('profile/referrals','Profile::referralInfo',['filter'=>'api-auth']);
     $routes->patch('profile/me','Profile::update',['filter'=>'api-auth']);
     $routes->get('admin/games','Games::adminIndex',['filter'=>'api-auth:game']);
@@ -45,7 +51,13 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->delete('admin/games/(:num)/modes/(:num)','Games::deleteMode/$1/$2',['filter'=>'api-auth:game']);
     $routes->post('auth/logout','Auth::logout',['filter'=>'api-auth']);
     $routes->get('auth/me','Auth::me',['filter'=>'api-auth']);
+    $routes->get('app-versions/latest','AppVersions::latest');
+    $routes->get('app-versions/(:num)/confirmation','AppVersions::confirmation/$1',['filter'=>'api-auth']);
+    $routes->post('app-versions/(:num)/confirm','AppVersions::confirm/$1',['filter'=>'api-auth']);
     $routes->get('tournaments','Tournaments::index');
+    $routes->get('tournaments/active-free-registration','Tournaments::activeFreeRegistration',['filter'=>'api-auth']);
+    $routes->get('admin/tournaments/(:num)/tier-eligibility','Tournaments::tierEligibility/$1',['filter'=>'api-auth:tournament']);
+    $routes->put('admin/tournaments/(:num)/tier-eligibility','Tournaments::setTierEligibility/$1',['filter'=>'api-auth:tournament']);
     $routes->get('tournaments/(:num)','Tournaments::show/$1',['filter'=>'api-auth']);
     $routes->get('tournaments/(:num)/matches','Tournaments::matches/$1',['filter'=>'api-auth']);
     $routes->get('tournaments/(:num)/my-registration','Tournaments::myRegistration/$1',['filter'=>'api-auth']);
@@ -178,6 +190,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('community/giveaways','Community::giveaways',['filter'=>'api-auth']);
     $routes->post('community/giveaways/(:num)/enter','Community::enterGiveaway/$1',['filter'=>'api-auth']);
     $routes->get('notifications','Community::notifications',['filter'=>'api-auth']);
+    $routes->patch('notifications/read-all','Community::markAllNotificationsRead',['filter'=>'api-auth']);
     $routes->patch('notifications/(:num)/read','Community::markNotificationRead/$1',['filter'=>'api-auth']);
     $routes->get('support/messages','Community::supportMessages',['filter'=>'api-auth']);
     $routes->post('support/messages','Community::sendSupportMessage',['filter'=>'api-auth']);
@@ -224,6 +237,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->delete('admin/partners/(:num)','AdminPartnerProgram::deletePartner/$1',['filter'=>'api-auth:partner_program']);
     $routes->patch('admin/partners/(:num)/active','AdminPartnerProgram::setPartnerActive/$1',['filter'=>'api-auth:partner_program']);
     $routes->get('admin/partner-program/members','AdminPartnerProgram::members',['filter'=>'api-auth:partner_program']);
+    $routes->get('admin/partner-program/members/(:num)/events','AdminPartnerProgram::memberEvents/$1',['filter'=>'api-auth:partner_program']);
     $routes->patch('admin/partner-program/members/(:num)','AdminPartnerProgram::setMemberStatus/$1',['filter'=>'api-auth:partner_program']);
     $routes->get('admin/partner-program/terms','AdminPartnerProgram::terms',['filter'=>'api-auth:partner_program']);
     $routes->get('admin/partner-program/applications','AdminPartnerProgram::applications',['filter'=>'api-auth:partner_program']);

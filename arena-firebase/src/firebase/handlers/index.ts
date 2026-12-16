@@ -18,6 +18,18 @@ const del = (path: string) => apiRequest(path, { method: 'DELETE' });
 const site = () => get('site');
 const adminSite = () => get('admin/site');
 const adminOrPublic = async (key: string) => { try { const r: any = await adminSite(); return r[key] || []; } catch { const r: any = await site(); return r[key] || []; } };
+const sendWalletTransfer = async (p: any = {}) => apiRequest('wallet/transfers', {
+  method: 'POST',
+  headers: { 'Idempotency-Key': String(p.idempotencyKey || p.idempotency_key || p.clientRef || ('transfer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10))) },
+  body: data({
+    amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100),
+    recipient_player_id: p.recipientPlayerId ?? p.recipient_player_id,
+    recipient_username: p.recipientUsername ?? p.recipient_username,
+    recipient_email: p.recipientEmail ?? p.recipient_email,
+    referral_code: p.referralCode ?? p.referral_code,
+    note: p.note,
+  }),
+});
 
 const direct: Record<string, Handler> = {
   loadMyProfile: async () => { const r: any = await get('profile/me'); return r.profile ? [{ ...r.profile, status: r.profile.account_status }] : []; },
@@ -94,20 +106,9 @@ const direct: Record<string, Handler> = {
   loadMyWalletTransfers: async () => get('wallet/transfers', 'transfers'),
   completeDueTransfers: async () => post('wallet/transfers/complete-due'),
   cancelTransferRequest: async p => del('wallet/transfers/' + id(p, 'transferId', 'transactionId', 'id')),
-  createTransferRequest: async p => createWalletTransfer(p),
+  createTransferRequest: async p => sendWalletTransfer(p),
   findTransferRecipient: async p => get('wallet/transfers/recipients?username=' + encodeURIComponent(String(p?.username || '')), 'players'),
-  createWalletTransfer: async p => apiRequest('wallet/transfers', {
-    method: 'POST',
-    headers: { 'Idempotency-Key': String(p.idempotencyKey || p.idempotency_key || p.clientRef || ('transfer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10))) },
-    body: data({
-      amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100),
-      recipient_player_id: p.recipientPlayerId ?? p.recipient_player_id,
-      recipient_username: p.recipientUsername ?? p.recipient_username,
-      recipient_email: p.recipientEmail ?? p.recipient_email,
-      referral_code: p.referralCode ?? p.referral_code,
-      note: p.note,
-    }),
-  }),
+  createWalletTransfer: async p => sendWalletTransfer(p),
   loadDailyQuest: async () => { const r: any = await get('rewards/daily'); return [r]; },
   claimDailyCheckIn: async () => { const r: any = await post('rewards/daily/claim'); return { ...r, coinsAwarded: r.reward_coins, alreadyCheckedIn: Boolean(r.already_checked_in) }; },
   loadDailyQuestHistory: async () => get('rewards/daily/history', 'history'),
@@ -191,7 +192,6 @@ const direct: Record<string, Handler> = {
   loadAppVersions: async () => adminSite().then((r: any) => r.versions || []),
   createAppVersion: async p => post('admin/site/app-versions',p),
   loadContactInfo: async () => { try { const r: any = await adminSite(); return r.contact ? [r.contact] : []; } catch { const r: any = await site(); return r.contact ? [r.contact] : []; } },
-  saveContactInfo: async p => patch('admin/site/contact',p),
   loadSiteGames: async () => adminOrPublic('games'),
   loadSocialLinks: async () => adminOrPublic('social_links'),
   loadStatTiles: async () => adminOrPublic('stat_tiles'),

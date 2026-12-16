@@ -99,6 +99,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->post('arena-pass/milestones/claim','ArenaPass::claimMilestoneReward',['filter'=>'api-auth']);
     $routes->get('arena-pass/perks','ArenaPass::perks',['filter'=>'api-auth']);
     $routes->get('arena-pass/deals','ArenaPass::deals',['filter'=>'api-auth']);
+    $routes->post('arena-pass/discounted-entries','ArenaPass::useDiscountedEntry',['filter'=>'api-auth']);
     $routes->post('arena-pass/subscribe','ArenaPass::subscribe',['filter'=>'api-auth']);
     $routes->post('arena-pass/cancel','ArenaPass::cancelAtPeriodEnd',['filter'=>'api-auth']);
     $routes->get('admin/arena-pass/plans','AdminArenaPass::plans',['filter'=>'api-auth']);

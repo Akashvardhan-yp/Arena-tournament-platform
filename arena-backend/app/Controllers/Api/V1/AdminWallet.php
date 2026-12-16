@@ -294,4 +294,192 @@ class AdminWallet extends ResourceController
         return $this->respond(['success'=>true]);
     }
 
+    public function deletePaymentSetting($id=null)
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $db=db_connect();
+        $row=$db->table('payment_gateway_settings')->where('id',(int)$id)->get()->getRowArray();
+        if(!$row) return $this->failNotFound('Payment gateway setting not found.');
+        $db->table('payment_gateway_settings')->where('id',(int)$id)->update(['is_active'=>0,'is_primary'=>0,'is_primary_payout'=>0]);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$this->adminId(),'action'=>'payment.gateway.disable','entity_type'=>'payment_gateway_setting','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'disabled'=>true]);
+    }
+
+    public function setGatewayPrimaryPayout($id)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Live payout gateway selection is locked until legal and provider approval.',403);
+        $db=db_connect(); $db->transBegin();
+        try {
+            $gateway=$db->query('SELECT * FROM payment_gateway_settings WHERE id=? AND is_active=1 AND supports_payouts=1 FOR UPDATE',[(int)$id])->getRowArray();
+            if(!$gateway) { $db->transRollback(); return $this->failNotFound('Active payout-capable gateway not found.'); }
+            $db->table('payment_gateway_settings')->update(['is_primary_payout'=>0]);
+            $db->table('payment_gateway_settings')->where('id',(int)$id)->update(['is_primary_payout'=>1]);
+            $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'payment.gateway.primary_payout','entity_type'=>'payment_gateway_setting','entity_id'=>(int)$id]);
+            if($db->transStatus()===false) throw new \RuntimeException('Primary payout gateway update failed.');
+            $db->transCommit();
+            return $this->respond(['success'=>true]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Primary payout gateway update failed: '.$e->getMessage());
+            return $this->failServerError('Could not select primary payout gateway.');
+        }
+    }
+
+    public function setUpiSettingActive($id)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[];
+        $active=!empty($d['is_active']) && getenv('ARENA_LIVE_MONEY_ENABLED')==='true';
+        $db=db_connect();
+        $db->table('upi_payment_settings')->where('id',(int)$id)->update(['is_active'=>$active?1:0,'updated_by'=>$admin]);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'payment.upi.active','entity_type'=>'upi_setting','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'is_active'=>$active]);
+    }
+
+    public function setUpiSettingPrimary($id)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Live UPI selection is locked until approval.',403);
+        $db=db_connect(); $db->transBegin();
+        $row=$db->table('upi_payment_settings')->where('id',(int)$id)->where('is_active',1)->get()->getRowArray();
+        if(!$row) { $db->transRollback(); return $this->failNotFound('Active UPI setting not found.'); }
+        $db->table('upi_payment_settings')->update(['is_primary'=>0]);
+        $db->table('upi_payment_settings')->where('id',(int)$id)->update(['is_primary'=>1,'updated_by'=>$admin]);
+        if($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Could not set primary UPI.'); }
+        $db->transCommit();
+        return $this->respond(['success'=>true]);
+    }
+
+    public function reorderUpiSetting($id)
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $order=(int)($d['sort_order']??$d['sortOrder']??0);
+        db_connect()->table('upi_payment_settings')->where('id',(int)$id)->update(['sort_order'=>$order,'updated_by'=>$admin]);
+        return $this->respond(['success'=>true,'sort_order'=>$order]);
+    }
+
+    public function upiRotationSetting()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $row=db_connect()->table('upi_rotation_settings')->orderBy('id','ASC')->get()->getRowArray();
+        return $this->respond(['setting'=>$row??['id'=>null,'rotate_usage'=>0]]);
+    }
+
+    public function updateUpiRotationSetting($id=null)
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[]; $rotate=!empty($d['rotate_usage']??$d['rotateUsage']);
+        if(!$id) return $this->failValidationErrors('Select a UPI rotation setting first.');
+        db_connect()->table('upi_rotation_settings')->where('id',(int)$id)->update(['rotate_usage'=>$rotate?1:0,'updated_by'=>$this->adminId()]);
+        return $this->respond(['success'=>true,'rotate_usage'=>$rotate]);
+    }
+
+    public function monthlyDepositReport()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $month=substr(trim((string)$this->request->getGet('month')),0,7);
+        if(!preg_match('/^\d{4}-\d{2}$/',$month)) return $this->failValidationErrors('Month must use YYYY-MM format.');
+        $start=$month.'-01 00:00:00'; $end=date('Y-m-d H:i:s',strtotime($start.' +1 month'));
+        $rows=db_connect()->query(
+            "SELECT p.id AS player_id,p.username,u.email AS user_email,COUNT(d.id) AS deposit_count,
+                    SUM(d.amount_paise) AS total_deposited_paise,
+                    SUM(CASE WHEN d.method='manual_upi' THEN d.amount_paise ELSE 0 END) AS total_manual_upi_paise,
+                    SUM(CASE WHEN d.method='gateway' THEN d.amount_paise ELSE 0 END) AS total_gateway_paise,
+                    MAX(d.created_at) AS last_deposit_at
+             FROM deposit_requests d JOIN users u ON u.id=d.user_id
+             LEFT JOIN player_profiles p ON p.user_id=u.id
+             WHERE d.status='approved' AND d.created_at>=? AND d.created_at<?
+             GROUP BY p.id,p.username,u.email
+             ORDER BY total_deposited_paise DESC LIMIT 500",
+            [$start,$end]
+        )->getResultArray();
+        return $this->respond(['month'=>$month,'report'=>$rows]);
+    }
+
+    public function monthlyDepositReportSummary()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $month=substr(trim((string)$this->request->getGet('month')),0,7);
+        if(!preg_match('/^\d{4}-\d{2}$/',$month)) return $this->failValidationErrors('Month must use YYYY-MM format.');
+        $start=$month.'-01 00:00:00'; $end=date('Y-m-d H:i:s',strtotime($start.' +1 month'));
+        $row=db_connect()->query(
+            "SELECT COUNT(DISTINCT user_id) AS depositor_count,COUNT(*) AS deposit_count,
+                    COALESCE(SUM(amount_paise),0) AS total_deposited_paise,
+                    COALESCE(SUM(CASE WHEN method='manual_upi' THEN amount_paise ELSE 0 END),0) AS total_manual_upi_paise,
+                    COALESCE(SUM(CASE WHEN method='gateway' THEN amount_paise ELSE 0 END),0) AS total_gateway_paise
+             FROM deposit_requests WHERE status='approved' AND created_at>=? AND created_at<?",
+            [$start,$end]
+        )->getRowArray();
+        return $this->respond(['month'=>$month,'summary'=>$row]);
+    }
+
+    public function monthlyDepositReportExport()
+    {
+        if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
+        $month=substr(trim((string)$this->request->getGet('month')),0,7);
+        if(!preg_match('/^\d{4}-\d{2}$/',$month)) return $this->failValidationErrors('Month must use YYYY-MM format.');
+        $start=$month.'-01 00:00:00'; $end=date('Y-m-d H:i:s',strtotime($start.' +1 month'));
+        $rows=db_connect()->query(
+            "SELECT p.username,u.email AS user_email,d.method,d.amount_paise,d.net_amount_paise,d.created_at AS deposited_at
+             FROM deposit_requests d JOIN users u ON u.id=d.user_id
+             LEFT JOIN player_profiles p ON p.user_id=u.id
+             WHERE d.status='approved' AND d.created_at>=? AND d.created_at<?
+             ORDER BY d.created_at DESC",
+            [$start,$end]
+        )->getResultArray();
+        return $this->respond(['month'=>$month,'rows'=>$rows]);
+    }
+
+    public function recordCashDeposit()
+    {
+        $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
+        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Manual cash wallet credit is disabled until legal and operational approval.',403);
+        $d=$this->request->getJSON(true)??[];
+        $userId=(int)($d['user_id']??$d['userId']??0);
+        $amount=(int)($d['amount_paise']??round((float)($d['amount']??0)*100));
+        $note=trim((string)($d['note']??''));
+        $key=trim($this->request->getHeaderLine('Idempotency-Key'));
+        $receipt=trim((string)($d['receipt_reference']??$d['receiptReference']??''));
+        if($userId<1 || $amount<1 || strlen($note)<3 || strlen($key)<8 || strlen($key)>65 || strlen($receipt)>60) {
+            return $this->failValidationErrors('Enter a valid player, amount, note, receipt reference and Idempotency-Key.');
+        }
+        $utr='CASH-'.strtoupper($key);
+        $db=db_connect(); $db->transBegin();
+        try {
+            $existing=$db->table('deposit_requests')->where('utr_number',$utr)->get()->getRowArray();
+            if($existing) { $db->transCommit(); return $this->respond(['success'=>true,'already_processed'=>true,'deposit_id'=>(int)$existing['id']]); }
+            $user=$db->table('users')->where('id',$userId)->where('status','active')->get()->getRowArray();
+            if(!$user || empty($user['email_verified_at'])) { $db->transRollback(); return $this->fail('Active player with verified email required.',409); }
+            $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$userId])->getRowArray();
+            if(!$wallet || $wallet['status']!=='active') { $db->transRollback(); return $this->fail('Player wallet unavailable.',409); }
+            $settings=$db->table('economy_settings')->where('id',1)->get()->getRowArray();
+            $minimum=(int)($settings['min_deposit_paise']??1000); $maximum=(int)($settings['max_deposit_paise']??20000000);
+            if($amount<$minimum || $amount>$maximum) { $db->transRollback(); return $this->failValidationErrors('Cash deposit amount is outside the configured range.'); }
+            $balance=(int)$wallet['deposit_paise']+(int)$wallet['winnings_paise']+(int)$wallet['bonus_paise']+$amount;
+            $db->table('deposit_requests')->insert([
+                'user_id'=>$userId,'amount_paise'=>$amount,'fee_paise'=>0,'net_amount_paise'=>$amount,
+                'method'=>'manual_cash','status'=>'approved','utr_number'=>$utr,
+                'proof_url'=>null,'reviewed_by'=>$admin,'reviewed_at'=>date('Y-m-d H:i:s'),
+            ]);
+            $depositId=(int)$db->insertID();
+            $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['deposit_paise'=>(int)$wallet['deposit_paise']+$amount]);
+            $db->table('wallet_ledger')->insert([
+                'wallet_account_id'=>$wallet['id'],'user_id'=>$userId,'entry_type'=>'deposit','amount_paise'=>$amount,
+                'balance_after_paise'=>$balance,'deposit_delta_paise'=>$amount,'winnings_delta_paise'=>0,'bonus_delta_paise'=>0,
+                'reference_type'=>'deposit_request','reference_id'=>$depositId,'idempotency_key'=>'cash-deposit:'.$key,
+                'description'=>substr('Admin received physical cash: '.$note.' Ref '.$receipt,0,255),
+            ]);
+            $profile=$db->table('player_profiles')->select('id')->where('user_id',$userId)->get()->getRowArray();
+            if($profile) $db->table('notifications')->insert(['player_id'=>$profile['id'],'title'=>'Cash deposit credited','message'=>'₹'.number_format($amount/100,2).' was added to your wallet.','type'=>'success']);
+            $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'wallet.cash_deposit.record','entity_type'=>'deposit_request','entity_id'=>$depositId,'metadata'=>json_encode(['receipt_reference'=>$receipt,'note'=>$note])]);
+            if($db->transStatus()===false) throw new \RuntimeException('Cash deposit transaction failed.');
+            $db->transCommit();
+            return $this->respondCreated(['success'=>true,'deposit_id'=>$depositId,'amount_paise'=>$amount]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Cash deposit record failed: '.$e->getMessage());
+            return $this->failServerError('Could not record cash deposit.');
+        }
+    }
+
+
 }

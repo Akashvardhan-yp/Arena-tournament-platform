@@ -229,6 +229,23 @@ const direct: Record<string, Handler> = {
   generateScheduledTournaments: async p => post('admin/tournament-schedules/' + id(p, 'scheduleId', 'schedule_id') + '/generate', p),
   generateDailyRuns: async p => post('admin/tournament-schedules/generate', p),
   loadAllGameModes: async p => { const r: any = await get('admin/games', 'games'); return (r.find((g: any) => Number(g.id) === id(p, 'gameId', 'game_id'))?.modes || []); },
+  // Explicit PHP API mappings for legacy admin and community actions.
+  castPollVote: async p => post('community/polls/' + id(p, 'pollId', 'poll_id') + '/vote', { option_id: id(p, 'optionId', 'option_id') }),
+  createGame: async p => post('admin/games', p),
+  updateGame: async p => put('admin/games/' + id(p, 'id'), p),
+  deleteGame: async p => del('admin/games/' + id(p, 'id')),
+  createGameMode: async p => post('admin/games/' + id(p, 'gameId', 'game_id') + '/modes', p),
+  updateGameMode: async p => put('admin/games/' + id(p, 'gameId', 'game_id') + '/modes/' + id(p, 'id'), p),
+  deleteGameMode: async p => del('admin/games/' + id(p, 'gameId', 'game_id') + '/modes/' + id(p, 'id')),
+  createGiveaway: async p => post('admin/community/giveaways', p),
+  createTournamentSchedule: async p => post('admin/tournament-schedules', p),
+  updateTournamentSchedule: async p => put('admin/tournament-schedules/' + id(p, 'id'), p),
+  loadDueTournamentSchedules: async () => get('admin/tournament-schedules', 'schedules'),
+  loadArenaPassPartnerDeals: async () => get('arena-pass/deals', 'deals'),
+  loadArenaPassPerks: async p => get('arena-pass/perks' + (p?.planId ? '?plan_id=' + encodeURIComponent(String(p.planId)) : ''), 'perks'),
+  loadMembershipTierPerks: async p => get('arena-pass/perks' + (p?.planId ? '?plan_id=' + encodeURIComponent(String(p.planId)) : ''), 'perks'),
+  loadArenaPassSubscribers: async () => get('admin/arena-pass/subscribers', 'subscriptions'),
+  saveEconomySettings: async p => patch('admin/economy-settings', p),
 };
 
 export const HANDLERS: Record<string, Handler> = new Proxy(direct, {

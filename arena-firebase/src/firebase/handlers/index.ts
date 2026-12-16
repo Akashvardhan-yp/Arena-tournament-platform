@@ -291,6 +291,7 @@ const direct: Record<string, Handler> = {
   loadDueTournamentSchedules: async () => get('admin/tournament-schedules', 'schedules'),
   loadArenaPassPartnerDeals: async () => get('arena-pass/deals', 'deals'),
   loadArenaPassPerks: async p => get('arena-pass/perks' + (p?.planId ? '?plan_id=' + encodeURIComponent(String(p.planId)) : ''), 'perks'),
+  useArenaPassDiscountedEntry: async p => post('arena-pass/discounted-entries', { subscription_id: p.subscriptionId ?? p.subscription_id, tournament_id: p.tournamentId ?? p.tournament_id, registration_id: p.registrationId ?? p.registration_id }),
   loadMembershipTierPerks: async p => get('arena-pass/perks' + (p?.planId ? '?plan_id=' + encodeURIComponent(String(p.planId)) : ''), 'perks'),
   loadArenaPassSubscribers: async () => get('admin/arena-pass/subscribers', 'subscriptions'),
   saveEconomySettings: async p => patch('admin/economy-settings', p),

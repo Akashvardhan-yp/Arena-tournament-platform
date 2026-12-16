@@ -165,6 +165,14 @@ class Community extends ResourceController
         $db->table('giveaway_entries')->insert(['giveaway_id'=>(int)$id,'player_id'=>$pid]);
         return $this->respondCreated(['success'=>true]);
     }
+    public function markAllNotificationsRead()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);
+        if($pid<1) return $this->failNotFound('Player profile not found.');
+        $db=db_connect(); $db->table('notifications')->where('player_id',$pid)->where('is_read',0)->update(['is_read'=>1]);
+        return $this->respond(['success'=>true,'updated'=>$db->affectedRows()]);
+    }
+
     public function notifications()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);

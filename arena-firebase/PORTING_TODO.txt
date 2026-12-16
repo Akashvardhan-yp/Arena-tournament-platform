@@ -3,4 +3,3 @@ createStoreOrderWithPayment
 purchaseCouponWithCoins
 purchaseCouponWithPayment
 purchaseCouponWithWallet
-useArenaPassDiscountedEntry

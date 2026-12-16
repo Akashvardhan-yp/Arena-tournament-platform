@@ -27,6 +27,17 @@ class Store extends ResourceController
         return $this->respond(['product'=>$product,'variants'=>$variants]);
     }
 
+    public function variants($productId)
+    {
+        $db = db_connect();
+        if (!$db->table('store_products')->where('id',(int)$productId)->where('is_active',1)->countAllResults()) {
+            return $this->failNotFound('Product not found.');
+        }
+        $variants = $db->table('store_product_variants')->where('product_id',(int)$productId)
+            ->where('is_active',1)->orderBy('sort_order')->orderBy('id')->get()->getResultArray();
+        return $this->respond(['variants'=>$variants]);
+    }
+
     public function wishlist()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);

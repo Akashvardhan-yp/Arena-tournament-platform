@@ -121,6 +121,13 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('coupons/orders','CouponOrders::orders',['filter'=>'api-auth']);
     $routes->post('coupons/orders','CouponOrders::create',['filter'=>'api-auth']);
     $routes->get('admin/coupons/orders','AdminCouponOrders::index',['filter'=>'api-auth:wallet_approvals']);
+    $routes->get('admin/coupons/brands','AdminCouponBrands::index',['filter'=>'api-auth:wallet_approvals']);
+    $routes->post('admin/coupons/brands','AdminCouponBrands::save',['filter'=>'api-auth:wallet_approvals']);
+    $routes->put('admin/coupons/brands/(:num)','AdminCouponBrands::save/$1',['filter'=>'api-auth:wallet_approvals']);
+    $routes->delete('admin/coupons/brands/(:num)','AdminCouponBrands::delete/$1',['filter'=>'api-auth:wallet_approvals']);
+    $routes->patch('admin/coupons/brands/(:num)/active','AdminCouponBrands::setActive/$1',['filter'=>'api-auth:wallet_approvals']);
+    $routes->patch('admin/coupons/brands/(:num)/stock','AdminCouponBrands::setStock/$1',['filter'=>'api-auth:wallet_approvals']);
+
     $routes->post('admin/coupons/orders/(:num)/fulfill','AdminCouponOrders::fulfill/$1',['filter'=>'api-auth:wallet_approvals']);
     $routes->post('admin/coupons/orders/(:num)/reject','AdminCouponOrders::reject/$1',['filter'=>'api-auth:wallet_approvals']);
     $routes->get('store/products','Store::products',['filter'=>'api-auth']);

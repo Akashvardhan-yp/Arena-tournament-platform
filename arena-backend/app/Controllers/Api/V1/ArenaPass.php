@@ -129,4 +129,137 @@ class ArenaPass extends ResourceController
         $db->table('arena_pass_subscriptions')->where('id',$sub['id'])->update(['cancel_at_period_end'=>1]);
         return $this->respond(['success'=>true,'cancel_at_period_end'=>true,'access_until'=>$sub['current_period_end']]);
     }
+    public function useDiscountedEntry()
+    {
+        if ($this->request->getHeaderLine('X-Arena-Email-Verified') !== 'true' || getenv('ARENA_LIVE_MONEY_ENABLED') !== 'true') {
+            return $this->fail('Arena Pass entry discounts are disabled until the live-money release gate is approved.', 403);
+        }
+        $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $d = $this->request->getJSON(true) ?? [];
+        $subscriptionId = (int)($d['subscription_id'] ?? 0);
+        $tournamentId = (int)($d['tournament_id'] ?? 0);
+        $registrationId = (int)($d['registration_id'] ?? 0);
+        if ($subscriptionId < 1 || $tournamentId < 1 || $registrationId < 1) {
+            return $this->failValidationErrors('Subscription, tournament and registration IDs are required.');
+        }
+
+        $db = db_connect();
+        $db->transBegin();
+        try {
+            $profile = $db->table('player_profiles')->where('user_id', $uid)->get()->getRowArray();
+            if (!$profile || ($profile['status'] ?? 'active') !== 'active') {
+                $db->transRollback();
+                return $this->failForbidden('An active player profile is required.');
+            }
+            $registration = $db->query(
+                'SELECT * FROM tournament_registrations WHERE id=? AND tournament_id=? AND user_id=? FOR UPDATE',
+                [$registrationId, $tournamentId, $uid]
+            )->getRowArray();
+            if (!$registration) {
+                $db->transRollback();
+                return $this->failNotFound('Tournament registration not found for this player.');
+            }
+            $usedForRegistration = $db->table('arena_pass_discounted_entries')
+                ->where('registration_id', $registrationId)->get()->getRowArray();
+            if ($usedForRegistration) {
+                $db->transCommit();
+                return $this->respond(['success'=>true,'already_applied'=>true,'discount_paise'=>(int)$usedForRegistration['discount_paise']]);
+            }
+
+            $subscription = $db->query(
+                'SELECT s.*,p.discounted_entries_per_month,p.discount_percent,p.discount_cap_paise
+                 FROM arena_pass_subscriptions s
+                 JOIN arena_pass_plans p ON p.id=s.plan_id
+                 WHERE s.id=? AND s.player_id=? AND s.status=? AND s.current_period_end>=NOW() FOR UPDATE',
+                [$subscriptionId, (int)$profile['id'], 'active']
+            )->getRowArray();
+            if (!$subscription) {
+                $db->transRollback();
+                return $this->fail('An active Arena Pass subscription for this player is required.', 409);
+            }
+            $allowance = max(0, (int)$subscription['discounted_entries_per_month']);
+            if ($allowance < 1) {
+                $db->transRollback();
+                return $this->fail('This Arena Pass plan has no discounted tournament entries.', 409);
+            }
+            $monthStart = date('Y-m-01 00:00:00');
+            $used = (int)$db->table('arena_pass_discounted_entries')
+                ->where('subscription_id', $subscriptionId)->where('used_at >=', $monthStart)->countAllResults();
+            if ($used >= $allowance) {
+                $db->transRollback();
+                return $this->fail('This month’s Arena Pass discounted-entry allowance has been used.', 409);
+            }
+
+            $currentFee = (int)$registration['entry_fee_paise'];
+            if ($currentFee < 1) {
+                $db->transRollback();
+                return $this->fail('Only paid tournament registrations can use a discounted entry.', 409);
+            }
+            $discountPercent = max(0.0, min(100.0, (float)$subscription['discount_percent']));
+            $discountCap = max(0, (int)$subscription['discount_cap_paise']);
+            $discount = min($currentFee, $discountCap, (int)floor($currentFee * $discountPercent / 100));
+            if ($discount < 1) {
+                $db->transRollback();
+                return $this->fail('This Arena Pass plan does not provide a discount for this entry.', 409);
+            }
+
+            $wallet = $db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE', [$uid])->getRowArray();
+            if (!$wallet || $wallet['status'] !== 'active') {
+                $db->transRollback();
+                return $this->fail('Wallet is unavailable for the entry discount refund.', 409);
+            }
+            // Reverse the original spend order: bonus first, then deposit, then winnings.
+            $refundBonus = min((int)$registration['entry_bonus_paise'], $discount);
+            $remaining = $discount - $refundBonus;
+            $refundDeposit = min((int)$registration['entry_deposit_paise'], $remaining);
+            $remaining -= $refundDeposit;
+            $refundWinnings = min((int)$registration['entry_winnings_paise'], $remaining);
+            $remaining -= $refundWinnings;
+            if ($remaining > 0) {
+                throw new \RuntimeException('Discount exceeds the registration’s recorded wallet payment buckets.');
+            }
+
+            $newDeposit = (int)$wallet['deposit_paise'] + $refundDeposit;
+            $newWinnings = (int)$wallet['winnings_paise'] + $refundWinnings;
+            $newBonus = (int)$wallet['bonus_paise'] + $refundBonus;
+            $balanceAfter = $newDeposit + $newWinnings + $newBonus;
+            $db->table('wallet_accounts')->where('id', $wallet['id'])->update([
+                'deposit_paise'=>$newDeposit,'winnings_paise'=>$newWinnings,'bonus_paise'=>$newBonus,
+            ]);
+            $db->table('tournament_registrations')->where('id', $registrationId)->update([
+                'entry_fee_paise'=>$currentFee-$discount,
+                'entry_discount_paise'=>(int)$registration['entry_discount_paise']+$discount,
+                'entry_bonus_paise'=>(int)$registration['entry_bonus_paise']-$refundBonus,
+                'entry_deposit_paise'=>(int)$registration['entry_deposit_paise']-$refundDeposit,
+                'entry_winnings_paise'=>(int)$registration['entry_winnings_paise']-$refundWinnings,
+            ]);
+            $db->table('arena_pass_discounted_entries')->insert([
+                'registration_id'=>$registrationId,'player_id'=>(int)$profile['id'],
+                'subscription_id'=>$subscriptionId,'tournament_id'=>$tournamentId,
+                'discount_paise'=>$discount,'used_at'=>date('Y-m-d H:i:s'),
+            ]);
+            $db->table('wallet_ledger')->insert([
+                'wallet_account_id'=>$wallet['id'],'user_id'=>$uid,'entry_type'=>'arena_pass_discount',
+                'amount_paise'=>$discount,'balance_after_paise'=>$balanceAfter,
+                'deposit_delta_paise'=>$refundDeposit,'winnings_delta_paise'=>$refundWinnings,
+                'bonus_delta_paise'=>$refundBonus,'reference_type'=>'arena_pass_discounted_entry',
+                'reference_id'=>$registrationId,'idempotency_key'=>'ap-discount:'.$registrationId,
+                'description'=>'Arena Pass monthly discounted tournament entry',
+            ]);
+            $db->table('notifications')->insert([
+                'player_id'=>(int)$profile['id'],'title'=>'Arena Pass entry discount applied',
+                'message'=>'₹'.number_format($discount/100,2).' has been returned to your wallet.',
+                'type'=>'success',
+            ]);
+            if ($db->transStatus() === false) throw new \RuntimeException('Arena Pass discount transaction failed.');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'discount_paise'=>$discount,'remaining_monthly_allowance'=>$allowance-$used-1]);
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error','Arena Pass discounted entry failed: '.$e->getMessage());
+            return $this->failServerError('Could not apply the Arena Pass entry discount.');
+        }
+    }
+
+
 }

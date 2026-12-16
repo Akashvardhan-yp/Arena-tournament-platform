@@ -137,6 +137,51 @@ class Community extends ResourceController
         $db->table('support_conversations')->where('id',$conversation['id'])->update(['player_unread_count'=>0]);
         return $this->respond(['conversation'=>$conversation,'messages'=>$messages]);
     }
+    public function markConversationReadByPlayer($conversationId)
+    {
+        $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $pid = $this->playerId($uid);
+        $conversation = db_connect()->table('support_conversations')
+            ->where('id', (int)$conversationId)->where('player_id', $pid)->get()->getRowArray();
+        if (!$conversation) return $this->failNotFound('Support conversation not found.');
+        db_connect()->table('support_conversations')->where('id', (int)$conversationId)
+            ->where('player_id', $pid)->update(['player_unread_count' => 0]);
+        return $this->respond(['success' => true]);
+    }
+
+    public function escalateConversation($conversationId)
+    {
+        $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $pid = $this->playerId($uid);
+        $db = db_connect();
+        $conversation = $db->table('support_conversations')->where('id', (int)$conversationId)
+            ->where('player_id', $pid)->get()->getRowArray();
+        if (!$conversation) return $this->failNotFound('Support conversation not found.');
+        if ($conversation['status'] === 'resolved') return $this->fail('Resolved conversations must be reopened before escalation.', 409);
+        $db->table('support_conversations')->where('id', (int)$conversationId)->update([
+            'status' => 'open',
+            'resolved_at' => null,
+            'last_message_at' => date('Y-m-d H:i:s'),
+        ]);
+        return $this->respond(['success' => true, 'status' => 'open']);
+    }
+
+    public function reopenConversationToBot($conversationId)
+    {
+        $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $pid = $this->playerId($uid);
+        $db = db_connect();
+        $conversation = $db->table('support_conversations')->where('id', (int)$conversationId)
+            ->where('player_id', $pid)->get()->getRowArray();
+        if (!$conversation) return $this->failNotFound('Support conversation not found.');
+        $db->table('support_conversations')->where('id', (int)$conversationId)->update([
+            'status' => 'bot',
+            'assigned_admin_id' => null,
+            'resolved_at' => null,
+        ]);
+        return $this->respond(['success' => true, 'status' => 'bot']);
+    }
+
     public function sendSupportMessage()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);

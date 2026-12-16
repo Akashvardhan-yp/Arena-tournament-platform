@@ -6,6 +6,62 @@ class Tournaments extends ResourceController
 {
     protected $format='json';
 
+    public function activeFreeRegistration()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $exclude=(int)$this->request->getGet('exclude_tournament_id');
+        $row=db_connect()->table('tournament_registrations r')
+            ->select('r.id,r.tournament_id,t.title,t.start_time,t.end_time')
+            ->join('tournaments t','t.id=r.tournament_id')
+            ->where('r.user_id',$uid)->whereIn('r.status',['registered','checked_in'])
+            ->where('t.is_sunday_special',0)->where('t.entry_fee_paise',0)
+            ->whereIn('t.status',['upcoming','registration_open','live'])
+            ->groupStart()->where('t.end_time',null)->orWhere('t.end_time >',date('Y-m-d H:i:s'))->groupEnd()
+            ->where('t.id !=',$exclude)->orderBy('r.created_at','DESC')->get()->getRowArray();
+        return $this->respond(['registration'=>$row]);
+    }
+
+    public function tierEligibility($id)
+    {
+        $rows=db_connect()->table('arena_pass_plans pl')
+            ->select('pl.id AS plan_id,pl.tier_key,pl.name AS plan_name,te.id AS eligibility_id,te.early_access_minutes,IF(te.id IS NULL,0,1) AS is_eligible')
+            ->join('tournament_tier_eligibility te','te.plan_id=pl.id AND te.tournament_id='.(int)$id,'left')
+            ->where('pl.is_active',1)->orderBy('pl.sort_order')->get()->getResultArray();
+        return $this->respond(['tiers'=>$rows]);
+    }
+
+    public function setTierEligibility($id)
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role'); $db=db_connect();
+        if($role!=='admin') {
+            $active=$db->table('staff_members')->where('user_id',$uid)->where('status','active')->countAllResults()>0;
+            $grant=$db->table('staff_permissions')->where('staff_user_id',$uid)->where('permission_key','tournament')->countAllResults()>0;
+            if($role!=='staff'||!$active||!$grant) return $this->failForbidden('Tournament permission required.');
+        }
+        $payload=$this->request->getJSON(true)??[]; $tiers=$payload['tiers']??[];
+        if(!is_array($tiers)||count($tiers)>50) return $this->failValidationErrors('Provide a valid tier list.');
+        $db->transBegin();
+        try {
+            if(!$db->query('SELECT id FROM tournaments WHERE id=? FOR UPDATE',[(int)$id])->getRowArray()) { $db->transRollback(); return $this->failNotFound('Tournament not found.'); }
+            $db->table('tournament_tier_eligibility')->where('tournament_id',(int)$id)->delete();
+            $insert=[]; $early=false; $seen=[];
+            foreach($tiers as $tier) {
+                $planId=(int)($tier['planId']??$tier['plan_id']??0); $minutes=max(0,min(1440,(int)($tier['earlyAccessMinutes']??$tier['early_access_minutes']??0)));
+                if($planId<1||isset($seen[$planId])) continue;
+                if(!$db->table('arena_pass_plans')->where('id',$planId)->where('is_active',1)->countAllResults()) continue;
+                $seen[$planId]=true; $insert[]=['tournament_id'=>(int)$id,'plan_id'=>$planId,'early_access_minutes'=>$minutes]; if($minutes>0)$early=true;
+            }
+            if($insert) $db->table('tournament_tier_eligibility')->insertBatch($insert);
+            $db->table('tournaments')->where('id',(int)$id)->update(['arena_pass_eligible'=>$insert?1:0,'arena_pass_early_access'=>$early?1:0]);
+            $db->table('audit_logs')->insert(['actor_user_id'=>$uid,'action'=>'tournament.pass_tier_eligibility.update','entity_type'=>'tournament','entity_id'=>(int)$id]);
+            if($db->transStatus()===false) throw new \RuntimeException('Tournament tier eligibility transaction failed.');
+            $db->transCommit(); return $this->respond(['success'=>true,'eligible_tiers'=>count($insert),'early_access_enabled'=>$early]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Tier eligibility update failed: '.$e->getMessage());
+            return $this->failServerError('Could not save Arena Pass eligibility.');
+        }
+    }
+
     public function index()
     {
         $rows=db_connect()->table('tournaments t')

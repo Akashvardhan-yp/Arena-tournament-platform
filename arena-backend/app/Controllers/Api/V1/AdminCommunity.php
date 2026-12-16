@@ -48,6 +48,73 @@ class AdminCommunity extends ResourceController
         db_connect()->table('community_posts')->where('id',(int)$id)->update(['status'=>$status]);
         return $this->respond(['success'=>true,'status'=>$status]);
     }
+    public function creatorFeedPosts()
+    {
+        if(!$this->actor()) return $this->failForbidden('Community permission required.');
+        $d=$this->request->getGet();
+        $builder=db_connect()->table('creator_feed_posts cfp')
+            ->select('cfp.*,p.username,p.avatar_url')
+            ->join('player_profiles p','p.id=cfp.player_id');
+        $status=trim((string)($d['status']??''));
+        $search=trim((string)($d['search']??''));
+        if($status!=='' && in_array($status,['pending','published','rejected','removed'],true)) $builder->where('cfp.status',$status);
+        if($search!=='') $builder->groupStart()->like('cfp.caption',$search)->orLike('p.username',$search)->groupEnd();
+        $rows=$builder->orderBy('cfp.created_at','DESC')->limit(min(500,max(1,(int)($d['limit']??200))))->get()->getResultArray();
+        return $this->respond(['posts'=>$rows]);
+    }
+
+    public function moderateCreatorFeedPost($id)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Community permission required.');
+        $d=$this->request->getJSON(true)??[];
+        $status=(string)($d['status']??'');
+        if(!in_array($status,['published','rejected','removed'],true)) return $this->failValidationErrors('Choose published, rejected or removed.');
+        $db=db_connect();
+        $post=$db->table('creator_feed_posts')->where('id',(int)$id)->get()->getRowArray();
+        if(!$post) return $this->failNotFound('Creator post not found.');
+        $db->transBegin();
+        $update=['status'=>$status];
+        if($status==='removed') {
+            $update['removed_by']=$actor;
+            $update['removed_reason']=substr(trim((string)($d['reason']??'')),0,2000);
+            $update['removed_at']=date('Y-m-d H:i:s');
+        }
+        $db->table('creator_feed_posts')->where('id',(int)$id)->update($update);
+        $title=$status==='published'?'Creator post approved':($status==='rejected'?'Creator post rejected':'Creator post removed');
+        $message=$status==='published'?'Your creator post is now visible in the feed.':($status==='rejected'?'Your creator post was not approved. '.trim((string)($d['reason']??'')):'Your creator post was removed. '.trim((string)($d['reason']??'')));
+        $db->table('notifications')->insert(['player_id'=>(int)$post['player_id'],'title'=>$title,'message'=>substr($message,0,2000),'type'=>$status==='published'?'success':'warning']);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'creator_feed.'.$status,'entity_type'=>'creator_feed_post','entity_id'=>(int)$id,'metadata'=>json_encode(['reason'=>$d['reason']??null])]);
+        if($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Could not update creator post.'); }
+        $db->transCommit();
+        return $this->respond(['success'=>true,'status'=>$status]);
+    }
+
+    public function updateCommunityPost($id)
+    {
+        if(!$this->actor()) return $this->failForbidden('Community permission required.');
+        $d=$this->request->getJSON(true)??[];
+        $title=trim((string)($d['title']??''));
+        $body=trim((string)($d['body']??''));
+        $image=trim((string)($d['image_url']??$d['imageUrl']??''));
+        if(strlen($title)<3 || strlen($title)>255 || strlen($body)<1 || strlen($body)>10000) return $this->failValidationErrors('Post title and body are required.');
+        if($image!=='' && (!filter_var($image,FILTER_VALIDATE_URL)||!str_starts_with($image,'https://'))) return $this->failValidationErrors('Image URL must use HTTPS.');
+        db_connect()->table('community_posts')->where('id',(int)$id)->update([
+            'title'=>$title,'body'=>$body,'image_url'=>$image?:null,'is_pinned'=>!empty($d['is_pinned']??$d['isPinned'])?1:0
+        ]);
+        return $this->respond(['success'=>true]);
+    }
+
+    public function deleteCommunityPost($id)
+    {
+        $actor=$this->actor(); if(!$actor) return $this->failForbidden('Community permission required.');
+        $db=db_connect();
+        $post=$db->table('community_posts')->where('id',(int)$id)->get()->getRowArray();
+        if(!$post) return $this->failNotFound('Community post not found.');
+        $db->table('community_posts')->where('id',(int)$id)->update(['status'=>'removed']);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'community.post.remove','entity_type'=>'community_post','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true]);
+    }
+
     public function supportConversations()
     {
         if(!$this->actor()) return $this->failForbidden('Community permission required.');

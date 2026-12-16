@@ -1,5 +1,15 @@
-addStoreOrderItem
-createStoreOrderWithPayment
-purchaseCouponWithCoins
-purchaseCouponWithPayment
-purchaseCouponWithWallet
+# Legacy action migration status
+
+The five legacy action names below are intentionally not exposed as independent API calls in the CodeIgniter architecture. Their responsibilities have been consolidated or are blocked by the central live-money release gate.
+
+- `addStoreOrderItem` — superseded by `POST /api/v1/store/orders`. The API creates the order and its line items in one database transaction, validates product/variant prices and stock, and records a wallet ledger debit. Do not call a separate item mutation after order creation.
+- `createStoreOrderWithPayment` — intentionally not ported as a direct card/UPI checkout. Store orders use the wallet-first checkout API. External payment methods must first settle as a verified wallet deposit; never mark a store order paid from a client-supplied payment status.
+- `purchaseCouponWithWallet` — consolidated into `POST /api/v1/coupons/orders`, using a locked wallet account, immutable ledger debit, idempotency key and admin fulfilment flow.
+- `purchaseCouponWithCoins` — legacy mixed cash/coins checkout is not exposed. Its old ₹1 cash debit plus coins accounting does not match the new bucketed wallet and rewards ledger; requires a separately specified, tested rewards-ledger design before implementation.
+- `purchaseCouponWithPayment` — direct external checkout is not exposed. Use a verified wallet deposit first; coupon orders are then purchased from the wallet.
+
+## Release gates
+
+- `ARENA_LIVE_MONEY_ENABLED` remains false by default. Do not enable deposits, paid tournament entries, withdrawals, direct payment checkouts or real-money coupon purchases until legal eligibility and payment-provider merchant approval are documented and sandbox/callback tests pass.
+- The new API is not publicly deployable until a PHP 8.2+ host and MySQL 8 database are provisioned, secrets are configured server-side, migrations are applied, and a health check passes.
+- This migration branch is not production. Do not merge it or replace the current app/site until client integration, data migration, device QA, backup/restore and rollback checks are complete.

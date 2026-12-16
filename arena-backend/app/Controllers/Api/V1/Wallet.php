@@ -31,67 +31,294 @@ class Wallet extends ResourceController
         return $this->respond(['players'=>$rows]);
     }
 
+    /**
+     * Complete transfers after their five-hour sender cancellation window.
+     * The transfer row is locked first; the recipient credit and ledger entry
+     * are committed with the status change in one MySQL transaction.
+     */
+    private function completeDueTransferRows(): int
+    {
+        $db = db_connect();
+        $db->transBegin();
+        try {
+            $due = $db->query(
+                "SELECT * FROM wallet_transfers
+                 WHERE status='pending' AND cancellable_until IS NOT NULL AND cancellable_until <= NOW()
+                 ORDER BY id ASC LIMIT 100 FOR UPDATE"
+            )->getResultArray();
+            $completed = 0;
+            foreach ($due as $transfer) {
+                $transferId = (int)$transfer['id'];
+                $receiver = $db->query(
+                    'SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',
+                    [(int)$transfer['recipient_user_id']]
+                )->getRowArray();
+                if (!$receiver) {
+                    throw new \RuntimeException('Recipient wallet not found for due transfer '.$transferId);
+                }
+
+                $deposit = (int)$transfer['deposit_amount_paise'];
+                $winnings = (int)$transfer['winnings_amount_paise'];
+                $newDeposit = (int)$receiver['deposit_paise'] + $deposit;
+                $newWinnings = (int)$receiver['winnings_paise'] + $winnings;
+                $balance = $newDeposit + $newWinnings + (int)$receiver['bonus_paise'];
+
+                $db->table('wallet_accounts')->where('id', $receiver['id'])->update([
+                    'deposit_paise' => $newDeposit,
+                    'winnings_paise' => $newWinnings,
+                ]);
+                $db->table('wallet_ledger')->insert([
+                    'wallet_account_id' => $receiver['id'],
+                    'user_id' => (int)$transfer['recipient_user_id'],
+                    'entry_type' => 'transfer_in',
+                    'amount_paise' => (int)$transfer['amount_paise'],
+                    'balance_after_paise' => $balance,
+                    'deposit_delta_paise' => $deposit,
+                    'winnings_delta_paise' => $winnings,
+                    'bonus_delta_paise' => 0,
+                    'reference_type' => 'wallet_transfer',
+                    'reference_id' => $transferId,
+                    'idempotency_key' => 'transfer-in:'.$transferId,
+                    'description' => 'Player wallet transfer received',
+                ]);
+                $db->table('wallet_transfers')->where('id', $transferId)->where('status', 'pending')->update([
+                    'status' => 'completed',
+                    'completed_at' => date('Y-m-d H:i:s'),
+                ]);
+
+                foreach ([(int)$transfer['sender_user_id'] => 'Transfer completed', (int)$transfer['recipient_user_id'] => 'Transfer received'] as $userId => $title) {
+                    $profile = $db->table('player_profiles')->select('id')->where('user_id', $userId)->get()->getRowArray();
+                    if ($profile) {
+                        $db->table('notifications')->insert([
+                            'player_id' => (int)$profile['id'],
+                            'title' => $title,
+                            'message' => 'A wallet transfer of '.number_format((int)$transfer['amount_paise'] / 100, 2).' INR has completed.',
+                            'type' => 'success',
+                        ]);
+                    }
+                }
+                $completed++;
+            }
+            if ($db->transStatus() === false) throw new \RuntimeException('Transfer completion transaction failed');
+            $db->transCommit();
+            return $completed;
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'Due wallet transfer completion failed: '.$e->getMessage());
+            throw $e;
+        }
+    }
+
     public function transfers()
     {
-        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $db=db_connect();
-        $rows=$db->table('wallet_transfers t')->select('t.*,su.email AS sender_email,ru.email AS recipient_email,sp.username AS sender_username,rp.username AS recipient_username')
-            ->join('users su','su.id=t.sender_user_id')->join('users ru','ru.id=t.recipient_user_id')
-            ->join('player_profiles sp','sp.user_id=su.id','left')->join('player_profiles rp','rp.user_id=ru.id','left')
-            ->groupStart()->where('t.sender_user_id',$uid)->orWhere('t.recipient_user_id',$uid)->groupEnd()
-            ->orderBy('t.id','DESC')->limit(100)->get()->getResultArray();
-        return $this->respond(['transfers'=>$rows]);
+        $this->completeDueTransferRows();
+        $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $db = db_connect();
+        $rows = $db->table('wallet_transfers t')
+            ->select('t.*,su.email AS sender_email,ru.email AS recipient_email,sp.username AS sender_username,rp.username AS recipient_username')
+            ->join('users su', 'su.id=t.sender_user_id')
+            ->join('users ru', 'ru.id=t.recipient_user_id')
+            ->join('player_profiles sp', 'sp.user_id=su.id', 'left')
+            ->join('player_profiles rp', 'rp.user_id=ru.id', 'left')
+            ->groupStart()->where('t.sender_user_id', $uid)->orWhere('t.recipient_user_id', $uid)->groupEnd()
+            ->orderBy('t.id', 'DESC')->limit(100)->get()->getResultArray();
+        return $this->respond(['transfers' => $rows]);
+    }
+
+    public function completeDueTransfers()
+    {
+        try {
+            $count = $this->completeDueTransferRows();
+            return $this->respond(['success' => true, 'completed_count' => $count]);
+        } catch (\Throwable $e) {
+            return $this->failServerError('Could not complete due wallet transfers.');
+        }
     }
 
     public function createTransfer()
     {
-        if($blocked=$this->requireLiveMoney()) return $blocked;
-        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
-        $d=$this->request->getJSON(true)??[]; $amount=(int)($d['amount_paise']??0);
-        $recipientEmail=strtolower(trim((string)($d['recipient_email']??'')));
-        $referralCode=strtoupper(trim((string)($d['referral_code']??'')));
-        $key=trim($this->request->getHeaderLine('Idempotency-Key'));
-        if($amount<1 || strlen($key)<8 || strlen($key)>100 || ($recipientEmail==='' && $referralCode==='')) return $this->failValidationErrors('Amount, recipient and Idempotency-Key are required.');
-        $db=db_connect();
-        $old=$db->table('wallet_transfers')->where('sender_user_id',$uid)->where('idempotency_key',$key)->get()->getRowArray();
-        if($old) return $this->respond(['success'=>true,'transfer'=>$old,'already_processed'=>true]);
-        if($recipientEmail!=='') $recipient=$db->table('users')->where('email',$recipientEmail)->where('status','active')->get()->getRowArray();
-        else $recipient=$db->table('player_profiles p')->select('u.*')->join('users u','u.id=p.user_id')->where('p.referral_code',$referralCode)->where('u.status','active')->get()->getRowArray();
-        if(!$recipient) return $this->failNotFound('Recipient account not found.');
-        $to=(int)$recipient['id'];
-        if($to===$uid) return $this->failValidationErrors('You cannot transfer money to yourself.');
-        $economy=$db->query('SELECT transfer_fee_basis_points FROM economy_settings WHERE id=1')->getRowArray();
-        $fee=(int)floor($amount*(int)$economy['transfer_fee_basis_points']/10000);
-        $totalDebit=$amount+$fee;
+        if ($blocked = $this->requireLiveMoney()) return $blocked;
+        $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $d = $this->request->getJSON(true) ?? [];
+        $amount = (int)($d['amount_paise'] ?? 0);
+        $recipientEmail = strtolower(trim((string)($d['recipient_email'] ?? '')));
+        $recipientUsername = strtolower(trim((string)($d['recipient_username'] ?? '')));
+        $recipientPlayerId = (int)($d['recipient_player_id'] ?? 0);
+        $referralCode = strtoupper(trim((string)($d['referral_code'] ?? '')));
+        $key = trim($this->request->getHeaderLine('Idempotency-Key'));
+        if ($amount < 1000 || strlen($key) < 8 || strlen($key) > 100 ||
+            ($recipientEmail === '' && $recipientUsername === '' && $recipientPlayerId < 1 && $referralCode === '')) {
+            return $this->failValidationErrors('Enter a recipient, a transfer amount of at least ₹10, and an Idempotency-Key.');
+        }
+
+        $db = db_connect();
+        $old = $db->table('wallet_transfers')->where('sender_user_id', $uid)->where('idempotency_key', $key)->get()->getRowArray();
+        if ($old) return $this->respond(['success' => true, 'transfer' => $old, 'already_processed' => true]);
+
+        if ($recipientPlayerId > 0) {
+            $builder = $db->table('player_profiles p')->select('u.*')->join('users u', 'u.id=p.user_id')
+                ->where('p.id', $recipientPlayerId)->where('u.status', 'active');
+            if ($recipientUsername !== '') $builder->where('LOWER(p.username)', $recipientUsername);
+            $recipient = $builder->get()->getRowArray();
+        } elseif ($recipientUsername !== '') {
+            $recipient = $db->table('player_profiles p')->select('u.*')->join('users u', 'u.id=p.user_id')
+                ->where('LOWER(p.username)', $recipientUsername)->where('u.status', 'active')->get()->getRowArray();
+        } elseif ($recipientEmail !== '') {
+            $recipient = $db->table('users')->where('email', $recipientEmail)->where('status', 'active')->get()->getRowArray();
+        } else {
+            $recipient = $db->table('player_profiles p')->select('u.*')->join('users u', 'u.id=p.user_id')
+                ->where('p.referral_code', $referralCode)->where('u.status', 'active')->get()->getRowArray();
+        }
+        if (!$recipient) return $this->failNotFound('Recipient account not found.');
+        $to = (int)$recipient['id'];
+        if ($to === $uid) return $this->failValidationErrors('You cannot transfer money to yourself.');
+
+        $economy = $db->query('SELECT transfer_fee_basis_points FROM economy_settings WHERE id=1')->getRowArray();
+        $fee = (int)floor($amount * (int)($economy['transfer_fee_basis_points'] ?? 0) / 10000);
+        $totalDebit = $amount + $fee;
+
         $db->transBegin();
         try {
-            $wallets=$db->query('SELECT * FROM wallet_accounts WHERE user_id IN (?,?) ORDER BY user_id FOR UPDATE',[$uid,$to])->getResultArray();
-            $byUser=[]; foreach($wallets as $wallet) $byUser[(int)$wallet['user_id']]=$wallet;
-            $sender=$byUser[$uid]??null; $receiver=$byUser[$to]??null;
-            if(!$sender || !$receiver || $sender['status']!=='active' || $receiver['status']!=='active') { $db->transRollback(); return $this->fail('A wallet is unavailable for this transfer.',409); }
-            $spendable=(int)$sender['deposit_paise']+(int)$sender['winnings_paise'];
-            if($spendable<$totalDebit) { $db->transRollback(); return $this->fail('Insufficient spendable balance for amount and transfer fee.',409); }
-            $transferDeposit=min((int)$sender['deposit_paise'],$amount);
-            $transferWinnings=$amount-$transferDeposit;
-            $remainingDeposit=(int)$sender['deposit_paise']-$transferDeposit;
-            $remainingWinnings=(int)$sender['winnings_paise']-$transferWinnings;
-            $feeDeposit=min($remainingDeposit,$fee); $feeWinnings=$fee-$feeDeposit;
-            $newSenderDeposit=$remainingDeposit-$feeDeposit; $newSenderWinnings=$remainingWinnings-$feeWinnings;
-            $senderTotal=$newSenderDeposit+$newSenderWinnings+(int)$sender['bonus_paise'];
-            $newReceiverDeposit=(int)$receiver['deposit_paise']+$transferDeposit;
-            $newReceiverWinnings=(int)$receiver['winnings_paise']+$transferWinnings;
-            $receiverTotal=$newReceiverDeposit+$newReceiverWinnings+(int)$receiver['bonus_paise'];
-            $db->table('wallet_accounts')->where('id',$sender['id'])->update(['deposit_paise'=>$newSenderDeposit,'winnings_paise'=>$newSenderWinnings]);
-            $db->table('wallet_accounts')->where('id',$receiver['id'])->update(['deposit_paise'=>$newReceiverDeposit,'winnings_paise'=>$newReceiverWinnings]);
-            $db->table('wallet_transfers')->insert(['sender_user_id'=>$uid,'recipient_user_id'=>$to,'amount_paise'=>$amount,'fee_paise'=>$fee,'deposit_amount_paise'=>$transferDeposit,'winnings_amount_paise'=>$transferWinnings,'status'=>'completed','idempotency_key'=>$key,'note'=>substr(trim((string)($d['note']??'')),0,255)]);
-            $transferId=(int)$db->insertID();
-            $db->table('wallet_ledger')->insert(['wallet_account_id'=>$sender['id'],'user_id'=>$uid,'entry_type'=>'transfer_out','amount_paise'=>-$totalDebit,'balance_after_paise'=>$senderTotal,'deposit_delta_paise'=>-$transferDeposit-$feeDeposit,'winnings_delta_paise'=>-$transferWinnings-$feeWinnings,'bonus_delta_paise'=>0,'reference_type'=>'wallet_transfer','reference_id'=>$transferId,'idempotency_key'=>'transfer-out:'.$transferId,'description'=>'Player wallet transfer sent']);
-            $db->table('wallet_ledger')->insert(['wallet_account_id'=>$receiver['id'],'user_id'=>$to,'entry_type'=>'transfer_in','amount_paise'=>$amount,'balance_after_paise'=>$receiverTotal,'deposit_delta_paise'=>$transferDeposit,'winnings_delta_paise'=>$transferWinnings,'bonus_delta_paise'=>0,'reference_type'=>'wallet_transfer','reference_id'=>$transferId,'idempotency_key'=>'transfer-in:'.$transferId,'description'=>'Player wallet transfer received']);
-            if($db->transStatus()===false) throw new \RuntimeException('Wallet transfer transaction failed');
+            $wallets = $db->query(
+                'SELECT * FROM wallet_accounts WHERE user_id IN (?,?) ORDER BY user_id FOR UPDATE',
+                [$uid, $to]
+            )->getResultArray();
+            $byUser = [];
+            foreach ($wallets as $wallet) $byUser[(int)$wallet['user_id']] = $wallet;
+            $sender = $byUser[$uid] ?? null;
+            $receiver = $byUser[$to] ?? null;
+            if (!$sender || !$receiver || $sender['status'] !== 'active' || $receiver['status'] !== 'active') {
+                $db->transRollback();
+                return $this->fail('A wallet is unavailable for this transfer.', 409);
+            }
+            $spendable = (int)$sender['deposit_paise'] + (int)$sender['winnings_paise'];
+            if ($spendable < $totalDebit) {
+                $db->transRollback();
+                return $this->fail('Insufficient spendable balance for amount and transfer fee.', 409);
+            }
+
+            $transferDeposit = min((int)$sender['deposit_paise'], $amount);
+            $transferWinnings = $amount - $transferDeposit;
+            $remainingDeposit = (int)$sender['deposit_paise'] - $transferDeposit;
+            $remainingWinnings = (int)$sender['winnings_paise'] - $transferWinnings;
+            $feeDeposit = min($remainingDeposit, $fee);
+            $feeWinnings = $fee - $feeDeposit;
+            $newSenderDeposit = $remainingDeposit - $feeDeposit;
+            $newSenderWinnings = $remainingWinnings - $feeWinnings;
+            $senderTotal = $newSenderDeposit + $newSenderWinnings + (int)$sender['bonus_paise'];
+
+            $db->table('wallet_accounts')->where('id', $sender['id'])->update([
+                'deposit_paise' => $newSenderDeposit,
+                'winnings_paise' => $newSenderWinnings,
+            ]);
+            $db->table('wallet_transfers')->insert([
+                'sender_user_id' => $uid,
+                'recipient_user_id' => $to,
+                'amount_paise' => $amount,
+                'fee_paise' => $fee,
+                'deposit_amount_paise' => $transferDeposit,
+                'winnings_amount_paise' => $transferWinnings,
+                'fee_deposit_paise' => $feeDeposit,
+                'fee_winnings_paise' => $feeWinnings,
+                'status' => 'pending',
+                'idempotency_key' => $key,
+                'note' => substr(trim((string)($d['note'] ?? '')), 0, 255),
+                'cancellable_until' => date('Y-m-d H:i:s', time() + 5 * 60 * 60),
+            ]);
+            $transferId = (int)$db->insertID();
+            $db->table('wallet_ledger')->insert([
+                'wallet_account_id' => $sender['id'], 'user_id' => $uid, 'entry_type' => 'transfer_out',
+                'amount_paise' => -$totalDebit, 'balance_after_paise' => $senderTotal,
+                'deposit_delta_paise' => -$transferDeposit - $feeDeposit,
+                'winnings_delta_paise' => -$transferWinnings - $feeWinnings, 'bonus_delta_paise' => 0,
+                'reference_type' => 'wallet_transfer', 'reference_id' => $transferId,
+                'idempotency_key' => 'transfer-out:'.$transferId,
+                'description' => 'Player wallet transfer pending for five-hour cancellation window',
+            ]);
+            foreach ([$uid => 'Transfer sent', $to => 'Transfer incoming'] as $userId => $title) {
+                $profile = $db->table('player_profiles')->select('id')->where('user_id', $userId)->get()->getRowArray();
+                if ($profile) {
+                    $db->table('notifications')->insert([
+                        'player_id' => (int)$profile['id'],
+                        'title' => $title,
+                        'message' => 'A wallet transfer of '.number_format($amount / 100, 2).' INR is pending for five hours. The sender may cancel it during this period.',
+                        'type' => 'info',
+                    ]);
+                }
+            }
+            if ($db->transStatus() === false) throw new \RuntimeException('Wallet transfer transaction failed');
             $db->transCommit();
-            return $this->respondCreated(['success'=>true,'transfer_id'=>$transferId,'amount_paise'=>$amount,'fee_paise'=>$fee,'status'=>'completed']);
-        } catch(\Throwable $e) {
-            $db->transRollback(); log_message('error','Wallet transfer failed: '.$e->getMessage());
-            return $this->failServerError('Could not complete wallet transfer.');
+            return $this->respondCreated([
+                'success' => true, 'transfer_id' => $transferId, 'amount_paise' => $amount, 'fee_paise' => $fee,
+                'status' => 'pending', 'cancellable_until' => date('Y-m-d H:i:s', time() + 5 * 60 * 60),
+            ]);
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'Wallet transfer request failed: '.$e->getMessage());
+            return $this->failServerError('Could not submit wallet transfer.');
+        }
+    }
+
+    public function cancelTransfer($id)
+    {
+        if ($blocked = $this->requireLiveMoney()) return $blocked;
+        $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $db = db_connect();
+        $db->transBegin();
+        try {
+            $transfer = $db->query(
+                'SELECT * FROM wallet_transfers WHERE id=? AND sender_user_id=? FOR UPDATE',
+                [(int)$id, $uid]
+            )->getRowArray();
+            if (!$transfer || $transfer['status'] !== 'pending') {
+                $db->transRollback();
+                return $this->fail('Only your own pending transfers can be cancelled.', 409);
+            }
+            if (empty($transfer['cancellable_until']) || $transfer['cancellable_until'] <= date('Y-m-d H:i:s')) {
+                $db->transRollback();
+                try { $this->completeDueTransferRows(); } catch (\Throwable $ignored) {}
+                return $this->fail('The five-hour transfer cancellation window has passed.', 409);
+            }
+
+            $wallet = $db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE', [$uid])->getRowArray();
+            if (!$wallet) throw new \RuntimeException('Sender wallet not found.');
+            $depositRestore = (int)$transfer['deposit_amount_paise'] + (int)$transfer['fee_deposit_paise'];
+            $winningsRestore = (int)$transfer['winnings_amount_paise'] + (int)$transfer['fee_winnings_paise'];
+            $newDeposit = (int)$wallet['deposit_paise'] + $depositRestore;
+            $newWinnings = (int)$wallet['winnings_paise'] + $winningsRestore;
+            $newBalance = $newDeposit + $newWinnings + (int)$wallet['bonus_paise'];
+            $db->table('wallet_accounts')->where('id', $wallet['id'])->update([
+                'deposit_paise' => $newDeposit, 'winnings_paise' => $newWinnings,
+            ]);
+            $db->table('wallet_transfers')->where('id', (int)$id)->where('status', 'pending')->update([
+                'status' => 'cancelled', 'cancelled_at' => date('Y-m-d H:i:s'),
+            ]);
+            $restoreTotal = $depositRestore + $winningsRestore;
+            $db->table('wallet_ledger')->insert([
+                'wallet_account_id' => $wallet['id'], 'user_id' => $uid, 'entry_type' => 'admin_adjustment',
+                'amount_paise' => $restoreTotal, 'balance_after_paise' => $newBalance,
+                'deposit_delta_paise' => $depositRestore, 'winnings_delta_paise' => $winningsRestore,
+                'bonus_delta_paise' => 0, 'reference_type' => 'wallet_transfer', 'reference_id' => (int)$id,
+                'idempotency_key' => 'transfer-cancel:'.(int)$id,
+                'description' => 'Player cancelled pending transfer; amount and fee returned',
+            ]);
+            $recipientProfile = $db->table('player_profiles')->select('id')->where('user_id', (int)$transfer['recipient_user_id'])->get()->getRowArray();
+            if ($recipientProfile) {
+                $db->table('notifications')->insert([
+                    'player_id' => (int)$recipientProfile['id'], 'title' => 'Transfer cancelled',
+                    'message' => 'The sender cancelled the pending wallet transfer.',
+                    'type' => 'warning',
+                ]);
+            }
+            if ($db->transStatus() === false) throw new \RuntimeException('Wallet transfer cancellation failed');
+            $db->transCommit();
+            return $this->respond([
+                'success' => true, 'status' => 'cancelled', 'returned_to_sender_paise' => $restoreTotal,
+            ]);
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error', 'Wallet transfer cancellation failed: '.$e->getMessage());
+            return $this->failServerError('Could not cancel wallet transfer.');
         }
     }
 

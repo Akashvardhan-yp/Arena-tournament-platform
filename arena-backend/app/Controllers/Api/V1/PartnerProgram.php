@@ -40,6 +40,29 @@ class PartnerProgram extends ResourceController
         $rows=db_connect()->table('partner_program_videos v')->select('v.id,v.title,v.description,v.video_url,v.thumbnail_url,v.duration_seconds,v.view_count,v.like_count,v.comment_count,v.created_at,p.username,p.avatar_url')->join('player_profiles p','p.id=v.player_id')->where('v.status','published')->groupStart()->where('v.expires_at',null)->orWhere('v.expires_at >',date('Y-m-d H:i:s'))->groupEnd()->orderBy('v.created_at','DESC')->limit(100)->get()->getResultArray();
         return $this->respond(['videos'=>$rows]);
     }
+    public function uploadEligibility()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=strtolower($this->request->getHeaderLine('X-Arena-Authenticated-Role'));
+        $db=db_connect();
+        $profile=$db->table('player_profiles')->where('user_id',$uid)->get()->getRowArray();
+        if(!$profile) return $this->failNotFound('Player profile not found.');
+        $settings=$db->table('partner_program')->where('id',1)->get()->getRowArray();
+        $isAdmin=$role==='admin';
+        $approved=$db->table('partner_program_applications')->where('player_id',(int)$profile['id'])
+            ->where('status','approved')->countAllResults()>0;
+        $recent=$db->table('partner_program_videos')->selectMax('created_at','last_uploaded_at')
+            ->where('player_id',(int)$profile['id'])->where('uploaded_by_role','creator')->get()->getRowArray();
+        $last=$recent['last_uploaded_at']??null;
+        $next=$last?date('Y-m-d H:i:s',strtotime($last)+172800):null;
+        $canUpload=(bool)$isAdmin || ((bool)$approved && (!$last || strtotime($last)<=time()-172800));
+        return $this->respond([
+            'is_admin'=>$isAdmin,'is_program_partner'=>$approved,'last_uploaded_at'=>$last,
+            'next_upload_at'=>$isAdmin?null:$next,
+            'can_upload_now'=>$canUpload && (bool)($settings['video_upload_enabled']??false),
+        ]);
+    }
+
     public function uploadVideo()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);

@@ -17,6 +17,16 @@ class Store extends ResourceController
         $products=$db->table('store_products')->where('is_active',1)->where('out_of_stock',0)->orderBy('sort_order')->orderBy('id','DESC')->limit(100)->get()->getResultArray();
         return $this->respond(['categories'=>$categories,'products'=>$products]);
     }
+    public function product($id)
+    {
+        $db = db_connect();
+        $product = $db->table('store_products')->where('id',(int)$id)->where('is_active',1)->get()->getRowArray();
+        if (!$product) return $this->failNotFound('Product not found.');
+        $variants = $db->table('store_product_variants')->where('product_id',(int)$id)
+            ->where('is_active',1)->orderBy('sort_order')->orderBy('id')->get()->getResultArray();
+        return $this->respond(['product'=>$product,'variants'=>$variants]);
+    }
+
     public function wishlist()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);
@@ -42,6 +52,20 @@ class Store extends ResourceController
         $rows=db_connect()->table('store_addresses')->where('player_id',$pid)->orderBy('is_default','DESC')->orderBy('id','DESC')->get()->getResultArray();
         return $this->respond(['addresses'=>$rows]);
     }
+    public function deleteAddress($id)
+    {
+        $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $pid = $this->playerId($uid);
+        $db = db_connect();
+        $row = $db->table('store_addresses')->where('id',(int)$id)->where('player_id',$pid)->get()->getRowArray();
+        if (!$row) return $this->failNotFound('Saved address not found.');
+        if ($db->table('store_orders')->where('address_id',(int)$id)->countAllResults() > 0) {
+            return $this->fail('This address is attached to an order and cannot be deleted.',409);
+        }
+        $db->table('store_addresses')->where('id',(int)$id)->where('player_id',$pid)->delete();
+        return $this->respond(['success'=>true]);
+    }
+
     public function saveAddress()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid); $d=$this->request->getJSON(true)??[];
@@ -59,6 +83,17 @@ class Store extends ResourceController
         foreach($orders as &$order) $order['items']=db_connect()->table('store_order_items')->where('order_id',$order['id'])->get()->getResultArray();
         return $this->respond(['orders'=>$orders]);
     }
+    public function order($id)
+    {
+        $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $pid = $this->playerId($uid);
+        $db = db_connect();
+        $order = $db->table('store_orders')->where('id',(int)$id)->where('player_id',$pid)->get()->getRowArray();
+        if (!$order) return $this->failNotFound('Store order not found.');
+        $order['items'] = $db->table('store_order_items')->where('order_id',(int)$id)->get()->getResultArray();
+        return $this->respond(['order'=>$order]);
+    }
+
     public function createOrder()
     {
         if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') return $this->fail('Verify your email before using wallet purchases.',403);
@@ -74,12 +109,22 @@ class Store extends ResourceController
             if(!$address) { $db->transRollback(); return $this->failValidationErrors('Select a saved shipping address.'); }
             $lineItems=[]; $subtotal=0;
             foreach($items as $item) {
-                $productId=(int)($item['product_id']??0); $qty=(int)($item['quantity']??0);
+                $productId=(int)($item['product_id']??0); $qty=(int)($item['quantity']??0); $variantId=(int)($item['variant_id']??0);
                 if($productId<1 || $qty<1 || $qty>10) throw new \InvalidArgumentException('Invalid product or quantity.');
                 $product=$db->query('SELECT * FROM store_products WHERE id=? AND is_active=1 FOR UPDATE',[$productId])->getRowArray();
-                if(!$product || (int)$product['stock_quantity']<$qty || (int)$product['out_of_stock']) throw new \RuntimeException('A selected product is unavailable or out of stock.');
-                $line=(int)$product['price_paise']*$qty; $subtotal+=$line;
-                $lineItems[]=['product'=>$product,'quantity'=>$qty,'line_total'=>$line];
+                if(!$product) throw new \RuntimeException('A selected product is unavailable.');
+                $variant=null;
+                if($variantId>0) {
+                    $variant=$db->query('SELECT * FROM store_product_variants WHERE id=? AND product_id=? AND is_active=1 FOR UPDATE',[$variantId,$productId])->getRowArray();
+                    if(!$variant || (int)$variant['stock_quantity']<$qty) throw new \RuntimeException('A selected product variant is unavailable or out of stock.');
+                    $unitPrice=(int)$variant['price_paise'];
+                } else {
+                    if((int)$product['stock_quantity']<$qty || (int)$product['out_of_stock']) throw new \RuntimeException('A selected product is unavailable or out of stock.');
+                    $unitPrice=(int)$product['price_paise'];
+                }
+                if($unitPrice<1) throw new \RuntimeException('A selected product has an invalid price.');
+                $line=$unitPrice*$qty; $subtotal+=$line;
+                $lineItems[]=['product'=>$product,'variant'=>$variant,'quantity'=>$qty,'unit_price'=>$unitPrice,'line_total'=>$line];
             }
             if($subtotal<1) throw new \InvalidArgumentException('Order total is invalid.');
             $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
@@ -97,9 +142,28 @@ class Store extends ResourceController
             ]);
             $orderId=(int)$db->insertID();
             foreach($lineItems as $line) {
-                $product=$line['product'];
-                $db->table('store_order_items')->insert(['order_id'=>$orderId,'product_id'=>$product['id'],'product_name'=>$product['name'],'product_image_url'=>$product['image_url'],'unit_price_paise'=>$product['price_paise'],'quantity'=>$line['quantity'],'line_total_paise'=>$line['line_total']]);
-                $db->table('store_products')->where('id',$product['id'])->set('stock_quantity','stock_quantity-'.$line['quantity'],false)->update();
+                $product=$line['product']; $variant=$line['variant'];
+                $db->table('store_order_items')->insert([
+                    'order_id'=>$orderId,'product_id'=>$product['id'],'product_name'=>$product['name'],
+                    'product_image_url'=>$product['image_url'],'unit_price_paise'=>$line['unit_price'],
+                    'quantity'=>$line['quantity'],'line_total_paise'=>$line['line_total'],
+                    'variant_id'=>$variant['id']??null,'variant_name'=>$variant['name']??null,
+                    'variant_options'=>$variant['options']??null,
+                ]);
+                if($variant) {
+                    $db->table('store_product_variants')->where('id',$variant['id'])
+                        ->set('stock_quantity','stock_quantity-'.$line['quantity'],false)->update();
+                    $db->query(
+                        'UPDATE store_products SET out_of_stock = NOT EXISTS (
+                           SELECT 1 FROM store_product_variants WHERE product_id=? AND is_active=1 AND stock_quantity>0
+                         ) WHERE id=?',
+                        [(int)$product['id'],(int)$product['id']]
+                    );
+                } else {
+                    $db->table('store_products')->where('id',$product['id'])
+                        ->set('stock_quantity','stock_quantity-'.$line['quantity'],false)
+                        ->set('out_of_stock','(stock_quantity-'.$line['quantity'].' <= 0)',false)->update();
+                }
             }
             $db->table('wallet_ledger')->insert(['wallet_account_id'=>$wallet['id'],'user_id'=>$uid,'entry_type'=>'shop_purchase','amount_paise'=>-$subtotal,'balance_after_paise'=>$totalBalance,'deposit_delta_paise'=>-$fromDeposit,'winnings_delta_paise'=>-$fromWinnings,'bonus_delta_paise'=>0,'reference_type'=>'store_order','reference_id'=>$orderId,'idempotency_key'=>'so:'.hash('sha256',$key),'description'=>'Shop order payment']);
             $payload=['success'=>true,'order_id'=>$orderId,'total_amount_paise'=>$subtotal,'status'=>'processing'];

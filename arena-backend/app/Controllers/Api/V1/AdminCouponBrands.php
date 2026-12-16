@@ -58,7 +58,7 @@ class AdminCouponBrands extends ResourceController
         return $this->respond(['success'=>true,'id'=>(int)$id]);
     }
 
-    public function delete($id)
+    public function delete($id=null)
     {
         if(!$this->actor()) return $this->failForbidden('Wallet approval permission required.');
         $db=db_connect();

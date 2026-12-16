@@ -163,7 +163,7 @@ class Affiliate extends ResourceController
                 $newPayout=(int)$locked['payout_paise'];
                 $target=0;
                 if($views>=(int)$settings['minimum_views']) {
-                    $target=min((int)$settings['maximum_payout_per_video_paise',(int)floor($views/1000)*(int)$settings['rate_per_1000_views_paise']);
+                    $target=min((int)$settings['maximum_payout_per_video_paise'],(int)floor($views/1000)*(int)$settings['rate_per_1000_views_paise']);
                 }
                 $delta=0;
                 if(getenv('ARENA_LIVE_MONEY_ENABLED')==='true' && $target>$newPayout) {

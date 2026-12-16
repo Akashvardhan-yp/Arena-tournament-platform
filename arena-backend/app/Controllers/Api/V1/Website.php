@@ -5,6 +5,13 @@ use CodeIgniter\RESTful\ResourceController;
 class Website extends ResourceController
 {
     protected $format='json';
+    public function platformTerms()
+    {
+        $row=db_connect()->table('platform_terms')->where('is_active',1)->orderBy('version','DESC')->get()->getRowArray();
+        if(!$row) return $this->respond(['terms'=>null]);
+        return $this->respond(['terms'=>['id'=>(int)$row['id'],'version'=>(int)$row['version'],'content'=>$row['terms_text'],'is_active'=>(bool)$row['is_active'],'created_at'=>$row['created_at']]]);
+    }
+
     public function index()
     {
         $db=db_connect();

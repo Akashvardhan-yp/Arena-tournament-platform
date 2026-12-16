@@ -156,13 +156,23 @@ class Wallet extends ResourceController
         if ($old) return $this->respond(['success' => true, 'transfer' => $old, 'already_processed' => true]);
 
         if ($recipientPlayerId > 0) {
-            $builder = $db->table('player_profiles p')->select('u.*')->join('users u', 'u.id=p.user_id')
-                ->where('p.id', $recipientPlayerId)->where('u.status', 'active');
-            if ($recipientUsername !== '') $builder->where('LOWER(p.username)', $recipientUsername);
-            $recipient = $builder->get()->getRowArray();
+            $recipient = $recipientUsername !== ''
+                ? $db->query(
+                    "SELECT u.* FROM player_profiles p JOIN users u ON u.id=p.user_id
+                     WHERE p.id=? AND LOWER(p.username)=? AND u.status='active' LIMIT 1",
+                    [$recipientPlayerId, $recipientUsername]
+                )->getRowArray()
+                : $db->query(
+                    "SELECT u.* FROM player_profiles p JOIN users u ON u.id=p.user_id
+                     WHERE p.id=? AND u.status='active' LIMIT 1",
+                    [$recipientPlayerId]
+                )->getRowArray();
         } elseif ($recipientUsername !== '') {
-            $recipient = $db->table('player_profiles p')->select('u.*')->join('users u', 'u.id=p.user_id')
-                ->where('LOWER(p.username)', $recipientUsername)->where('u.status', 'active')->get()->getRowArray();
+            $recipient = $db->query(
+                "SELECT u.* FROM player_profiles p JOIN users u ON u.id=p.user_id
+                 WHERE LOWER(p.username)=? AND u.status='active' LIMIT 1",
+                [$recipientUsername]
+            )->getRowArray();
         } elseif ($recipientEmail !== '') {
             $recipient = $db->table('users')->where('email', $recipientEmail)->where('status', 'active')->get()->getRowArray();
         } else {

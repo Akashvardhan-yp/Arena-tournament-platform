@@ -65,6 +65,66 @@ class AdminCommunity extends ResourceController
         $db->table('support_conversations')->where('id',(int)$conversationId)->update(['status'=>'assigned','last_message_preview'=>substr($body,0,500),'last_message_at'=>date('Y-m-d H:i:s'),'player_unread_count'=>(int)$conversation['player_unread_count']+1,'admin_unread_count'=>0]);
         return $this->respondCreated(['success'=>true]);
     }
+    public function conversation($conversationId)
+    {
+        if (!$this->actor()) return $this->failForbidden('Community permission required.');
+        $db = db_connect();
+        $conversation = $db->table('support_conversations c')
+            ->select('c.*,p.username,p.avatar_url,u.email')
+            ->join('player_profiles p','p.id=c.player_id')
+            ->join('users u','u.id=p.user_id')
+            ->where('c.id',(int)$conversationId)->get()->getRowArray();
+        if (!$conversation) return $this->failNotFound('Support conversation not found.');
+        $messages = $db->table('support_messages')->where('conversation_id',(int)$conversationId)
+            ->orderBy('id','ASC')->limit(300)->get()->getResultArray();
+        return $this->respond(['conversation'=>$conversation,'messages'=>$messages]);
+    }
+
+    public function markConversationReadByAdmin($conversationId)
+    {
+        if (!$this->actor()) return $this->failForbidden('Community permission required.');
+        $db = db_connect();
+        if (!$db->table('support_conversations')->where('id',(int)$conversationId)->countAllResults()) {
+            return $this->failNotFound('Support conversation not found.');
+        }
+        $db->table('support_conversations')->where('id',(int)$conversationId)->update(['admin_unread_count'=>0]);
+        return $this->respond(['success'=>true]);
+    }
+
+    public function resolveConversation($conversationId)
+    {
+        $actor = $this->actor();
+        if (!$actor) return $this->failForbidden('Community permission required.');
+        $db = db_connect();
+        $conversation = $db->table('support_conversations')->where('id',(int)$conversationId)->get()->getRowArray();
+        if (!$conversation) return $this->failNotFound('Support conversation not found.');
+        $db->table('support_conversations')->where('id',(int)$conversationId)->update([
+            'status'=>'resolved','resolved_at'=>date('Y-m-d H:i:s'),'assigned_admin_id'=>$actor,
+        ]);
+        return $this->respond(['success'=>true,'status'=>'resolved']);
+    }
+
+    public function assignConversationAdmin($conversationId)
+    {
+        $actor = $this->actor();
+        if (!$actor) return $this->failForbidden('Community permission required.');
+        $email = strtolower(trim((string)(($this->request->getJSON(true)??[])['admin_email']??'')));
+        if (!filter_var($email,FILTER_VALIDATE_EMAIL)) return $this->failValidationErrors('Enter a valid admin email.');
+        $db = db_connect();
+        $target = $db->table('users')->where('email',$email)->where('role','admin')->where('status','active')->get()->getRowArray();
+        if (!$target) return $this->failNotFound('Active admin account not found.');
+        $conversation = $db->table('support_conversations')->where('id',(int)$conversationId)->get()->getRowArray();
+        if (!$conversation) return $this->failNotFound('Support conversation not found.');
+        $db->table('support_conversations')->where('id',(int)$conversationId)->update([
+            'assigned_admin_id'=>(int)$target['id'],'status'=>'assigned','resolved_at'=>null,
+        ]);
+        $db->table('audit_logs')->insert([
+            'actor_user_id'=>$actor,'action'=>'support.assign','entity_type'=>'support_conversation',
+            'entity_id'=>(int)$conversationId,'metadata'=>json_encode(['assigned_admin_email'=>$email]),
+        ]);
+        return $this->respond(['success'=>true,'assigned_admin_id'=>(int)$target['id']]);
+    }
+
     public function broadcastNotification()
     {
         $actor=$this->actor(); if(!$actor) return $this->failForbidden('Community permission required.');

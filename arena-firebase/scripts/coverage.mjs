@@ -1,5 +1,5 @@
-// Report Firebase handler coverage for the checked-in TypeScript action inventory.
-// This is NOT CodeIgniter/MySQL migration coverage.
+// Report detected action handlers across every handler source, including index.ts.
+// This is a static name check, not proof of endpoint correctness or full migration coverage.
 // Usage: npm run coverage
 import fs from 'node:fs';
 import path from 'node:path';
@@ -12,7 +12,7 @@ const actions = fs.readdirSync(actionDir)
   .sort();
 
 const handlerFiles = fs.readdirSync(handlerDir)
-  .filter(file => file.endsWith('.ts') && file !== 'index.ts')
+  .filter(file => file.endsWith('.ts'))
   .map(file => path.join(handlerDir, file));
 const handlerSource = handlerFiles.map(file => fs.readFileSync(file, 'utf8')).join('\n');
 const implemented = new Set(actions.filter(action =>

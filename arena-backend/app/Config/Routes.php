@@ -258,6 +258,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->delete('admin/tournaments/(:num)/slots/(:num)','Tournaments::freeSlot/$1/$2',['filter'=>'api-auth:tournament']);
     $routes->post('admin/tournaments/(:num)/matches','AdminCompetition::createMatch/$1',['filter'=>'api-auth:tournament']);
     $routes->post('admin/matches/(:num)/result','AdminCompetition::saveMatchResult/$1',['filter'=>'api-auth:tournament']);
+    $routes->delete('admin/matches/(:num)','AdminCompetition::deleteMatch/$1',['filter'=>'api-auth:tournament']);
     $routes->get('admin/tournament-schedules','AdminCompetition::listSchedules',['filter'=>'api-auth:tournament_schedule']);
     $routes->post('admin/tournament-schedules','AdminCompetition::saveSchedule',['filter'=>'api-auth:tournament_schedule']);
     $routes->delete('admin/tournament-schedules/(:num)','AdminCompetition::deleteSchedule/$1',['filter'=>'api-auth:tournament_schedule']);

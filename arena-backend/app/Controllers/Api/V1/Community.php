@@ -10,6 +10,34 @@ class Community extends ResourceController
         $row=db_connect()->table('player_profiles')->select('id')->where('user_id',$uid)->get()->getRowArray();
         return (int)($row['id']??0);
     }
+    public function creatorFeedPosts()
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $db=db_connect();
+        $profile=$db->table('player_profiles')->select('id')->where('user_id',$uid)->get()->getRowArray();
+        $playerId=(int)($profile['id']??0);
+        $rows=$db->query(
+            "SELECT cfp.id,cfp.player_id,cfp.author_role,cfp.caption,cfp.image_url,cfp.poll_id,cfp.status,cfp.created_at,
+                    p.username,p.avatar_url,po.id AS poll_option_id,po.option_text AS poll_option_text,
+                    po.sort_order AS poll_option_sort_order,
+                    COALESCE(vote_counts.vote_count,0) AS poll_option_vote_count,
+                    my_vote.option_id AS my_poll_option_id,
+                    polls.question AS poll_question,polls.status AS poll_status
+             FROM creator_feed_posts cfp
+             JOIN player_profiles p ON p.id=cfp.player_id
+             LEFT JOIN polls ON polls.id=cfp.poll_id
+             LEFT JOIN poll_options po ON po.poll_id=polls.id
+             LEFT JOIN (
+                SELECT option_id,COUNT(*) AS vote_count FROM poll_votes GROUP BY option_id
+             ) vote_counts ON vote_counts.option_id=po.id
+             LEFT JOIN poll_votes my_vote ON my_vote.poll_id=polls.id AND my_vote.player_id=?
+             WHERE cfp.status='published'
+             ORDER BY cfp.created_at DESC,po.sort_order ASC LIMIT 500",
+            [$playerId]
+        )->getResultArray();
+        return $this->respond(['posts'=>$rows]);
+    }
+
     public function posts()
     {
         $rows=db_connect()->table('community_posts c')->select('c.id,c.author_name,c.title,c.body,c.image_url,c.is_pinned,c.created_at,p.username,p.avatar_url')

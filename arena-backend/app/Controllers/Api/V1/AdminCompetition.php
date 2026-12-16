@@ -91,6 +91,35 @@ class AdminCompetition extends ResourceController
         return $this->respondCreated(['id'=>$matchId]);
     }
 
+    public function deleteMatch($matchId)
+    {
+        $actor=$this->canPermission('tournament');
+        if(!$actor) return $this->failForbidden('Tournament permission required.');
+        $db=db_connect();
+        $db->transBegin();
+        try {
+            $match=$db->query('SELECT * FROM matches WHERE id=? FOR UPDATE',[(int)$matchId])->getRowArray();
+            if(!$match) { $db->transRollback(); return $this->failNotFound('Match not found.'); }
+            if($db->table('match_results')->where('match_id',(int)$matchId)->countAllResults()>0) {
+                $db->transRollback();
+                return $this->fail('A match with recorded results cannot be deleted. Correct or reverse its results through the result workflow.',409);
+            }
+            $db->table('matches')->where('id',(int)$matchId)->delete();
+            $db->table('audit_logs')->insert([
+                'actor_user_id'=>$actor,'action'=>'match.delete','entity_type'=>'match',
+                'entity_id'=>(int)$matchId,
+                'metadata'=>json_encode(['tournament_id'=>(int)$match['tournament_id']]),
+            ]);
+            if($db->transStatus()===false) throw new \RuntimeException('Match deletion transaction failed.');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'deleted_match_id'=>(int)$matchId]);
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            log_message('error','Match deletion failed: '.$e->getMessage());
+            return $this->failServerError('Could not delete match.');
+        }
+    }
+
     public function saveMatchResult($matchId)
     {
         $admin=$this->canPermission('tournament'); if(!$admin) return $this->failForbidden('Administrator access required.');

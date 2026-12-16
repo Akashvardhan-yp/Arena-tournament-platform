@@ -10,6 +10,39 @@ class PartnerProgram extends ResourceController
         $row=db_connect()->table('player_profiles')->select('id')->where('user_id',$userId)->get()->getRowArray();
         return (int)($row['id']??0);
     }
+    public function terms()
+    {
+        $row=db_connect()->table('partner_program_terms')->where('is_active',1)->orderBy('version','DESC')->get()->getRowArray();
+        if(!$row) return $this->respond(['terms'=>null]);
+        return $this->respond(['terms'=>['id'=>(int)$row['version'],'version'=>(int)$row['version'],'content'=>$row['terms_text'],'terms_text'=>$row['terms_text'],'is_active'=>(bool)$row['is_active'],'created_at'=>$row['created_at']]]);
+    }
+
+    public function video($videoId)
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $pid=$this->playerId($uid); $db=db_connect();
+        $video=$db->table('partner_program_videos v')
+            ->select('v.*,p.username,p.avatar_url')
+            ->join('player_profiles p','p.id=v.player_id')
+            ->where('v.id',(int)$videoId)->where('v.status','published')
+            ->groupStart()->where('v.expires_at',null)->orWhere('v.expires_at >',date('Y-m-d H:i:s'))->groupEnd()
+            ->get()->getRowArray();
+        if(!$video) return $this->failNotFound('Partner video not found.');
+        $video['liked_by_me']=$db->table('partner_program_video_likes')->where('video_id',(int)$videoId)->where('player_id',$pid)->countAllResults()>0;
+        return $this->respond(['video'=>$video]);
+    }
+
+    public function videoComments($videoId)
+    {
+        $d=$this->request->getGet(); $limit=min(100,max(1,(int)($d['limit']??50))); $offset=max(0,(int)($d['offset']??0));
+        $db=db_connect();
+        if(!$db->table('partner_program_videos')->where('id',(int)$videoId)->where('status','published')->countAllResults()) return $this->failNotFound('Partner video not found.');
+        $comments=$db->table('partner_program_video_comments c')
+            ->select('c.*,p.username,p.avatar_url')->join('player_profiles p','p.id=c.player_id')
+            ->where('c.video_id',(int)$videoId)->orderBy('c.created_at','ASC')->limit($limit,$offset)->get()->getResultArray();
+        return $this->respond(['comments'=>$comments]);
+    }
+
     public function status()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);

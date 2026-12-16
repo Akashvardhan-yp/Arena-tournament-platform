@@ -24,6 +24,32 @@ class AdminArenaPass extends ResourceController
         $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'arena_pass.plan.save','entity_type'=>'arena_pass_plan','entity_id'=>(int)$id]);
         return $this->respond(['success'=>true,'id'=>(int)$id]);
     }
+    public function updateDuration($id)
+    {
+        if(!$this->admin()) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[];
+        $months=(int)($d['duration_months']??$d['months']??0);
+        $price=(int)($d['price_paise']??round((float)($d['price']??0)*100));
+        $discount=(float)($d['discount_percent']??$d['discountPercent']??0);
+        if($months<1 || $months>36 || $price<0 || $discount<0 || $discount>100) return $this->failValidationErrors('Enter a valid duration, price and discount.');
+        $db=db_connect();
+        $duration=$db->table('arena_pass_plan_durations')->where('id',(int)$id)->get()->getRowArray();
+        if(!$duration) return $this->failNotFound('Arena Pass duration not found.');
+        $row=[
+            'duration_months'=>$months,
+            'price_paise'=>$price,
+            'discount_percent'=>$discount,
+            'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):(!empty($d['isActive'])?1:0),
+            'sort_order'=>(int)($d['sort_order']??$d['sortOrder']??0),
+        ];
+        $db->table('arena_pass_plan_durations')->where('id',(int)$id)->update($row);
+        $db->table('audit_logs')->insert([
+            'actor_user_id'=>(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'),
+            'action'=>'arena_pass.duration.update','entity_type'=>'arena_pass_plan_duration','entity_id'=>(int)$id,
+        ]);
+        return $this->respond(['success'=>true,'id'=>(int)$id]);
+    }
+
     public function saveDuration($planId)
     {
         $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');

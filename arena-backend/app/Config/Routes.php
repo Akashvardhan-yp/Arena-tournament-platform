@@ -161,7 +161,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('community/posts','Community::posts',['filter'=>'api-auth']);
     $routes->post('community/posts','Community::createPost',['filter'=>'api-auth']);
     $routes->get('creator-feed/posts','Community::creatorFeedPosts',['filter'=>'api-auth']);
-    $routes->post('creator-feed/posts','Community::createCreatorFeedPost',['filter'=>'api-auth:community']);
+    $routes->post('creator-feed/posts','Community::createCreatorFeedPost',['filter'=>'api-auth']);
     $routes->get('admin/creator-feed/posts','AdminCommunity::creatorFeedPosts',['filter'=>'api-auth:community']);
     $routes->patch('admin/creator-feed/posts/(:num)','AdminCommunity::moderateCreatorFeedPost/$1',['filter'=>'api-auth:community']);
 

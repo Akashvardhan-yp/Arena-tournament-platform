@@ -203,6 +203,8 @@ const direct: Record<string, Handler> = {
   loadMyPartnerProgramApplication: async () => { const r: any = await get('partner-program/status'); return r.application ? [r.application] : []; },
   submitPartnerProgramApplication: async p => post('partner-program/apply', p),
   loadPartnerProgramVideos: async () => get('partner-program/videos', 'videos'),
+  loadPartnerProgramVideo: async p => { const r: any = await get('partner-program/videos/' + id(p, 'id', 'videoId')); return r.video ? [r.video] : []; },
+  loadPartnerProgramVideoComments: async p => get('partner-program/videos/' + id(p, 'videoId', 'id') + '/comments?limit=' + encodeURIComponent(String(p.limit || 50)) + '&offset=' + encodeURIComponent(String(p.offset || 0)), 'comments'),
   uploadPartnerProgramVideo: async p => post('partner-program/videos', p),
   createPartnerProgramVideo: async p => post('partner-program/videos', p),
   addPartnerProgramVideoComment: async p => post('partner-program/videos/' + id(p, 'videoId', 'video_id') + '/comments', p),

@@ -137,7 +137,23 @@ class Community extends ResourceController
 
     public function giveaways()
     {
-        $rows=db_connect()->table('giveaways')->where('status','active')->where('ends_at >',date('Y-m-d H:i:s'))->orderBy('ends_at')->get()->getResultArray();
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $db=db_connect();
+        $profile=$db->table('player_profiles')->select('id')->where('user_id',$uid)->get()->getRowArray();
+        $pid=(int)($profile['id']??0);
+        $rows=$db->query(
+            "SELECT g.*,COALESCE(ec.entry_count,0) AS entry_count,
+                    CASE WHEN mine.id IS NULL THEN 0 ELSE 1 END AS has_entered,
+                    winner.username AS winner_username
+             FROM giveaways g
+             LEFT JOIN (SELECT giveaway_id,COUNT(*) AS entry_count FROM giveaway_entries GROUP BY giveaway_id) ec ON ec.giveaway_id=g.id
+             LEFT JOIN giveaway_entries mine ON mine.giveaway_id=g.id AND mine.player_id=?
+             LEFT JOIN player_profiles winner ON winner.id=g.winner_player_id
+             WHERE g.status IN ('active','completed','cancelled')
+             ORDER BY CASE g.status WHEN 'active' THEN 0 WHEN 'completed' THEN 1 ELSE 2 END,g.ends_at DESC
+             LIMIT 200",
+            [$pid]
+        )->getResultArray();
         return $this->respond(['giveaways'=>$rows]);
     }
     public function enterGiveaway($id)

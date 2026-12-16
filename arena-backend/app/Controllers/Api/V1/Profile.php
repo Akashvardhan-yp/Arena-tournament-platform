@@ -99,6 +99,20 @@ class Profile extends ResourceController
         return $this->respond(['players'=>$rows,'scope'=>$scope]);
     }
 
+    public function leaderboardUnlockStatus()
+    {
+        $uid=$this->actor();
+        $row=db_connect()->query(
+            "SELECT total_matches,created_at,TIMESTAMPDIFF(DAY,created_at,NOW()) AS account_age_days,
+                (total_matches>=5 AND created_at<=DATE_SUB(NOW(),INTERVAL 7 DAY)) AS unlocked
+             FROM player_profiles WHERE user_id=?",
+            [$uid]
+        )->getRowArray();
+        if(!$row) return $this->failNotFound('Player profile not found.');
+        $row['unlocked']=(bool)$row['unlocked']; $row['matches_required']=5; $row['account_age_days_required']=7;
+        return $this->respond(['status'=>$row]);
+    }
+
     public function myPrizeRank()
     {
         $uid=$this->actor();

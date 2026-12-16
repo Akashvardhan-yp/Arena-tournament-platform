@@ -258,6 +258,8 @@ const direct: Record<string, Handler> = {
   loadLatestAppVersion: async () => { try { const r: any = await adminSite(); return (r.versions || []).filter((v: any) => v.platform==='android' && v.is_active).slice(0,1); } catch { const r: any = await site(); return r.latest_android ? [r.latest_android] : []; } },
   loadActivePartners: async () => get('site').then((r: any) => r.partners || []),
   loadAllPlayers: async () => get('admin/players', 'players'),
+  searchPlayersForBonus: async p => get('admin/players/search?q=' + encodeURIComponent(String(p.search || '')), 'players'),
+  grantBonus: async p => apiRequest('admin/players/' + id(p, 'playerId', 'player_id') + '/bonus', { method: 'POST', headers: { 'Idempotency-Key': String(p.idempotencyKey || p.idempotency_key || ('bonus-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))) }, body: data({ amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100), note: p.note }) }),
   updatePlayerStatus: async p => patch('admin/players/' + id(p, 'userId', 'user_id', 'id') + '/status', p),
   loadAllConversations: async () => get('admin/community/support', 'conversations'),
   loadAllPartnerProgramVideosAdmin: async () => get('admin/partner-program/videos', 'videos'),

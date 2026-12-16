@@ -270,6 +270,8 @@ const direct: Record<string, Handler> = {
   loadActivePartners: async () => get('site').then((r: any) => r.partners || []),
   loadAllPlayers: async () => get('admin/players', 'players'),
   searchPlayersForBonus: async p => get('admin/players/search?q=' + encodeURIComponent(String(p.search || '')), 'players'),
+  loadAnalyticsOverview: async () => { const r: any = await get('admin/analytics/overview'); return [r.overview]; },
+  closeReferralMonth: async p => post('admin/referrals/close-month', { month: p.month }),
   grantBonus: async p => apiRequest('admin/players/' + id(p, 'playerId', 'player_id') + '/bonus', { method: 'POST', headers: { 'Idempotency-Key': String(p.idempotencyKey || p.idempotency_key || ('bonus-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))) }, body: data({ amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100), note: p.note }) }),
   updatePlayerStatus: async p => patch('admin/players/' + id(p, 'userId', 'user_id', 'id') + '/status', p),
   loadAllConversations: async () => get('admin/community/support', 'conversations'),

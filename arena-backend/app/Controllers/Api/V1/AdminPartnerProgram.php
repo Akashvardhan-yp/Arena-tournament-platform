@@ -13,6 +13,129 @@ class AdminPartnerProgram extends ResourceController
         $granted=$db->table('staff_permissions')->where('staff_user_id',$uid)->where('permission_key',$permission)->countAllResults()>0;
         return ($active && $granted)?$uid:0;
     }
+    public function partners()
+    {
+        if(!$this->actor('partner_program')) return $this->failForbidden('Partner program permission required.');
+        $rows=db_connect()->table('partners')->orderBy('sort_order')->orderBy('id')->get()->getResultArray();
+        return $this->respond(['partners'=>$rows]);
+    }
+
+    public function savePartner($id=null)
+    {
+        $actor=$this->actor('partner_program');
+        if(!$actor) return $this->failForbidden('Partner program permission required.');
+        $d=$this->request->getJSON(true)??[];
+        $name=trim((string)($d['name']??''));
+        $website=trim((string)($d['website_url']??$d['websiteUrl']??''));
+        $logo=trim((string)($d['logo_url']??$d['logoUrl']??''));
+        if(strlen($name)<2 || strlen($name)>180) return $this->failValidationErrors('Partner name must be 2-180 characters.');
+        foreach(['website'=>$website,'logo'=>$logo] as $label=>$url) {
+            if($url!=='' && (!filter_var($url,FILTER_VALIDATE_URL)||!str_starts_with($url,'https://'))) return $this->failValidationErrors(ucfirst($label).' URL must use HTTPS.');
+        }
+        $active=array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):(array_key_exists('isActive',$d)?(!empty($d['isActive'])?1:0):1);
+        $row=[
+            'name'=>$name,'description'=>substr((string)($d['description']??''),0,5000),
+            'website_url'=>$website?:null,'logo_url'=>$logo?:null,
+            'sort_order'=>(int)($d['sort_order']??$d['sortOrder']??0),
+            'is_active'=>$active,'status'=>$active?'active':'inactive',
+        ];
+        $db=db_connect();
+        if($id) {
+            if(!$db->table('partners')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Partner not found.');
+            $db->table('partners')->where('id',(int)$id)->update($row);
+        } else {
+            $db->table('partners')->insert($row);
+            $id=(int)$db->insertID();
+        }
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'partner.save','entity_type'=>'partner','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'id'=>(int)$id]);
+    }
+
+    public function deletePartner($id=null)
+    {
+        $actor=$this->actor('partner_program');
+        if(!$actor) return $this->failForbidden('Partner program permission required.');
+        $db=db_connect();
+        if(!$db->table('partners')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Partner not found.');
+        $db->table('partners')->where('id',(int)$id)->update(['is_active'=>0,'status'=>'inactive']);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'partner.archive','entity_type'=>'partner','entity_id'=>(int)$id]);
+        return $this->respond(['success'=>true,'archived'=>true]);
+    }
+
+    public function setPartnerActive($id)
+    {
+        $actor=$this->actor('partner_program');
+        if(!$actor) return $this->failForbidden('Partner program permission required.');
+        $active=!empty(($this->request->getJSON(true)??[])['is_active']??($this->request->getJSON(true)??[])['isActive']??false)?1:0;
+        db_connect()->table('partners')->where('id',(int)$id)->update(['is_active'=>$active,'status'=>$active?'active':'inactive']);
+        return $this->respond(['success'=>true,'is_active'=>(bool)$active]);
+    }
+
+    public function members()
+    {
+        if(!$this->actor('partner_program')) return $this->failForbidden('Partner program permission required.');
+        $rows=db_connect()->table('partner_program_applications a')
+            ->select('a.id AS application_id,a.player_id,a.channel_name,a.status AS application_status,a.created_at,a.reviewed_at,p.username,p.partner_status,p.is_program_partner,u.email')
+            ->join('player_profiles p','p.id=a.player_id')->join('users u','u.id=p.user_id')
+            ->whereIn('a.status',['approved','suspended'])->orderBy('a.updated_at','DESC')->limit(500)->get()->getResultArray();
+        return $this->respond(['members'=>$rows]);
+    }
+
+    public function setMemberStatus($playerId)
+    {
+        $actor=$this->actor('partner_program');
+        if(!$actor) return $this->failForbidden('Partner program permission required.');
+        $d=$this->request->getJSON(true)??[];
+        $status=(string)($d['status']??'');
+        $reason=substr(trim((string)($d['reason']??'')),0,2000);
+        if(!in_array($status,['active','suspended'],true)) return $this->failValidationErrors('Status must be active or suspended.');
+        $db=db_connect(); $db->transBegin();
+        try {
+            $profile=$db->query('SELECT * FROM player_profiles WHERE id=? FOR UPDATE',[(int)$playerId])->getRowArray();
+            if(!$profile) { $db->transRollback(); return $this->failNotFound('Partner player not found.'); }
+            $application=$db->query(
+                "SELECT * FROM partner_program_applications WHERE player_id=? AND status IN ('approved','suspended') ORDER BY id DESC LIMIT 1 FOR UPDATE",
+                [(int)$playerId]
+            )->getRowArray();
+            if(!$application) { $db->transRollback(); return $this->fail('No approved partner application found for this player.',409); }
+            $toStatus=$status==='active'?'approved':'suspended';
+            $fromStatus=(string)$application['status'];
+            $db->table('partner_program_applications')->where('id',(int)$application['id'])->update([
+                'status'=>$toStatus,'reviewed_by'=>$actor,'review_note'=>$reason,'reviewed_at'=>date('Y-m-d H:i:s'),
+            ]);
+            $db->table('player_profiles')->where('id',(int)$playerId)->update([
+                'partner_status'=>$status,'is_program_partner'=>$status==='active'?1:0,
+            ]);
+            $db->table('partner_program_status_events')->insert([
+                'application_id'=>(int)$application['id'],'from_status'=>$fromStatus,'to_status'=>$toStatus,
+                'actor_user_id'=>$actor,'note'=>$reason,
+            ]);
+            $db->table('notifications')->insert([
+                'player_id'=>(int)$playerId,'title'=>$status==='active'?'Partner access restored':'Partner access suspended',
+                'message'=>$status==='active'?'Your Arena League partner access has been restored.':('Your partner access has been suspended. '.$reason),
+                'type'=>$status==='active'?'success':'warning',
+            ]);
+            $db->table('audit_logs')->insert([
+                'actor_user_id'=>$actor,'action'=>'partner.member.'.$status,'entity_type'=>'player_profile',
+                'entity_id'=>(int)$playerId,'metadata'=>json_encode(['application_id'=>(int)$application['id'],'reason'=>$reason]),
+            ]);
+            if($db->transStatus()===false) throw new \RuntimeException('Partner status update transaction failed.');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'status'=>$status]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Partner member status update failed: '.$e->getMessage());
+            return $this->failServerError('Could not update partner status.');
+        }
+    }
+
+    public function terms()
+    {
+        if(!$this->actor('partner_program')) return $this->failForbidden('Partner program permission required.');
+        $rows=db_connect()->table('partner_program_terms')->orderBy('version','DESC')->get()->getResultArray();
+        foreach($rows as &$row) { $row['id']=(int)$row['version']; $row['content']=$row['terms_text']; }
+        return $this->respond(['terms'=>$rows]);
+    }
+
     public function applications()
     {
         if(!$this->actor('partner_program')) return $this->failForbidden('Partner program permission required.');
@@ -51,9 +174,10 @@ class AdminPartnerProgram extends ResourceController
     public function saveTerms()
     {
         if(!$this->actor('partner_program')) return $this->failForbidden('Partner program permission required.');
-        $d=$this->request->getJSON(true)??[]; $version=(int)($d['version']??0); $terms=trim((string)($d['terms_text']??''));
-        if($version<1 || strlen($terms)<100) return $this->failValidationErrors('Provide a version and complete partner program terms.');
+        $d=$this->request->getJSON(true)??[]; $terms=trim((string)($d['terms_text']??$d['content']??''));
+        if(strlen($terms)<100 || strlen($terms)>50000) return $this->failValidationErrors('Provide complete partner program terms (100-50000 characters).');
         $db=db_connect(); $db->transBegin();
+        $version=(int)$db->query('SELECT COALESCE(MAX(version),0)+1 AS next_version FROM partner_program_terms FOR UPDATE')->getRow()->next_version;
         $db->table('partner_program_terms')->where('is_active',1)->update(['is_active'=>0]);
         $db->table('partner_program_terms')->insert(['version'=>$version,'terms_text'=>$terms,'is_active'=>1]);
         if($db->transStatus()===false) { $db->transRollback(); return $this->failServerError('Could not publish terms.'); }

@@ -293,7 +293,6 @@ const direct: Record<string, Handler> = {
   updateGameMode: async p => put('admin/games/' + id(p, 'gameId', 'game_id') + '/modes/' + id(p, 'id'), p),
   deleteGameMode: async p => del('admin/games/' + id(p, 'gameId', 'game_id') + '/modes/' + id(p, 'id')),
   createGiveaway: async p => post('admin/community/giveaways', p),
-  loadGiveaways: async () => get('community/giveaways', 'giveaways'),
   loadGiveawayEntries: async p => get('admin/community/giveaways/' + id(p, 'giveawayId', 'id') + '/entries', 'entries'),
   updateGiveaway: async p => put('admin/community/giveaways/' + id(p, 'id'), p),
   deleteGiveaway: async p => del('admin/community/giveaways/' + id(p, 'id')),

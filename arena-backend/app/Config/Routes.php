@@ -185,6 +185,15 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('partner-program/videos','PartnerProgram::videos',['filter'=>'api-auth']);
     $routes->get('partner-program/upload-eligibility','PartnerProgram::uploadEligibility',['filter'=>'api-auth']);
     $routes->post('partner-program/videos','PartnerProgram::uploadVideo',['filter'=>'api-auth']);
+    $routes->get('affiliate/videos','Affiliate::myVideos',['filter'=>'api-auth']);
+    $routes->post('affiliate/videos','Affiliate::submit',['filter'=>'api-auth']);
+    $routes->get('admin/affiliate/videos','Affiliate::adminVideos',['filter'=>'api-auth:community']);
+    $routes->patch('admin/affiliate/videos/(:num)','Affiliate::review/$1',['filter'=>'api-auth:community']);
+    $routes->post('admin/affiliate/sync','Affiliate::syncViews',['filter'=>'api-auth:community']);
+    $routes->get('admin/affiliate/youtube-key-status','Affiliate::youtubeKeyStatus',['filter'=>'api-auth:community']);
+    $routes->get('admin/affiliate/settings','Affiliate::settings',['filter'=>'api-auth:community']);
+    $routes->patch('admin/affiliate/settings','Affiliate::updateSettings',['filter'=>'api-auth:community']);
+
     $routes->post('partner-program/videos/(:num)/like','PartnerProgram::like/$1',['filter'=>'api-auth']);
     $routes->post('partner-program/videos/(:num)/comments','PartnerProgram::comment/$1',['filter'=>'api-auth']);
     $routes->post('partner-program/videos/(:num)/view','PartnerProgram::view/$1',['filter'=>'api-auth']);

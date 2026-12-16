@@ -341,6 +341,23 @@ const direct: Record<string, Handler> = {
   loadMembershipTierPerks: async p => get('arena-pass/perks' + (p?.planId ? '?plan_id=' + encodeURIComponent(String(p.planId)) : ''), 'perks'),
   loadArenaPassSubscribers: async () => get('admin/arena-pass/subscribers', 'subscriptions'),
   saveEconomySettings: async p => patch('admin/economy-settings', p),
+  loadMyPartnerProgramVideos: async () => get('partner-program/my-videos', 'videos'),
+  loadActivePartnerProgramMembers: async () => get('admin/partner-program/members', 'members'),
+  loadPartnerStatusEvents: async p => get('admin/partner-program/members/' + id(p,'playerId','player_id') + '/events', 'events'),
+  suspendPartner: async p => patch('admin/partner-program/members/' + id(p,'playerId','player_id'), { status:'suspended', reason:p.reason }),
+  reactivatePartner: async p => patch('admin/partner-program/members/' + id(p,'playerId','player_id'), { status:'active', reason:p.reason }),
+  loadAllPartners: async () => get('admin/partners','partners'),
+  createPartner: async p => post('admin/partners', p),
+  updatePartner: async p => put('admin/partners/' + id(p,'id'), p),
+  deletePartner: async p => del('admin/partners/' + id(p,'id')),
+  setPartnerActive: async p => patch('admin/partners/' + id(p,'id') + '/active', { is_active:p.isActive ?? p.is_active }),
+  reorderPartner: async p => put('admin/partners/' + id(p,'id'), { ...p, sort_order:p.sortOrder ?? p.sort_order }),
+  loadActivePartnerProgramTerms: async () => { const r:any=await get('partner-program/terms'); return r.terms ? [r.terms] : []; },
+  loadAllPartnerProgramTerms: async () => get('admin/partner-program/terms','terms'),
+  publishPartnerProgramTerms: async p => post('admin/partner-program/terms', { content:p.content ?? p.terms_text }),
+  removePartnerProgramVideo: async p => del('admin/partner-program/videos/' + id(p,'id','videoId')),
+  updateArenaPassPlan: async p => put('admin/arena-pass/plans/' + id(p,'id'), { ...p, monthly_price_paise:p.monthly_price_paise ?? Math.round(Number(p.monthlyPrice ?? p.monthly_price ?? 0)*100), discounted_entries_per_month:p.discountedEntriesPerMonth ?? p.discounted_entries_per_month }),
+  updateArenaPassPlanDuration: async p => put('admin/arena-pass/durations/' + id(p,'id','durationId'), { ...p, duration_months:p.durationMonths ?? p.duration_months ?? p.months, price_paise:p.price_paise ?? Math.round(Number(p.price ?? 0)*100), discount_percent:p.discountPercent ?? p.discount_percent }),
 };
 
 // Do not fabricate routes for legacy actions that have not been ported yet.

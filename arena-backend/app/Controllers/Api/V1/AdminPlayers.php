@@ -40,4 +40,60 @@ class AdminPlayers extends ResourceController
         $ledger=$db->table('wallet_ledger')->where('user_id',(int)$userId)->orderBy('id','DESC')->limit(100)->get()->getResultArray();
         return $this->respond(['wallet'=>$wallet,'transactions'=>$ledger]);
     }
+    public function search()
+    {
+        $actor=$this->actor();
+        if(!$actor) return $this->failForbidden('User management permission required.');
+        $q=trim((string)$this->request->getGet('q'));
+        if(strlen($q)<2) return $this->respond(['players'=>[]]);
+        $rows=db_connect()->table('users u')->select('u.id AS user_id,u.email,p.id AS player_id,p.username')
+            ->join('player_profiles p','p.user_id=u.id')
+            ->groupStart()->like('p.username',$q)->orLike('u.email',$q)->groupEnd()
+            ->where('u.status','active')->orderBy('p.username')->limit(15)->get()->getResultArray();
+        return $this->respond(['players'=>$rows]);
+    }
+
+    public function grantBonus($userId)
+    {
+        $actor=$this->request->getHeaderLine('X-Arena-Authenticated-Role')==='admin'
+            ? (int)$this->request->getHeaderLine('X-Arena-Authenticated-User') : 0;
+        if(!$actor) return $this->failForbidden('Only the owner administrator can grant wallet bonuses.');
+        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Bonus wallet credits are disabled until legal and merchant approval.',403);
+        $d=$this->request->getJSON(true)??[];
+        $amount=(int)($d['amount_paise']??round((float)($d['amount']??0)*100));
+        $note=trim((string)($d['note']??''));
+        $key=trim($this->request->getHeaderLine('Idempotency-Key'));
+        if($amount<1 || $amount>100000000 || strlen($note)<3 || strlen($note)>500 || strlen($key)<8 || strlen($key)>100) {
+            return $this->failValidationErrors('Enter a valid bonus amount, note and Idempotency-Key.');
+        }
+        $db=db_connect(); $db->transBegin();
+        try {
+            $existing=$db->table('wallet_ledger')->where('idempotency_key','bonus-grant:'.$key)->get()->getRowArray();
+            if($existing) { $db->transCommit(); return $this->respond(['success'=>true,'already_processed'=>true,'ledger_id'=>(int)$existing['id']]); }
+            $user=$db->table('users')->where('id',(int)$userId)->where('status','active')->get()->getRowArray();
+            if(!$user || $user['role']==='admin') { $db->transRollback(); return $this->failNotFound('Active player account not found.'); }
+            $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[(int)$userId])->getRowArray();
+            if(!$wallet || $wallet['status']!=='active') { $db->transRollback(); return $this->fail('Player wallet is unavailable.',409); }
+            $newBonus=(int)$wallet['bonus_paise']+$amount;
+            $balance=(int)$wallet['deposit_paise']+(int)$wallet['winnings_paise']+$newBonus;
+            $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['bonus_paise'=>$newBonus]);
+            $db->table('wallet_ledger')->insert([
+                'wallet_account_id'=>$wallet['id'],'user_id'=>(int)$userId,'entry_type'=>'admin_adjustment',
+                'amount_paise'=>$amount,'balance_after_paise'=>$balance,'deposit_delta_paise'=>0,
+                'winnings_delta_paise'=>0,'bonus_delta_paise'=>$amount,'reference_type'=>'admin_bonus',
+                'reference_id'=>$actor,'idempotency_key'=>'bonus-grant:'.$key,'description'=>substr('Admin bonus: '.$note,0,255),
+            ]);
+            $profile=$db->table('player_profiles')->select('id')->where('user_id',(int)$userId)->get()->getRowArray();
+            if($profile) $db->table('notifications')->insert(['player_id'=>$profile['id'],'title'=>'Arena bonus added','message'=>'An administrator added a wallet bonus of ₹'.number_format($amount/100,2).'.','type'=>'success']);
+            $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'wallet.bonus.grant','entity_type'=>'user','entity_id'=>(int)$userId,'metadata'=>json_encode(['amount_paise'=>$amount,'note'=>$note])]);
+            if($db->transStatus()===false) throw new \RuntimeException('Bonus credit transaction failed.');
+            $db->transCommit();
+            return $this->respond(['success'=>true,'amount_paise'=>$amount,'balance_after_paise'=>$balance]);
+        } catch(\Throwable $e) {
+            $db->transRollback(); log_message('error','Admin bonus grant failed: '.$e->getMessage());
+            return $this->failServerError('Could not grant wallet bonus.');
+        }
+    }
+
+
 }

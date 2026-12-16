@@ -1,7 +1,5 @@
 addStoreOrderItem
-cancelTransferRequest
 createStoreOrderWithPayment
-createTransferRequest
 purchaseCouponWithCoins
 purchaseCouponWithPayment
 purchaseCouponWithWallet

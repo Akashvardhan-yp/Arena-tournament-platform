@@ -207,3 +207,19 @@ jobs:
           docker compose version
           docker compose --env-file .env -f docker-compose.production.yml config --quiet
           docker build --pull -t arena-league-api:ci .
+          # Exercise the actual PHP-FPM + private MySQL + Nginx stack, not only the image build.
+          sed -i 's/database.default.hostname = 127.0.0.1/database.default.hostname = mysql/' .env
+          cleanup() {
+            docker compose --env-file .env -f docker-compose.production.yml down -v --remove-orphans || true
+          }
+          trap cleanup EXIT
+          docker compose --env-file .env -f docker-compose.production.yml up -d --build mysql api nginx
+          docker compose --env-file .env -f docker-compose.production.yml exec -T api php spark migrate --all
+          for attempt in $(seq 1 30); do
+            if docker compose --env-file .env -f docker-compose.production.yml exec -T nginx wget -qO- http://127.0.0.1/api/v1/health > /tmp/arena-container-health.json; then
+              break
+            fi
+            sleep 2
+          done
+          cat /tmp/arena-container-health.json
+          jq -e '.status == "ok" and .service == "arena-league-api" and .database == "connected"' /tmp/arena-container-health.json

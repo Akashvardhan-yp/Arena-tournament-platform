@@ -247,6 +247,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('admin/partner-program/applications','AdminPartnerProgram::applications',['filter'=>'api-auth:partner_program']);
     $routes->post('admin/partner-program/applications/(:num)/review','AdminPartnerProgram::reviewApplication/$1',['filter'=>'api-auth:partner_program']);
     $routes->get('admin/partner-program/videos','AdminPartnerProgram::videos',['filter'=>'api-auth:video_hub']);
+    $routes->delete('admin/partner-program/videos/(:num)','AdminPartnerProgram::removeVideo/$1',['filter'=>'api-auth:video_hub']);
     $routes->post('admin/partner-program/videos/(:num)/review','AdminPartnerProgram::reviewVideo/$1',['filter'=>'api-auth:video_hub']);
     $routes->post('admin/partner-program/terms','AdminPartnerProgram::saveTerms',['filter'=>'api-auth:partner_program']);
     $routes->patch('admin/partner-program/settings','AdminPartnerProgram::updateSettings',['filter'=>'api-auth:partner_program']);

@@ -47,7 +47,8 @@ export function clearArenaSession(): void {
 
 export async function apiRequest<T = any>(path: string, options: RequestInit = {}): Promise<T> {
   const headers = new Headers(options.headers || {});
-  if (options.body && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  if (options.body && !isFormData && !headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
   if (!headers.has('Accept')) headers.set('Accept', 'application/json');
   const token = typeof localStorage !== 'undefined' ? localStorage.getItem(TOKEN_KEY) : null;
   if (token && !headers.has('Authorization')) headers.set('Authorization', 'Bearer ' + token);
@@ -61,6 +62,14 @@ export async function apiRequest<T = any>(path: string, options: RequestInit = {
     throw new Error(String(message));
   }
   return body as T;
+}
+
+export async function uploadArenaMediaImage(file: File | Blob, fileName?: string): Promise<{ success: boolean; key: string; url: string; content_type: string; size_bytes: number; width: number; height: number }> {
+  if (!(file instanceof Blob)) throw new Error('Choose an image file first.');
+  const form = new FormData();
+  const name = fileName || (file instanceof File ? file.name : 'upload-image');
+  form.append('file', file, name);
+  return apiRequest('media/images', { method: 'POST', body: form });
 }
 
 export async function arenaLogin(email: string, password: string): Promise<ArenaApiSession> {

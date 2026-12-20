@@ -12,6 +12,17 @@ The React/Capacitor app and the public website can remain on their current hosti
 
 A small VPS is a starting point, not a high-availability design. When traffic grows, move MySQL to a managed database and add a second API instance. Do not put money balances into production until backups, restoration, monitoring and access controls have been rehearsed.
 
+## Example low-cost VPS budget
+
+One current India-based option is [VirtualCloud KVM VPS](https://virtualcloud.in/vps-servers.html), which advertises monthly billing every 30 days and a 7-day VPS money-back period:
+
+- **Lowest-cost starting size:** 2 vCPU, 4 GB RAM, 40 GB NVMe and 5 TB transfer at ₹674 + 18% GST (about ₹795 per 30 days). The provider labels this tier for side projects, so use it only for an early low-traffic rollout after load testing.
+- **More suitable app tier:** 4 vCPU, 8 GB RAM, 80 GB NVMe and 5 TB transfer at ₹1,348 + GST (about ₹1,591 per 30 days). This is the safer starting size for PHP, MySQL and background work on one server.
+
+The provider lists optional nightly backups at ₹18 per 10 GB/month, with the newest three kept. Keep separate encrypted off-server copies as well; a same-provider backup alone is not a complete disaster-recovery plan. Prices and plan availability can change, so confirm the checkout total before paying.
+
+No hosting account or purchase has been made. The API deployment still needs an active server, its assigned IP and a DNS record; the existing website's apex and `www` records must remain unchanged.
+
 ## One-time server setup
 
 Use a current Ubuntu 24.04 VPS with at least 2 GB RAM; 4 GB is preferred because MySQL and PHP will share the machine. Do not use a sleeping/free container service for a public tournament backend.

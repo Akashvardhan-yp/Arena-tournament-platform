@@ -99,6 +99,16 @@ jobs:
             if [ "$attempt" -eq 7 ] && [ "$LOGIN_STATUS" != "429" ]; then echo "Expected login rate limit HTTP 429, got $LOGIN_STATUS"; cat /tmp/arena-login-limit.json; exit 1; fi
           done
           curl -fsS http://127.0.0.1:8080/api/v1/auth/me -H "Authorization: Bearer $TOKEN" | jq -e '.user.email == "smoke@example.com"'
+          # Upload a tiny real PNG; confirm MIME validation, safe public readback and rejection of SVG.
+          printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nWQAAAAASUVORK5CYII=' | base64 -d > /tmp/arena-upload.png
+          MEDIA_JSON=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/media/images -H "Authorization: Bearer $TOKEN" -F 'file=@/tmp/arena-upload.png;type=image/png')
+          echo "$MEDIA_JSON" | jq -e '.success == true and .content_type == "image/png" and .size_bytes > 0'
+          MEDIA_URL=$(echo "$MEDIA_JSON" | jq -r '.url')
+          curl -fsS "$MEDIA_URL" -o /tmp/arena-upload-readback.png
+          cmp /tmp/arena-upload.png /tmp/arena-upload-readback.png
+          printf '%s' '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' > /tmp/arena-upload.svg
+          MEDIA_REJECT_STATUS=$(curl -sS -o /tmp/arena-upload-rejected.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/media/images -H "Authorization: Bearer $TOKEN" -F 'file=@/tmp/arena-upload.svg;type=image/svg+xml')
+          test "$MEDIA_REJECT_STATUS" = "400"
           curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 0 and .deposit_paise == 0 and .winnings_paise == 0 and .bonus_paise == 0'
           # Verify all prize leaderboard scopes and authenticated rank endpoint.
           curl -fsS 'http://127.0.0.1:8080/api/v1/leaderboard/prizes?scope=all-time' | jq -e '.players | type == "array"'

@@ -19,8 +19,25 @@ const implemented = new Set(actions.filter(action =>
   new RegExp('\\b' + action + '\\s*:').test(handlerSource)
 ));
 const missing = actions.filter(action => !implemented.has(action));
+const intentionallyUnavailable = new Set([
+  'addStoreOrderItem',
+  'createStoreOrderWithPayment',
+  'loadDailyQuestClaims',
+  'purchaseCouponWithCoins',
+  'purchaseCouponWithPayment',
+  'reviewDailyQuestClaim',
+  'saveYoutubeApiKey',
+]);
+const unexpected = missing.filter(action => !intentionallyUnavailable.has(action));
+const newlyImplemented = [...intentionallyUnavailable].filter(action => implemented.has(action));
 
-console.log('Firebase handler coverage: ' + implemented.size + '/' + actions.length);
-console.log('Firebase actions without a detected handler (' + missing.length + '):');
+console.log('Active PHP handler names detected: ' + implemented.size + '/' + actions.length);
+console.log('Documented legacy actions intentionally unavailable (' + missing.length + '):');
 console.log(missing.join('\n'));
+if (newlyImplemented.length) console.log('Review/refresh the intentional-unavailable list: ' + newlyImplemented.join(', '));
+if (unexpected.length) {
+  console.error('Actions missing without an explicit porting decision (' + unexpected.length + '):');
+  console.error(unexpected.join('\n'));
+  process.exitCode = 1;
+}
 fs.writeFileSync('FIREBASE_HANDLER_TODO.txt', missing.join('\n') + '\n');

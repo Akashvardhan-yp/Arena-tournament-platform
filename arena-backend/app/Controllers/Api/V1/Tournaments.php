@@ -193,11 +193,22 @@ class Tournaments extends ResourceController
         if($names && (count($names)!==count($slots) || array_filter($names,fn($v)=>strlen($v)<2 || strlen($v)>40))) return $this->failValidationErrors('Enter an in-game name for every selected slot.');
         $db=db_connect();
         $old=$db->table('idempotency_keys')->where('user_id',$uid)->where('idempotency_key',$key)->get()->getRowArray();
+        if($old && $old['operation']!=='tournament_book') return $this->fail('Idempotency key was already used for another operation.',409);
         if($old && $old['response_json']) return $this->respond(json_decode($old['response_json'],true));
+        if($old) return $this->fail('This booking request is already being processed. Retry with the same key.',409);
 
         $db->transBegin();
         try {
             $t=$db->query('SELECT * FROM tournaments WHERE id=? FOR UPDATE',[(int)$id])->getRowArray();
+            // Serialize same-tournament retries on the tournament row, then
+            // re-read the idempotency record after any concurrent request commits.
+            $replayed=$db->query('SELECT operation,response_json FROM idempotency_keys WHERE user_id=? AND idempotency_key=? FOR UPDATE',[$uid,$key])->getRowArray();
+            if($replayed) {
+                $db->transRollback();
+                if($replayed['operation']!=='tournament_book') return $this->fail('Idempotency key was already used for another operation.',409);
+                if($replayed['response_json']) return $this->respond(json_decode($replayed['response_json'],true));
+                return $this->fail('This booking request is already being processed. Retry with the same key.',409);
+            }
             if(!$t || !in_array($t['status'],['upcoming','registration_open','live'],true)) { $db->transRollback(); return $this->fail('Tournament is not accepting registrations.',409); }
             $capacity=(int)$t['max_participants'];
             if($capacity<1 || max($slots)>$capacity || ((int)$t['registered_count']+count($slots))>$capacity) { $db->transRollback(); return $this->fail('One or more selected slots are outside capacity or the tournament is full.',409); }

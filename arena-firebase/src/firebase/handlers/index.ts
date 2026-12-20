@@ -25,20 +25,26 @@ const withPendingIdempotencyKey = async <T>(scope: string, operation: (key: stri
     return 'arena-' + scope + '-' + random;
   };
   let key = makeKey();
+  let storageAvailable = false;
   try {
     if (typeof localStorage !== 'undefined') {
       key = localStorage.getItem(storageKey) || key;
       localStorage.setItem(storageKey, key);
+      storageAvailable = true;
     }
-    const result = await operation(key);
-    if (typeof localStorage !== 'undefined' && localStorage.getItem(storageKey) === key) {
-      localStorage.removeItem(storageKey);
-    }
-    return result;
-  } catch (error) {
-    // Preserve the key after failures; it is cleared only by a confirmed success.
-    throw error;
+  } catch {
+    // Private browsing / WebView storage restrictions must not block wallet actions.
   }
+  // Preserve a stored key on any failure; clear it only after a confirmed success.
+  const result = await operation(key);
+  if (storageAvailable) {
+    try {
+      if (localStorage.getItem(storageKey) === key) localStorage.removeItem(storageKey);
+    } catch {
+      // The server transaction already succeeded; a stale local key is harmless and idempotent.
+    }
+  }
+  return result;
 };
 const get = async (path: string, key?: string) => { const r: any = await apiRequest(path); return key ? (r[key] ?? []) : r; };
 const post = (path: string, p: any = {}) => apiRequest(path, { method: 'POST', body: data(p) });

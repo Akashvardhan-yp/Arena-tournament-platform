@@ -10,6 +10,15 @@ const snake = (value: any): any => {
 };
 const id = (p: any, ...keys: string[]) => { for (const key of keys) if (p?.[key] != null) return Number(p[key]); return 0; };
 const data = (p: any) => JSON.stringify(snake(p || {}));
+const stableRequestScope = (value: unknown): string => {
+  const input = JSON.stringify(value ?? null);
+  let hash = 2166136261;
+  for (let index = 0; index < input.length; index += 1) {
+    hash ^= input.charCodeAt(index);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0');
+};
 
 /**
  * Keep one client-generated key until the server confirms success. If a mobile
@@ -63,14 +72,24 @@ const bookTournament = async (p: any = {}) => {
     ? (p.slotNumbers ?? p.slot_numbers)
     : [p.slotNumber ?? p.slot_number ?? 0];
   const slots = rawSlots.map((value: any) => Number(value)).filter((value: number) => Number.isInteger(value) && value > 0).sort((a: number, b: number) => a - b);
-  const suppliedKey = p.idempotencyKey ?? p.idempotency_key ?? p.clientRef ?? p.client_ref;
-  const key = String(suppliedKey || ('arena-book-' + tournamentId + '-' + (slots.length ? slots.join('-') : 'slots')));
-  if (key.length < 8 || key.length > 100) throw new Error('Invalid booking reference. Please try again.');
-  return apiRequest('tournaments/' + tournamentId + '/book', {
+  const suppliedKey = p.idempotencyKey ?? p.idempotency_key;
+  const operation = (key: string) => apiRequest('tournaments/' + tournamentId + '/book', {
     method: 'POST',
     headers: { 'Idempotency-Key': key },
     body: data(p),
   });
+  if (suppliedKey) {
+    const key = String(suppliedKey);
+    if (key.length < 8 || key.length > 100) throw new Error('Invalid booking reference. Please try again.');
+    return operation(key);
+  }
+  const scope = 'tournament-' + stableRequestScope({
+    tournamentId,
+    slots,
+    inGameNames: p.inGameNames ?? p.in_game_names ?? [],
+    teamName: p.teamName ?? p.team_name ?? '',
+  });
+  return withPendingIdempotencyKey(scope, operation);
 };
 const site = () => get('site');
 const adminSite = () => get('admin/site');
@@ -124,21 +143,24 @@ const createWalletStoreOrder = async (p: any = {}) => {
     body: data({ address_id: addressId, items }),
   });
   if (suppliedKey) return operation(String(suppliedKey));
-  return withPendingIdempotencyKey('store-order', operation);
+  const scope = 'store-order-' + stableRequestScope({ addressId, items });
+  return withPendingIdempotencyKey(scope, operation);
 };
 
 const purchaseCouponFromWallet = async (p: any = {}) => {
-  const key = String(p.clientRef || p.client_ref || ('coupon-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)));
-  return apiRequest('coupons/orders', {
+  const brandId = Number(p.brandId ?? p.brand_id ?? 0);
+  const faceAmountPaise = Number(p.face_amount_paise ?? Math.round(Number(p.faceAmount ?? p.face_amount ?? p.amount ?? 0) * 100));
+  const deliveryEmail = p.deliveryEmail ?? p.delivery_email ?? '';
+  const payload = { brand_id: brandId, face_amount_paise: faceAmountPaise, delivery_email: deliveryEmail };
+  const suppliedKey = p.idempotencyKey ?? p.idempotency_key;
+  const operation = (key: string) => apiRequest('coupons/orders', {
     method: 'POST',
     headers: { 'Idempotency-Key': key },
-    body: data({
-      brand_id: p.brandId ?? p.brand_id,
-      face_amount_paise: p.face_amount_paise ?? Math.round(Number(p.faceAmount ?? p.face_amount ?? p.amount ?? 0) * 100),
-      delivery_email: p.deliveryEmail ?? p.delivery_email,
-      client_ref: key,
-    }),
+    body: data({ ...payload, client_ref: key }),
   });
+  if (suppliedKey) return operation(String(suppliedKey));
+  const scope = 'coupon-' + stableRequestScope(payload);
+  return withPendingIdempotencyKey(scope, operation);
 };
 
 const direct: Record<string, Handler> = {

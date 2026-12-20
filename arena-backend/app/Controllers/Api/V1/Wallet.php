@@ -349,7 +349,7 @@ class Wallet extends ResourceController
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $w=db_connect()->table('wallet_accounts')->where('user_id',$uid)->get()->getRowArray();
         if(!$w) return $this->failNotFound('Wallet not found.');
-        return $this->respond(['balance_paise'=>(int)$w['balance_paise'],'deposit_paise'=>(int)$w['deposit_paise'],'winnings_paise'=>(int)$w['winnings_paise'],'bonus_paise'=>(int)$w['bonus_paise'],'currency'=>$w['currency'],'status'=>$w['status']]);
+        return $this->respond(['balance_paise'=>(int)$w['balance_paise'],'deposit_paise'=>(int)$w['deposit_paise'],'winnings_paise'=>(int)$w['winnings_paise'],'bonus_paise'=>(int)$w['bonus_paise'],'currency'=>$w['currency'],'status'=>$w['status'],'live_money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
     }
 
     public function transactions()

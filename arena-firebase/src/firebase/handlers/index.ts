@@ -17,7 +17,6 @@ const data = (p: any) => JSON.stringify(snake(p || {}));
  * backend can return the prior response instead of debiting the wallet twice.
  */
 const withPendingIdempotencyKey = async <T>(scope: string, operation: (key: string) => Promise<T>): Promise<T> => {
-  const supplied = '';
   const storageKey = 'arena_pending_idempotency_' + scope;
   const makeKey = () => {
     const random = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'

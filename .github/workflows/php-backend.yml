@@ -196,3 +196,14 @@ jobs:
           done
           cat /tmp/arena-health.json
           grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' /tmp/arena-health.json
+
+      - name: Validate production Docker deployment
+        env:
+          MYSQL_DATABASE: arena_league
+          MYSQL_USER: arena_app
+          MYSQL_PASSWORD: arena_test_password
+          MYSQL_ROOT_PASSWORD: root_test_password
+        run: |
+          docker compose version
+          docker compose --env-file .env -f docker-compose.production.yml config --quiet
+          docker build --pull -t arena-league-api:ci .

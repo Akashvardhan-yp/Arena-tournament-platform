@@ -33,7 +33,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - name: Validate Firebase web configuration
         env:
           VITE_FB_API_KEY: ${{ secrets.VITE_FB_API_KEY }}
@@ -117,7 +117,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - name: Install Functions dependencies
         working-directory: arena-firebase/functions
         run: npm install
@@ -135,7 +135,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
       - name: Set up Java for Android
         uses: actions/setup-java@v4
         with:
@@ -201,6 +201,7 @@ jobs:
         run: |
           npm install
           npm run typecheck
+          npm run coverage
           npx cap add android
           # Support Android 6.0 (API 23) and newer; Capacitor 6 requires API 22+.
           python3 - <<'PY'

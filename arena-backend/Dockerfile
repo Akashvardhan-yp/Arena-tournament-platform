@@ -11,7 +11,7 @@ RUN printf 'upload_max_filesize=5M\npost_max_size=6M\nmax_file_uploads=10\nmemor
     && sed -i 's/^pm.start_servers = .*/pm.start_servers = 2/' /usr/local/etc/php-fpm.d/www.conf \
     && sed -i 's/^pm.min_spare_servers = .*/pm.min_spare_servers = 2/' /usr/local/etc/php-fpm.d/www.conf \
     && sed -i 's/^pm.max_spare_servers = .*/pm.max_spare_servers = 4/' /usr/local/etc/php-fpm.d/www.conf \
-    && printf '\\npm.max_requests = 500\\n' >> /usr/local/etc/php-fpm.d/www.conf
+    && printf '\npm.max_requests = 500\n' >> /usr/local/etc/php-fpm.d/www.conf
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 

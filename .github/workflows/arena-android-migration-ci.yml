@@ -29,6 +29,10 @@ jobs:
       VITE_ARENA_API_URL: https://api.arenaleague.in
       GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
       VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -73,3 +77,54 @@ jobs:
           path: arena-firebase/android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      - name: Configure permanent release signing
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          set -eu
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/arena-release-key.jks"
+          chmod 600 "$RUNNER_TEMP/arena-release-key.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/arena-release-key.jks" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/build.gradle")
+          source = path.read_text()
+          release_pattern = re.compile(r"(buildTypes\\s*\\{\\s*release\\s*\\{)")
+          if not release_pattern.search(source):
+              raise SystemExit("Could not locate the Android release build type; refusing to produce an unsigned public build.")
+          if "signingConfigs {" not in source:
+              signing = """
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              """
+              source = source.replace("    buildTypes {", signing + "\\n    buildTypes {", 1)
+          if "signingConfig signingConfigs.release" not in source:
+              source = release_pattern.sub(r"\\1\\n            signingConfig signingConfigs.release", source, count=1)
+          path.write_text(source)
+          PY
+          keytool -list -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+
+      - name: Assemble signed release APK and Play Store bundle
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        working-directory: arena-firebase/android
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Upload signed release outputs
+        if: ${{ env.ANDROID_KEYSTORE_BASE64 != '' && env.ANDROID_KEY_ALIAS != '' && env.ANDROID_KEYSTORE_PASSWORD != '' && env.ANDROID_KEY_PASSWORD != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-league-signed-release
+          path: |
+            arena-firebase/android/app/build/outputs/apk/release/app-release.apk
+            arena-firebase/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
+

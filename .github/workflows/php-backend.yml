@@ -250,20 +250,8 @@ jobs:
           SECOND_ORDER=$(curl -fsS -X POST http://127.0.0.1:8081/api/v1/store/orders -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-store-order-smoke-01' -d "$ORDER_BODY")
           echo "$SECOND_ORDER" | jq -e --arg id "$ORDER_ID" '.success == true and (.order_id | tostring) == $id'
           curl -fsS http://127.0.0.1:8081/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.deposit_paise == 2500 and .winnings_paise == 3000 and .bonus_paise == 9000'
-          php -r '
-          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
-          $productId = (int)$argv[1]; $orderId = (int)$argv[2];
-          $product = $db->query("SELECT stock_quantity FROM store_products WHERE id={$productId}")->fetch_assoc();
-          $ledgerQuery = $db->prepare("SELECT COUNT(*) AS n FROM wallet_ledger WHERE reference_type=? AND reference_id=?");
-          $referenceType = "store_order";
-          $ledgerQuery->bind_param("si", $referenceType, $orderId);
-          $ledgerQuery->execute();
-          $ledger = $ledgerQuery->get_result()->fetch_assoc();
-          if (!$product || (int)$product["stock_quantity"] !== 4 || (int)$ledger["n"] !== 1) {
-            fwrite(STDERR, "Wallet order retry changed stock or posted more than one ledger debit" . PHP_EOL);
-            exit(1);
-          }
-          ' "$PRODUCT_ID" "$ORDER_ID"
+          php -l tests/verify_store_order_ci.php
+          php tests/verify_store_order_ci.php "$PRODUCT_ID" "$ORDER_ID"
 
       - name: Validate production Docker deployment
         env:

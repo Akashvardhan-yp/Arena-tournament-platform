@@ -254,7 +254,11 @@ jobs:
           $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
           $productId = (int)$argv[1]; $orderId = (int)$argv[2];
           $product = $db->query("SELECT stock_quantity FROM store_products WHERE id={$productId}")->fetch_assoc();
-          $ledger = $db->query("SELECT COUNT(*) AS n FROM wallet_ledger WHERE reference_type='''store_order''' AND reference_id={$orderId}")->fetch_assoc();
+          $ledgerQuery = $db->prepare("SELECT COUNT(*) AS n FROM wallet_ledger WHERE reference_type=? AND reference_id=?");
+          $referenceType = "store_order";
+          $ledgerQuery->bind_param("si", $referenceType, $orderId);
+          $ledgerQuery->execute();
+          $ledger = $ledgerQuery->get_result()->fetch_assoc();
           if (!$product || (int)$product["stock_quantity"] !== 4 || (int)$ledger["n"] !== 1) {
             fwrite(STDERR, "Wallet order retry changed stock or posted more than one ledger debit" . PHP_EOL);
             exit(1);

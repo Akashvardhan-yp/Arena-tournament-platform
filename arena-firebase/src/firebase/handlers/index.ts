@@ -12,12 +12,17 @@ const id = (p: any, ...keys: string[]) => { for (const key of keys) if (p?.[key]
 const data = (p: any) => JSON.stringify(snake(p || {}));
 const stableRequestScope = (value: unknown): string => {
   const input = JSON.stringify(value ?? null);
-  let hash = 2166136261;
+  // Two independent 32-bit non-cryptographic hashes make the browser storage
+  // scope stable while keeping the collision probability negligible here.
+  let first = 2166136261;
+  let second = 0x9e3779b9;
   for (let index = 0; index < input.length; index += 1) {
-    hash ^= input.charCodeAt(index);
-    hash = Math.imul(hash, 16777619);
+    const code = input.charCodeAt(index);
+    first = Math.imul(first ^ code, 16777619);
+    second = Math.imul(second ^ code, 2246822519);
+    second ^= second >>> 13;
   }
-  return (hash >>> 0).toString(16).padStart(8, '0');
+  return (first >>> 0).toString(16).padStart(8, '0') + (second >>> 0).toString(16).padStart(8, '0');
 };
 
 /**

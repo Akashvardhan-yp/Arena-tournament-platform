@@ -92,6 +92,12 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"ArenaSmoke123!","username":"smokeuser"}' | jq -e '.verification_required == true'
           TOKEN=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"ArenaSmoke123!"}' | jq -r '.token')
           test -n "$TOKEN" && test "$TOKEN" != "null"
+          # Six failed password attempts for one email are permitted; the next is rate limited.
+          for attempt in $(seq 1 7); do
+            LOGIN_STATUS=$(curl -sS -o /tmp/arena-login-limit.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"WrongArenaPassword123!"}')
+            if [ "$attempt" -le 6 ] && [ "$LOGIN_STATUS" != "401" ]; then echo "Unexpected login status $LOGIN_STATUS on failed attempt $attempt"; cat /tmp/arena-login-limit.json; exit 1; fi
+            if [ "$attempt" -eq 7 ] && [ "$LOGIN_STATUS" != "429" ]; then echo "Expected login rate limit HTTP 429, got $LOGIN_STATUS"; cat /tmp/arena-login-limit.json; exit 1; fi
+          done
           curl -fsS http://127.0.0.1:8080/api/v1/auth/me -H "Authorization: Bearer $TOKEN" | jq -e '.user.email == "smoke@example.com"'
           curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 0 and .deposit_paise == 0 and .winnings_paise == 0 and .bonus_paise == 0'
           # Verify all prize leaderboard scopes and authenticated rank endpoint.

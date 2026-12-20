@@ -41,6 +41,17 @@ export async function arenaLogin(email: string, password: string): Promise<Arena
   return session;
 }
 
+export async function arenaResetPassword(token: string, password: string): Promise<void> {
+  await apiRequest('auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify({ token, password }),
+  });
+}
+
+export async function arenaVerifyEmail(token: string): Promise<void> {
+  await apiRequest('auth/verify-email?token=' + encodeURIComponent(token), { method: 'GET' });
+}
+
 export async function arenaMe(): Promise<{ user: ArenaUser }> {
   return apiRequest('auth/me');
 }

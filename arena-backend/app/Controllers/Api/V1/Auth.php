@@ -70,7 +70,7 @@ class Auth extends ResourceController
     private function consumeAuthLimit(string $scope, string $identity, int $capacity, int $seconds): bool
     {
         $ip = $this->request->getIPAddress();
-        $key = 'arena-auth:' . hash('sha256', $scope . '|' . $ip . '|' . strtolower(trim($identity)));
+        $key = 'arena_auth_' . hash('sha256', $scope . '|' . $ip . '|' . strtolower(trim($identity)));
         return service('throttler')->check($key, $capacity, $seconds) === false;
     }
 
@@ -138,7 +138,7 @@ class Auth extends ResourceController
             if ($this->consumeAuthLimit('login-email', $email, 6, 900)) return $this->authRateLimitResponse();
             return $this->failUnauthorized('Email or password is incorrect.');
         }
-        $emailBucket = 'arena-auth:' . hash('sha256', 'login-email|' . $this->request->getIPAddress() . '|' . strtolower(trim($email)));
+        $emailBucket = 'arena_auth_' . hash('sha256', 'login-email|' . $this->request->getIPAddress() . '|' . strtolower(trim($email)));
         service('throttler')->remove($emailBucket);
         $profile=$db->table('player_profiles')->where('user_id',$user['id'])->get()->getRowArray();
         return $this->issueSession($user,$profile);

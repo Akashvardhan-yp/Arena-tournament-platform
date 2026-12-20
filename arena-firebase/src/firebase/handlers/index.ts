@@ -15,6 +15,27 @@ const post = (path: string, p: any = {}) => apiRequest(path, { method: 'POST', b
 const patch = (path: string, p: any = {}) => apiRequest(path, { method: 'PATCH', body: data(p) });
 const put = (path: string, p: any = {}) => apiRequest(path, { method: 'PUT', body: data(p) });
 const del = (path: string) => apiRequest(path, { method: 'DELETE' });
+
+/**
+ * Booking must carry a stable per-player/per-tournament idempotency key.
+ * A retry after a network timeout then returns the original server result rather
+ * than attempting a second wallet debit or creating a second registration.
+ */
+const bookTournament = async (p: any = {}) => {
+  const tournamentId = id(p, 'tournamentId', 'tournament_id');
+  const rawSlots = Array.isArray(p.slotNumbers ?? p.slot_numbers)
+    ? (p.slotNumbers ?? p.slot_numbers)
+    : [p.slotNumber ?? p.slot_number ?? 0];
+  const slots = rawSlots.map((value: any) => Number(value)).filter((value: number) => Number.isInteger(value) && value > 0).sort((a: number, b: number) => a - b);
+  const suppliedKey = p.idempotencyKey ?? p.idempotency_key ?? p.clientRef ?? p.client_ref;
+  const key = String(suppliedKey || ('arena-book-' + tournamentId + '-' + (slots.length ? slots.join('-') : 'slots')));
+  if (key.length < 8 || key.length > 100) throw new Error('Invalid booking reference. Please try again.');
+  return apiRequest('tournaments/' + tournamentId + '/book', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: data(p),
+  });
+};
 const site = () => get('site');
 const adminSite = () => get('admin/site');
 const adminOrPublic = async (key: string) => { try { const r: any = await adminSite(); return r[key] || []; } catch { const r: any = await site(); return r[key] || []; } };
@@ -74,8 +95,8 @@ const direct: Record<string, Handler> = {
   deleteMatch: async p => del('admin/matches/' + id(p,'id','matchId')),
   uploadMatchResults: async p => post('admin/matches/' + id(p, 'matchId', 'match_id', 'id') + '/result', p),
   updateMatchResult: async p => post('admin/matches/' + id(p, 'matchId', 'match_id', 'id') + '/result', p),
-  confirmPaidSlotBooking: async p => post('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/book', p),
-  confirmFreeSlotBooking: async p => post('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/book', p),
+  confirmPaidSlotBooking: async p => bookTournament(p),
+  confirmFreeSlotBooking: async p => bookTournament(p),
   lockSlots: async p => post('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/hold-slots', { slot_numbers: p.slotNumbers || p.slot_numbers }),
   releaseSlotLocks: async p => del('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/hold-slots'),
   loadTournamentSlots: async p => { const r: any = await get('tournaments/' + id(p, 'tournamentId', 'tournament_id')); return [...(r.slots || []).map((x: any) => ({ ...x, slot_status: 'booked' })), ...(r.reserved_slots || []).map((x: any) => ({ ...x, slot_status: 'reserved' })), ...(r.locked_slots || []).map((x: any) => ({ ...x, slot_status: 'locked' }))]; },

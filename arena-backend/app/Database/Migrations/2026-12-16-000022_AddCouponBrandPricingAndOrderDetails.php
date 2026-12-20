@@ -23,16 +23,12 @@ class AddCouponBrandPricingAndOrderDetails extends Migration
             ADD COLUMN cash_spent_paise BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER coins_spent,
             ADD COLUMN delivery_email VARCHAR(254) NULL AFTER cash_spent_paise,
             ADD COLUMN client_ref VARCHAR(120) NULL AFTER delivery_email,
-            ADD COLUMN wallet_deposit_paise BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER client_ref,
-            ADD COLUMN wallet_winnings_paise BIGINT UNSIGNED NOT NULL DEFAULT 0 AFTER wallet_deposit_paise,
             ADD UNIQUE KEY uq_coupon_order_client_ref(client_ref)");
     }
     public function down(): void
     {
         $this->db->query("ALTER TABLE coupon_orders
             DROP INDEX uq_coupon_order_client_ref,
-            DROP COLUMN wallet_winnings_paise,
-            DROP COLUMN wallet_deposit_paise,
             DROP COLUMN client_ref,
             DROP COLUMN delivery_email,
             DROP COLUMN cash_spent_paise,

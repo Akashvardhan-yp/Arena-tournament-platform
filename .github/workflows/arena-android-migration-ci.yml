@@ -50,6 +50,9 @@ jobs:
       - name: TypeScript validation
         run: npm run typecheck
 
+      - name: Audit legacy action migration coverage
+        run: npm run coverage
+
       - name: Build web assets
         run: npm run build
 

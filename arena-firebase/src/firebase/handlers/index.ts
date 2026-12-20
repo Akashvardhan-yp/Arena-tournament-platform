@@ -10,6 +10,37 @@ const snake = (value: any): any => {
 };
 const id = (p: any, ...keys: string[]) => { for (const key of keys) if (p?.[key] != null) return Number(p[key]); return 0; };
 const data = (p: any) => JSON.stringify(snake(p || {}));
+
+/**
+ * Keep one client-generated key until the server confirms success. If a mobile
+ * network drops after the server commits, retrying reuses the same key so the
+ * backend can return the prior response instead of debiting the wallet twice.
+ */
+const withPendingIdempotencyKey = async <T>(scope: string, operation: (key: string) => Promise<T>): Promise<T> => {
+  const supplied = '';
+  const storageKey = 'arena_pending_idempotency_' + scope;
+  const makeKey = () => {
+    const random = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 14);
+    return 'arena-' + scope + '-' + random;
+  };
+  let key = makeKey();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      key = localStorage.getItem(storageKey) || key;
+      localStorage.setItem(storageKey, key);
+    }
+    const result = await operation(key);
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(storageKey) === key) {
+      localStorage.removeItem(storageKey);
+    }
+    return result;
+  } catch (error) {
+    // Preserve the key after failures; it is cleared only by a confirmed success.
+    throw error;
+  }
+};
 const get = async (path: string, key?: string) => { const r: any = await apiRequest(path); return key ? (r[key] ?? []) : r; };
 const post = (path: string, p: any = {}) => apiRequest(path, { method: 'POST', body: data(p) });
 const patch = (path: string, p: any = {}) => apiRequest(path, { method: 'PATCH', body: data(p) });
@@ -39,18 +70,23 @@ const bookTournament = async (p: any = {}) => {
 const site = () => get('site');
 const adminSite = () => get('admin/site');
 const adminOrPublic = async (key: string) => { try { const r: any = await adminSite(); return r[key] || []; } catch { const r: any = await site(); return r[key] || []; } };
-const sendWalletTransfer = async (p: any = {}) => apiRequest('wallet/transfers', {
-  method: 'POST',
-  headers: { 'Idempotency-Key': String(p.idempotencyKey || p.idempotency_key || p.clientRef || ('transfer-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10))) },
-  body: data({
+const sendWalletTransfer = async (p: any = {}) => {
+  const requestBody = {
     amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100),
     recipient_player_id: p.recipientPlayerId ?? p.recipient_player_id,
     recipient_username: p.recipientUsername ?? p.recipient_username,
     recipient_email: p.recipientEmail ?? p.recipient_email,
     referral_code: p.referralCode ?? p.referral_code,
     note: p.note,
-  }),
-});
+  };
+  const suppliedKey = p.idempotencyKey ?? p.idempotency_key ?? p.clientRef ?? p.client_ref;
+  if (suppliedKey) return apiRequest('wallet/transfers', { method: 'POST', headers: { 'Idempotency-Key': String(suppliedKey) }, body: data(requestBody) });
+  return withPendingIdempotencyKey('transfer', key => apiRequest('wallet/transfers', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: data(requestBody),
+  }));
+};
 const storeProductPayload = (p: any = {}) => ({
   ...p,
   price_paise: p.price_paise ?? Math.round(Number(p.price || 0) * 100),
@@ -194,7 +230,12 @@ const direct: Record<string, Handler> = {
   loadDailyQuestHistory: async () => get('rewards/daily/history', 'history'),
   loadWithdrawalEligibility: async () => { const r: any = await get('wallet/withdrawal-eligibility'); return [{ tier_key: r.tier_key, tier_name: r.tier_name, daily_amount_cap: r.daily_amount_cap_paise / 100, daily_request_cap: r.daily_request_cap, daily_used: r.daily_used_requests, daily_amount_used: r.daily_amount_used_paise / 100, daily_remaining_requests: r.daily_remaining_requests, daily_remaining_amount: r.daily_remaining_amount_paise / 100, can_withdraw: r.can_withdraw }]; },
   loadWalletDailyActivity: async () => { const tx: any[] = await get('wallet/transactions', 'transactions'); const days = Array.from({length:7},(_,i)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(6-i));return d;}); return days.map(d=>({day:d.toISOString().slice(0,10),total_amount:tx.filter(t=>new Date(String(t.created_at).replace(' ','T')+'Z').toDateString()===d.toDateString()).reduce((sum,t)=>sum+(Number(t.amount_paise)||0)/100,0)})); },
-  createWalletRequest: async p => { const key='wd-' + Date.now() + '-' + Math.random().toString(36).slice(2,8); return apiRequest('wallet/withdrawals',{method:'POST',headers:{'Idempotency-Key':key},body:JSON.stringify({amount_paise:p.amount_paise??Math.round(Number(p.amount||0)*100),upi_id:p.upiId||p.upi_id,name:p.name,email:p.gmail||p.email})}); },
+  createWalletRequest: async p => {
+    const payload = { amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100), upi_id: p.upiId || p.upi_id, name: p.name, email: p.gmail || p.email };
+    const suppliedKey = p.idempotencyKey ?? p.idempotency_key ?? p.clientRef ?? p.client_ref;
+    if (suppliedKey) return apiRequest('wallet/withdrawals', { method: 'POST', headers: { 'Idempotency-Key': String(suppliedKey) }, body: JSON.stringify(payload) });
+    return withPendingIdempotencyKey('withdrawal', key => apiRequest('wallet/withdrawals', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(payload) }));
+  },
   cancelWithdrawalRequest: async p => del('wallet/withdrawals/' + id(p,'transactionId','id')),
   createDepositRequest: async p => { const amount_paise=p.amount_paise??Math.round(Number(p.amount||0)*100); if(p.isManualUpi) return post('wallet/deposits',{amount_paise,payer_upi_id:p.payerUpiId||p.payer_upi_id,utr_number:p.utrNumber||p.utr_number,proof_url:p.proofUrl||p.proof_url}); return post('wallet/deposits/zapupi',{amount_paise}); },
   reviewDepositRequest: async p => post('admin/wallet/deposits/' + id(p,'id') + '/review', p),
@@ -203,7 +244,12 @@ const direct: Record<string, Handler> = {
   loadMonthlyDepositReport: async p => get('admin/reports/deposits?month=' + encodeURIComponent(String(p.monthStart || p.month || '').slice(0, 7)), 'report'),
   loadMonthlyDepositReportSummary: async p => { const r: any = await get('admin/reports/deposits/summary?month=' + encodeURIComponent(String(p.monthStart || p.month || '').slice(0, 7))); return [r.summary]; },
   loadMonthlyDepositReportExport: async p => get('admin/reports/deposits/export?month=' + encodeURIComponent(String(p.monthStart || p.month || '').slice(0, 7)), 'rows'),
-  recordCashDeposit: async p => apiRequest('admin/wallet/cash-deposits', { method: 'POST', headers: { 'Idempotency-Key': String(p.idempotencyKey || p.idempotency_key || ('cash-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8))) }, body: data({ user_id: p.userId ?? p.user_id, amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100), note: p.note, receipt_reference: p.receiptReference ?? p.receipt_reference }) }),
+  recordCashDeposit: async p => {
+    const payload = { user_id: p.userId ?? p.user_id, amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100), note: p.note, receipt_reference: p.receiptReference ?? p.receipt_reference };
+    const suppliedKey = p.idempotencyKey ?? p.idempotency_key ?? p.clientRef ?? p.client_ref;
+    if (suppliedKey) return apiRequest('admin/wallet/cash-deposits', { method: 'POST', headers: { 'Idempotency-Key': String(suppliedKey) }, body: data(payload) });
+    return withPendingIdempotencyKey('cash-deposit', key => apiRequest('admin/wallet/cash-deposits', { method: 'POST', headers: { 'Idempotency-Key': key }, body: data(payload) }));
+  },
   loadPendingDeposits: async p => get('admin/wallet/deposits' + (p?.status ? '?status='+encodeURIComponent(p.status) : ''), 'deposits'),
   loadAllPaymentGatewaySettings: async () => get('admin/wallet/payment-settings','settings'),
   createPaymentGatewaySetting: async p => post('admin/wallet/payment-settings',p),

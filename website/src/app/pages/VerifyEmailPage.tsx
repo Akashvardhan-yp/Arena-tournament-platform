@@ -1,10 +1,8 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import AppLogo from '@/app/components/AppLogo';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Input } from '@/components/ui/input';
-import { useEffect, useRef, useState } from 'react';
 import { arenaVerifyEmail } from '@/firebase/phpApi';
 
 function VerifyEmailPage() {

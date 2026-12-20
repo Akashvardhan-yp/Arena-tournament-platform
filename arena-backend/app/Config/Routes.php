@@ -12,6 +12,8 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->options('(:any)', static fn () => service('response')->setStatusCode(204));
     $routes->get('health','Health::index');
     $routes->get('site','Website::index');
+    $routes->post('media/images','Media::uploadImage',['filter'=>'api-auth']);
+    $routes->get('media/images/(:segment)','Media::showImage/$1');
     $routes->get('platform/terms','Website::platformTerms');
     $routes->get('admin/site/content-blocks','AdminWebsite::contentBlocks',['filter'=>'api-auth:website_management']);
     $routes->put('admin/site/content-blocks/(:segment)','AdminWebsite::updateContentBlock/$1',['filter'=>'api-auth:website_management']);

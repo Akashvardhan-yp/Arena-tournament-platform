@@ -1,4 +1,4 @@
-import { apiRequest } from '../phpApi';
+import { apiRequest, uploadArenaMediaImage } from '../phpApi';
 
 export type Ctx = { uid: string; email: string; emailVerified: boolean; createdAt: string; roles: string[]; staffPermissions: string[]; isAdmin: boolean };
 export type Handler = (params: any, ctx: Ctx) => Promise<any>;
@@ -100,6 +100,12 @@ const storeProductPayload = (p: any = {}) => ({
 });
 const storeVariantPayload = (p: any = {}) => ({ ...p, price_paise: p.price_paise ?? Math.round(Number(p.price || 0) * 100) });
 
+const uploadMediaImage = async (p: any = {}) => {
+  const file = p.file ?? p.image ?? p.blob;
+  if (!(file instanceof Blob)) throw new Error('Choose an image file first.');
+  return uploadArenaMediaImage(file, typeof p.fileName === 'string' ? p.fileName : undefined);
+};
+
 const purchaseCouponFromWallet = async (p: any = {}) => {
   const key = String(p.clientRef || p.client_ref || ('coupon-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)));
   return apiRequest('coupons/orders', {
@@ -115,6 +121,8 @@ const purchaseCouponFromWallet = async (p: any = {}) => {
 };
 
 const direct: Record<string, Handler> = {
+  uploadCreatorFeedImage: async p => uploadMediaImage(p),
+  uploadMediaPhoto: async p => uploadMediaImage(p),
   confirmAppVersion: async p => post('app-versions/' + id(p,'versionId','appVersionId','app_version_id') + '/confirm'),
   loadMyAppVersionConfirmation: async p => { const r: any = await get('app-versions/' + id(p,'versionId','appVersionId','app_version_id') + '/confirmation'); return r.confirmation ? [r.confirmation] : []; },
   loadMyProfile: async () => { const r: any = await get('profile/me'); return r.profile ? [{ ...r.profile, status: r.profile.account_status }] : []; },

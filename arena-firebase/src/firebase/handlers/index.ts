@@ -106,6 +106,27 @@ const uploadMediaImage = async (p: any = {}) => {
   return uploadArenaMediaImage(file, typeof p.fileName === 'string' ? p.fileName : undefined);
 };
 
+const createWalletStoreOrder = async (p: any = {}) => {
+  const addressId = Number(p.addressId ?? p.address_id ?? 0);
+  const inputItems = Array.isArray(p.items) ? p.items : [];
+  const items = inputItems.map((item: any) => ({
+    product_id: Number(item.productId ?? item.product_id ?? 0),
+    variant_id: Number(item.variantId ?? item.variant_id ?? 0) || null,
+    quantity: Number(item.quantity ?? 0),
+  }));
+  if (!addressId || !items.length || items.some((item: any) => !item.product_id || !Number.isInteger(item.quantity) || item.quantity < 1)) {
+    throw new Error('Select a shipping address and valid cart items.');
+  }
+  const suppliedKey = p.idempotencyKey ?? p.idempotency_key ?? p.clientRef ?? p.client_ref;
+  const operation = (key: string) => apiRequest('store/orders', {
+    method: 'POST',
+    headers: { 'Idempotency-Key': key },
+    body: data({ address_id: addressId, items }),
+  });
+  if (suppliedKey) return operation(String(suppliedKey));
+  return withPendingIdempotencyKey('store-order', operation);
+};
+
 const purchaseCouponFromWallet = async (p: any = {}) => {
   const key = String(p.clientRef || p.client_ref || ('coupon-' + Date.now() + '-' + Math.random().toString(36).slice(2, 10)));
   return apiRequest('coupons/orders', {
@@ -121,6 +142,7 @@ const purchaseCouponFromWallet = async (p: any = {}) => {
 };
 
 const direct: Record<string, Handler> = {
+  createStoreOrder: async p => createWalletStoreOrder(p),
   uploadCreatorFeedImage: async p => uploadMediaImage(p),
   uploadMediaPhoto: async p => uploadMediaImage(p),
   confirmAppVersion: async p => post('app-versions/' + id(p,'versionId','appVersionId','app_version_id') + '/confirm'),
@@ -230,7 +252,7 @@ const direct: Record<string, Handler> = {
   createMyConversation: async p => post('support/messages', { body: p.message || p.body || 'Hello, I need support.' }),
   deleteOldResolvedConversations: async () => del('admin/support/resolved-conversations'),
   loadEconomySettings: async () => { const r: any = await get('admin/economy-settings'); return r.settings ? [r.settings] : []; },
-  loadWalletBalance: async () => { const r: any = await get('wallet/summary'); return [{ balance: r.balance_paise / 100, deposit_balance: r.deposit_paise / 100, winnings_balance: r.winnings_paise / 100, bonus_balance: r.bonus_paise / 100, withdrawable: r.winnings_paise / 100 }]; },
+  loadWalletBalance: async () => { const r: any = await get('wallet/summary'); return [{ balance: r.balance_paise / 100, deposit_balance: r.deposit_paise / 100, winnings_balance: r.winnings_paise / 100, bonus_balance: r.bonus_paise / 100, spendable_balance: (r.deposit_paise + r.winnings_paise) / 100, withdrawable: r.winnings_paise / 100, live_money_enabled: r.live_money_enabled === true }]; },
   loadMyWalletTransfers: async () => get('wallet/transfers', 'transfers'),
   completeDueTransfers: async () => post('wallet/transfers/complete-due'),
   cancelTransferRequest: async p => del('wallet/transfers/' + id(p, 'transferId', 'transactionId', 'id')),

@@ -91,7 +91,7 @@ jobs:
 
           path = Path("android/app/build.gradle")
           source = path.read_text()
-          release_pattern = re.compile(r"(buildTypes\\s*\\{\\s*release\\s*\\{)")
+          release_pattern = re.compile(r"(buildTypes\s*\{\s*release\s*\{)")
           if not release_pattern.search(source):
               raise SystemExit("Could not locate the Android release build type; refusing to produce an unsigned public build.")
           if "signingConfigs {" not in source:
@@ -105,9 +105,9 @@ jobs:
                   }
               }
               """
-              source = source.replace("    buildTypes {", signing + "\\n    buildTypes {", 1)
+              source = source.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
           if "signingConfig signingConfigs.release" not in source:
-              source = release_pattern.sub(r"\\1\\n            signingConfig signingConfigs.release", source, count=1)
+              source = release_pattern.sub(r"\1\n            signingConfig signingConfigs.release", source, count=1)
           path.write_text(source)
           PY
           keytool -list -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null

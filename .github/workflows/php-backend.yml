@@ -212,23 +212,8 @@ jobs:
           CI_ENVIRONMENT: development
         run: |
           # Seed a verified smoke user, one address, one product and known wallet buckets.
-          IDS=$(php -r '
-          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
-          if ($db->connect_error) { fwrite(STDERR, $db->connect_error . PHP_EOL); exit(1); }
-          $user = $db->query("SELECT id FROM users WHERE email='''smoke@example.com'''")->fetch_assoc();
-          if (!$user) { fwrite(STDERR, "Smoke user missing" . PHP_EOL); exit(1); }
-          $uid = (int)$user["id"];
-          $profile = $db->query("SELECT id FROM player_profiles WHERE user_id={$uid}")->fetch_assoc();
-          if (!$profile) { fwrite(STDERR, "Smoke player profile missing" . PHP_EOL); exit(1); }
-          $pid = (int)$profile["id"];
-          $db->query("UPDATE users SET email_verified_at=NOW() WHERE id={$uid}");
-          $db->query("UPDATE wallet_accounts SET deposit_paise=5000,winnings_paise=3000,bonus_paise=9000 WHERE user_id={$uid}");
-          $db->query("INSERT INTO store_addresses (player_id,full_name,phone,line1,city,state,pincode,is_default) VALUES ({$pid},'''CI Store Smoke''','''9876543210''','''1 Test Road''','''Bengaluru''','''Karnataka''','''560001''',1)");
-          $addressId = (int)$db->insert_id;
-          $db->query("INSERT INTO store_products (name,price_paise,stock_quantity,out_of_stock,is_active) VALUES ('''CI Wallet Product''',2500,5,0,1)");
-          $productId = (int)$db->insert_id;
-          echo $addressId . " " . $productId;
-          ')
+          php -l tests/seed_store_order_ci.php
+          IDS=$(php tests/seed_store_order_ci.php)
           read -r ADDRESS_ID PRODUCT_ID <<< "$IDS"
           test "$ADDRESS_ID" -gt 0 && test "$PRODUCT_ID" -gt 0
 

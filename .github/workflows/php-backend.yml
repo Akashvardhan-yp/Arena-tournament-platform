@@ -207,6 +207,60 @@ jobs:
           cat /tmp/arena-health.json
           grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' /tmp/arena-health.json
 
+      - name: Test atomic wallet-first store checkout (CI-only money flag)
+        env:
+          CI_ENVIRONMENT: development
+        run: |
+          # Seed a verified smoke user, one address, one product and known wallet buckets.
+          IDS=$(php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          if ($db->connect_error) { fwrite(STDERR, $db->connect_error . PHP_EOL); exit(1); }
+          $user = $db->query("SELECT id FROM users WHERE email='''smoke@example.com'''")->fetch_assoc();
+          if (!$user) { fwrite(STDERR, "Smoke user missing" . PHP_EOL); exit(1); }
+          $uid = (int)$user["id"];
+          $profile = $db->query("SELECT id FROM player_profiles WHERE user_id={$uid}")->fetch_assoc();
+          if (!$profile) { fwrite(STDERR, "Smoke player profile missing" . PHP_EOL); exit(1); }
+          $pid = (int)$profile["id"];
+          $db->query("UPDATE users SET email_verified_at=NOW() WHERE id={$uid}");
+          $db->query("UPDATE wallet_accounts SET deposit_paise=5000,winnings_paise=3000,bonus_paise=9000 WHERE user_id={$uid}");
+          $db->query("INSERT INTO store_addresses (player_id,full_name,phone,line1,city,state,pincode,is_default) VALUES ({$pid},'''CI Store Smoke''','''9876543210''','''1 Test Road''','''Bengaluru''','''Karnataka''','''560001''',1)");
+          $addressId = (int)$db->insert_id;
+          $db->query("INSERT INTO store_products (name,price_paise,stock_quantity,out_of_stock,is_active) VALUES ('''CI Wallet Product''',2500,5,0,1)");
+          $productId = (int)$db->insert_id;
+          echo $addressId . " " . $productId;
+          ')
+          read -r ADDRESS_ID PRODUCT_ID <<< "$IDS"
+          test "$ADDRESS_ID" -gt 0 && test "$PRODUCT_ID" -gt 0
+
+          # Override the repository's default-off flag only inside this disposable CI test process.
+          ARENA_LIVE_MONEY_ENABLED=true php -S 127.0.0.1:8081 -t public public/index.php > /tmp/arena-store-api.log 2>&1 &
+          STORE_SERVER_PID=$!
+          trap 'kill "$STORE_SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8081/api/v1/health >/dev/null; then break; fi
+            sleep 1
+          done
+
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:8081/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"ArenaSmoke123!"}' | jq -r '.token')
+          test -n "$TOKEN" && test "$TOKEN" != "null"
+          ORDER_BODY="{\"address_id\":$ADDRESS_ID,\"items\":[{\"product_id\":$PRODUCT_ID,\"quantity\":1}]}"
+          FIRST_ORDER=$(curl -fsS -X POST http://127.0.0.1:8081/api/v1/store/orders -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-store-order-smoke-01' -d "$ORDER_BODY")
+          echo "$FIRST_ORDER" | jq -e '.success == true and .total_amount_paise == 2500'
+          ORDER_ID=$(echo "$FIRST_ORDER" | jq -r '.order_id')
+          SECOND_ORDER=$(curl -fsS -X POST http://127.0.0.1:8081/api/v1/store/orders -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-store-order-smoke-01' -d "$ORDER_BODY")
+          echo "$SECOND_ORDER" | jq -e --arg id "$ORDER_ID" '.success == true and (.order_id | tostring) == $id'
+          curl -fsS http://127.0.0.1:8081/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.deposit_paise == 2500 and .winnings_paise == 3000 and .bonus_paise == 9000'
+          php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $productId = (int)$argv[1]; $orderId = (int)$argv[2];
+          $product = $db->query("SELECT stock_quantity FROM store_products WHERE id={$productId}")->fetch_assoc();
+          $ledger = $db->query("SELECT COUNT(*) AS n FROM wallet_ledger WHERE reference_type='''store_order''' AND reference_id={$orderId}")->fetch_assoc();
+          if (!$product || (int)$product["stock_quantity"] !== 4 || (int)$ledger["n"] !== 1) {
+            fwrite(STDERR, "Wallet order retry changed stock or posted more than one ledger debit" . PHP_EOL);
+            exit(1);
+          }
+          ' "$PRODUCT_ID" "$ORDER_ID"
+
       - name: Validate production Docker deployment
         env:
           MYSQL_DATABASE: arena_league

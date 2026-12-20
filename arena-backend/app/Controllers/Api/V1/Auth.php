@@ -63,12 +63,37 @@ class Auth extends ResourceController
         return ($owner!=='' && hash_equals($owner,$email) && !$hasAdmin)?'admin':'player';
     }
 
+    /**
+     * Apply a cache-backed token bucket to sensitive authentication actions.
+     * The key hashes the IP and identity so raw emails/IPs are not stored in cache keys.
+     */
+    private function consumeAuthLimit(string $scope, string $identity, int $capacity, int $seconds): bool
+    {
+        $ip = $this->request->getIPAddress();
+        $key = 'arena-auth:' . hash('sha256', $scope . '|' . $ip . '|' . strtolower(trim($identity)));
+        return service('throttler')->check($key, $capacity, $seconds) === false;
+    }
+
+    private function authRateLimitResponse()
+    {
+        $retryAfter = max(1, (int) service('throttler')->getTokenTime());
+        return $this->response
+            ->setStatusCode(429)
+            ->setHeader('Retry-After', (string) $retryAfter)
+            ->setJSON([
+                'error' => 'too_many_attempts',
+                'message' => 'Too many attempts. Please wait before trying again.',
+                'retry_after_seconds' => $retryAfter,
+            ]);
+    }
+
     public function register()
     {
         $data=$this->request->getJSON(true)??[];
         $email=strtolower(trim((string)($data['email']??'')));
         $password=(string)($data['password']??'');
         $username=trim((string)($data['username']??''));
+        if ($this->consumeAuthLimit('register-ip', '', 10, 3600)) return $this->authRateLimitResponse();
         if(!filter_var($email,FILTER_VALIDATE_EMAIL) || strlen($password)<10 || strlen($password)>200 || !preg_match('/^[A-Za-z0-9_]{3,40}$/',$username)) return $this->failValidationErrors('Provide a valid email, a 10+ character password, and a 3-40 character username.');
         $db=db_connect();
         if($db->table('users')->where('email',$email)->countAllResults()>0) return $this->fail('An account with this email already exists.',409);
@@ -106,9 +131,15 @@ class Auth extends ResourceController
         $data=$this->request->getJSON(true)??[];
         $email=strtolower(trim((string)($data['email']??'')));
         $password=(string)($data['password']??'');
+        if ($this->consumeAuthLimit('login-ip', '', 100, 3600)) return $this->authRateLimitResponse();
         $db=db_connect();
         $user=$db->table('users')->where('email',$email)->get()->getRowArray();
-        if(!$user || $user['status']!=='active' || !password_verify($password,$user['password_hash'])) return $this->failUnauthorized('Email or password is incorrect.');
+        if(!$user || $user['status']!=='active' || !password_verify($password,$user['password_hash'])) {
+            if ($this->consumeAuthLimit('login-email', $email, 6, 900)) return $this->authRateLimitResponse();
+            return $this->failUnauthorized('Email or password is incorrect.');
+        }
+        $emailBucket = 'arena-auth:' . hash('sha256', 'login-email|' . $this->request->getIPAddress() . '|' . strtolower(trim($email)));
+        service('throttler')->remove($emailBucket);
         $profile=$db->table('player_profiles')->where('user_id',$user['id'])->get()->getRowArray();
         return $this->issueSession($user,$profile);
     }
@@ -117,6 +148,7 @@ class Auth extends ResourceController
     {
         $data=$this->request->getJSON(true)??[];
         $idToken=trim((string)($data['id_token']??''));
+        if ($this->consumeAuthLimit('google-ip', '', 30, 3600)) return $this->authRateLimitResponse();
         $clientId=trim((string)getenv('GOOGLE_WEB_CLIENT_ID'));
         if($idToken==='' || $clientId==='') return $this->fail('Google sign-in is not configured on the server.',503);
         try {
@@ -180,6 +212,7 @@ class Auth extends ResourceController
     public function resendVerification()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        if ($this->consumeAuthLimit('verification-resend', (string)$uid, 3, 3600)) return $this->authRateLimitResponse();
         $db=db_connect(); $user=$db->table('users')->where('id',$uid)->get()->getRowArray();
         if(!$user) return $this->failNotFound();
         if($user['email_verified_at']) return $this->respond(['success'=>true,'message'=>'Email is already verified.']);
@@ -190,6 +223,7 @@ class Auth extends ResourceController
     public function forgotPassword()
     {
         $email=strtolower(trim((string)(($this->request->getJSON(true)??[])['email']??'')));
+        if ($this->consumeAuthLimit('password-reset-ip', '', 20, 3600) || $this->consumeAuthLimit('password-reset-email', $email, 3, 3600)) return $this->authRateLimitResponse();
         if(!filter_var($email,FILTER_VALIDATE_EMAIL)) return $this->respond(['success'=>true,'message'=>'If the account exists, a password reset email will be sent.']);
         $db=db_connect(); $user=$db->table('users')->where('email',$email)->get()->getRowArray();
         if($user) {
@@ -212,6 +246,7 @@ class Auth extends ResourceController
     public function resetPassword()
     {
         $d=$this->request->getJSON(true)??[]; $token=trim((string)($d['token']??'')); $password=(string)($d['password']??'');
+        if ($this->consumeAuthLimit('password-reset-complete-ip', '', 10, 3600)) return $this->authRateLimitResponse();
         if(!preg_match('/^[a-fA-F0-9]{64}$/',$token) || strlen($password)<10 || strlen($password)>200) return $this->failValidationErrors('Provide a valid reset token and a 10+ character password.');
         $db=db_connect(); $row=$db->table('password_reset_tokens')->where('token_hash',hash('sha256',$token))->where('consumed_at',null)->where('expires_at >',date('Y-m-d H:i:s'))->get()->getRowArray();
         if(!$row) return $this->fail('Password reset token is invalid or expired.',400);

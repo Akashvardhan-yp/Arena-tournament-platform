@@ -9,10 +9,8 @@ COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 WORKDIR /var/www/arena
 
-COPY composer.json ./
-RUN composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
-
 COPY . .
+RUN composer install --no-dev --no-interaction --prefer-dist --no-progress --optimize-autoloader
 
 RUN mkdir -p writable/cache writable/logs writable/session writable/uploads \
     && chown -R www-data:www-data writable \

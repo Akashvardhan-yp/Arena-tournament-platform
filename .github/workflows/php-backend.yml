@@ -103,8 +103,8 @@ jobs:
           printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nWQAAAAASUVORK5CYII=' | base64 -d > /tmp/arena-upload.png
           MEDIA_JSON=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/media/images -H "Authorization: Bearer $TOKEN" -F 'file=@/tmp/arena-upload.png;type=image/png')
           echo "$MEDIA_JSON" | jq -e '.success == true and .content_type == "image/png" and .size_bytes > 0'
-          MEDIA_URL=$(echo "$MEDIA_JSON" | jq -r '.url')
-          curl -fsS "$MEDIA_URL" -o /tmp/arena-upload-readback.png
+          MEDIA_KEY=$(echo "$MEDIA_JSON" | jq -r '.key')
+          curl -fsS "http://127.0.0.1:8080/api/v1/media/images/$MEDIA_KEY" -o /tmp/arena-upload-readback.png
           cmp /tmp/arena-upload.png /tmp/arena-upload-readback.png
           printf '%s' '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' > /tmp/arena-upload.svg
           MEDIA_REJECT_STATUS=$(curl -sS -o /tmp/arena-upload-rejected.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/media/images -H "Authorization: Bearer $TOKEN" -F 'file=@/tmp/arena-upload.svg;type=image/svg+xml')

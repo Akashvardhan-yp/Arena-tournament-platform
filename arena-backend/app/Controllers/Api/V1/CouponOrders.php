@@ -36,7 +36,9 @@ class CouponOrders extends ResourceController
 
         $db=db_connect();
         $old=$db->table('idempotency_keys')->where('user_id',$uid)->where('idempotency_key',$key)->get()->getRowArray();
+        if($old && $old['operation']!=='coupon_order') return $this->fail('Idempotency key was already used for another operation.',409);
         if($old && $old['response_json']) return $this->respond(json_decode($old['response_json'],true));
+        if($old) return $this->fail('This coupon request is already being processed. Retry with the same key.',409);
 
         $brand=$db->table('coupon_brands')->where('id',$brandId)->where('is_active',1)->where('in_stock',1)->get()->getRowArray();
         if(!$brand) return $this->failNotFound('Coupon brand is inactive or out of stock.');
@@ -63,6 +65,15 @@ class CouponOrders extends ResourceController
             if(!$brandLocked) { $db->transRollback(); return $this->failNotFound('Coupon brand is inactive or out of stock.'); }
             $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
             if(!$wallet || $wallet['status']!=='active') { $db->transRollback(); return $this->fail('Wallet unavailable.',409); }
+            // Recheck after locking the wallet so simultaneous retries return
+            // the first committed response rather than attempting another debit.
+            $replayed=$db->query('SELECT operation,response_json FROM idempotency_keys WHERE user_id=? AND idempotency_key=? FOR UPDATE',[$uid,$key])->getRowArray();
+            if($replayed) {
+                $db->transRollback();
+                if($replayed['operation']!=='coupon_order') return $this->fail('Idempotency key was already used for another operation.',409);
+                if($replayed['response_json']) return $this->respond(json_decode($replayed['response_json'],true));
+                return $this->fail('This coupon request is already being processed. Retry with the same key.',409);
+            }
             $spendable=(int)$wallet['deposit_paise']+(int)$wallet['winnings_paise'];
             if($spendable<$charge) { $db->transRollback(); return $this->fail('Insufficient spendable wallet balance.',409); }
             $deposit=min((int)$wallet['deposit_paise'],$charge);

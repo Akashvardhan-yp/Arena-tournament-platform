@@ -72,7 +72,7 @@ Pull the reviewed migration branch, rebuild the API image, and run new migration
 
 ## Database backups
 
-Run `./scripts/backup-database.sh` from this folder to create a permission-restricted compressed SQL backup. Schedule it daily with the server's cron service, copy backups to a separate encrypted off-site location, and rehearse restoring one before launch. A backup stored only on the same VPS does not protect against server or disk loss.
+Run `sh ./scripts/backup-database.sh` from this folder to create a permission-restricted compressed SQL backup. Schedule it daily with the server's cron service, copy backups to a separate encrypted off-site location, and rehearse restoring one before launch. A backup stored only on the same VPS does not protect against server or disk loss.
 
 ## Not yet production-approved
 

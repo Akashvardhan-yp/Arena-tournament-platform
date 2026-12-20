@@ -9,7 +9,7 @@ class AddPartnerVideoRemovalAudit extends Migration
     {
         $this->db->query("ALTER TABLE partner_program_videos
             MODIFY COLUMN status VARCHAR(32) NOT NULL DEFAULT 'pending',
-            ADD COLUMN removed_by BIGINT UNSIGNED NULL AFTER reviewed_at,
+            ADD COLUMN removed_by BIGINT UNSIGNED NULL AFTER status,
             ADD COLUMN removed_reason VARCHAR(2000) NULL AFTER removed_by,
             ADD COLUMN removed_at DATETIME NULL AFTER removed_reason,
             ADD CONSTRAINT fk_partner_video_removed_by

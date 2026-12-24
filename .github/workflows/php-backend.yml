@@ -271,9 +271,11 @@ jobs:
           MYSQL_USER: arena_app
           MYSQL_PASSWORD: arena_test_password
           MYSQL_ROOT_PASSWORD: root_test_password
+          ARENA_API_DOMAIN: api.example.test
         run: |
           docker compose version
           docker compose --env-file .env -f docker-compose.production.yml config --quiet
+          docker run --rm -e ARENA_API_DOMAIN="$ARENA_API_DOMAIN" -v "$PWD/docker/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
           docker build --pull -t arena-league-api:ci .
           # Exercise the actual PHP-FPM + private MySQL + Nginx stack, not only the image build.
           sed -i 's/database.default.hostname = 127.0.0.1/database.default.hostname = mysql/' .env

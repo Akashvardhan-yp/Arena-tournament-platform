@@ -110,6 +110,7 @@ jobs:
           MEDIA_REJECT_STATUS=$(curl -sS -o /tmp/arena-upload-rejected.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/media/images -H "Authorization: Bearer $TOKEN" -F 'file=@/tmp/arena-upload.svg;type=image/svg+xml')
           test "$MEDIA_REJECT_STATUS" = "400"
           curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 0 and .deposit_paise == 0 and .winnings_paise == 0 and .bonus_paise == 0'
+          curl -fsS http://127.0.0.1:8080/api/v1/wallet/transactions -H "Authorization: Bearer $TOKEN" | jq -e '.transactions | type == "array"'
           # Verify all prize leaderboard scopes and authenticated rank endpoint.
           curl -fsS 'http://127.0.0.1:8080/api/v1/leaderboard/prizes?scope=all-time' | jq -e '.players | type == "array"'
           curl -fsS 'http://127.0.0.1:8080/api/v1/leaderboard/prizes?scope=today' | jq -e '.scope == "today" and (.players | type == "array")'
@@ -142,6 +143,7 @@ jobs:
           test -n "$TOURNAMENT_ID" && test "$TOURNAMENT_ID" != "null"
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-book-0001' -d '{"slot_numbers":[1,2],"in_game_names":["SmokeOne","SmokeTwo"],"team_name":"Smoke Team"}' | jq -e '.success == true and (.registration.slot_numbers | length == 2)'
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-book-0001' -d '{"slot_numbers":[1,2],"in_game_names":["SmokeOne","SmokeTwo"],"team_name":"Smoke Team"}' | jq -e '.success == true'
+          curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/registrations" -H "Authorization: Bearer $TOKEN" | jq -e '.registrations | length == 1 and .[0].player_id > 0'
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/hold-slots" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"slot_numbers":[3]}' | jq -e '.success == true'
           curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.is_registered == true and .room_visible == false'
           # Keep money features blocked by default even when a user has a balance.
@@ -186,6 +188,8 @@ jobs:
           STAFF_APPROVAL_STATUS=$(curl -sS -o /tmp/arena-staff-approvals.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/coupons/orders -H "Authorization: Bearer $STAFF_TOKEN" || true)
           if [ "$STAFF_APPROVAL_STATUS" != "200" ]; then echo "Staff wallet-approvals API returned $STAFF_APPROVAL_STATUS"; cat /tmp/arena-staff-approvals.json 2>/dev/null || true; cat /tmp/arena-api.log; exit 1; fi
           jq -e 'has("orders")' /tmp/arena-staff-approvals.json
+          curl -fsS http://127.0.0.1:8080/api/v1/admin/wallet/requests -H "Authorization: Bearer $STAFF_TOKEN" | jq -e '.requests | type == "array"'
+          curl -fsS http://127.0.0.1:8080/api/v1/admin/wallet/deposits -H "Authorization: Bearer $STAFF_TOKEN" | jq -e '.deposits | type == "array"'
           DENIED_STATUS=$(curl -sS -o /tmp/arena-staff-denied.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/players -H "Authorization: Bearer $STAFF_TOKEN" || true)
           echo "Staff without users permission received HTTP $DENIED_STATUS"
           if [ "$DENIED_STATUS" != "403" ]; then cat /tmp/arena-staff-denied.json; cat /tmp/arena-api.log; exit 1; fi

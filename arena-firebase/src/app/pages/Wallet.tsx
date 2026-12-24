@@ -388,7 +388,7 @@ export default function WalletPage() {
                     variant="ghost"
                     className="mt-1 h-6 gap-1 px-1.5 text-xs text-red-500 hover:text-red-600"
                     disabled={cancelling}
-                    onClick={() => handleCancel(t.id)}
+                    onClick={() => handleCancel(t.withdrawal_request_id ?? t.id)}
                   >
                     <XCircle className="h-3 w-3" /> Cancel
                   </Button>

@@ -284,7 +284,7 @@ class Tournaments extends ResourceController
                 $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['deposit_paise'=>$newDeposit,'winnings_paise'=>$newWinnings,'bonus_paise'=>$newBonus]);
             }
             if($totalCoins>0) {
-                $coinBalance=(int)($db->query('SELECT COALESCE(SUM(amount),0) AS balance FROM coin_transactions WHERE player_id=?',[(int)$profile['id']])->getRowArray()['balance']??0);
+                $coinBalance=(int)($db->query('SELECT COALESCE(SUM(amount),0) AS balance FROM coin_transactions WHERE player_id=? AND (expires_at IS NULL OR expires_at>NOW())',[(int)$profile['id']])->getRowArray()['balance']??0);
                 if($coinBalance<$totalCoins) { $db->transRollback(); return $this->fail('Insufficient coins for this Sunday Special entry.',409); }
                 $passLimit=$db->query("SELECT p.sunday_special_join_cap FROM arena_pass_subscriptions s JOIN arena_pass_plans p ON p.id=s.plan_id WHERE s.player_id=? AND s.status='active' AND s.current_period_end>NOW() ORDER BY s.id DESC LIMIT 1",[(int)$profile['id']])->getRowArray();
                 $joinCap=(int)($passLimit['sunday_special_join_cap']??0);

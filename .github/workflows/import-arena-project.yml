@@ -479,7 +479,7 @@ jobs:
           if not gradle.is_file():
               raise SystemExit("Android app/build.gradle missing after Capacitor sync")
           source = gradle.read_text()
-          code = int(os.environ.get("GITHUB_RUN_NUMBER", "1"))
+          code = max(184, int(os.environ.get("GITHUB_RUN_NUMBER", "184")))
           source, code_count = re.subn(r"versionCode\s+\d+", f"versionCode {code}", source, count=1)
           source, name_count = re.subn(r'versionName\s+"[^"]+"', f'versionName "1.0.{code}"', source, count=1)
           if code_count != 1 or name_count != 1:

@@ -4,7 +4,7 @@
 
 The legacy Firebase application remains the feature source of truth during migration. The existing source contains approximately 307 TypeScript action files and a legacy PostgreSQL-oriented SQL snapshot. The checked-in action coverage report is partial; it is not proof that all remaining actions have been ported.
 
-The new CodeIgniter API is an incremental migration. The existing React/Capacitor app and public website have not yet been switched to it.
+The new CodeIgniter API is an incremental migration. On this branch, both the React/Capacitor app and public website are wired through PHP API adapters (`src/firebase/phpApi.ts` and the matching website adapter) that preserve existing screens while routing supported actions to CodeIgniter. This does not mean the API is deployed or that all legacy features have reached parity.
 
 ## Migration sequence
 
@@ -31,7 +31,7 @@ The new CodeIgniter API is an incremental migration. The existing React/Capacito
 | Wallet APIs | Balance and ledger reads; manual UPI deposit requests; winnings-only withdrawal reservation; cancellation window; admin/staff approval and rejection; manual redeem-code workflow |
 | Payment code | Admin-managed gateway settings with encrypted provider key; ZapUPI order creation and provider status re-check; webhook event idempotency. This is not provider-certified or live-ready |
 | Commerce/community/CMS | Initial MySQL schema exists for store, coupons, Arena Pass, quests, giveaways, community, polls, creator feed, partner/video hub, support and website CMS; corresponding API handlers and frontend integration remain to be ported |
-| Android/website | Existing Firebase React/Capacitor app and public website are preserved; they are not yet switched to the CodeIgniter API |
+| Android/website | Existing React/Capacitor app and public website are wired to CodeIgniter through PHP API adapters on this branch; production API hosting, remaining feature parity, device QA and cutover are still outstanding |
 | Legacy data import | Not implemented; no Firebase production data has been moved |
 
 ## Safety gates

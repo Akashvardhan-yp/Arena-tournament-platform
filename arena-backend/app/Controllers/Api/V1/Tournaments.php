@@ -64,11 +64,19 @@ class Tournaments extends ResourceController
 
     public function index()
     {
-        $rows=db_connect()->table('tournaments t')
-            ->select('t.id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.max_participants,t.registered_count,t.start_time,t.end_time,t.is_featured,t.is_igl,g.name AS game_name,m.name AS mode_name,m.team_size')
+        $db=db_connect();
+        $builder=$db->table('tournaments t')
+            ->select('t.id,t.game_id,t.mode_id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.max_participants,t.registered_count,t.rules,t.banner_url,t.start_time,t.end_time,t.is_featured,t.is_igl,t.category,t.is_sunday_special,t.entry_coins,t.arena_pass_eligible,t.arena_pass_early_access,t.per_kill_amount_paise,t.team_size_override,g.name AS game_name,g.slug AS game_slug,g.icon_url AS game_icon_url,m.name AS mode_name,m.team_size,m.mode_type')
             ->join('games g','g.id=t.game_id')->join('game_modes m','m.id=t.mode_id','left')
-            ->whereIn('t.status',['upcoming','registration_open','full','live'])
-            ->orderBy('t.start_time','ASC')->limit(100)->get()->getResultArray();
+            ->whereIn('t.status',['upcoming','registration_open','full','live','completed','cancelled']);
+        $gameId=(int)$this->request->getGet('game_id');
+        $modeId=(int)$this->request->getGet('mode_id');
+        $status=trim((string)$this->request->getGet('status'));
+        if($gameId>0) $builder->where('t.game_id',$gameId);
+        if($modeId>0) $builder->where('t.mode_id',$modeId);
+        if($status==='upcoming') $builder->whereIn('t.status',['upcoming','registration_open','full']);
+        elseif(in_array($status,['live','completed','cancelled'],true)) $builder->where('t.status',$status);
+        $rows=$builder->orderBy('t.start_time','ASC')->limit(300)->get()->getResultArray();
         return $this->respond(['tournaments'=>$rows]);
     }
 
@@ -77,7 +85,7 @@ class Tournaments extends ResourceController
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
         $db=db_connect();
-        $t=$db->table('tournaments t')->select('t.*,g.name AS game_name,m.name AS mode_name,m.team_size')
+        $t=$db->table('tournaments t')->select('t.*,g.name AS game_name,g.slug AS game_slug,g.icon_url AS game_icon_url,m.name AS mode_name,m.team_size,m.mode_type')
             ->join('games g','g.id=t.game_id')->join('game_modes m','m.id=t.mode_id','left')
             ->where('t.id',(int)$id)->get()->getRowArray();
         if(!$t) return $this->failNotFound('Tournament not found.');

@@ -72,7 +72,7 @@ class AdminArenaPass extends ResourceController
         $months=(int)($d['duration_months']??$d['months']??$duration['duration_months']);
         $price=(int)($d['price_paise']??round((float)($d['price']??($duration['price_paise']/100))*100));
         $discount=(float)($d['discount_percent']??$d['discountPercent']??$duration['discount_percent']??0);
-        if($months<1 || $months>36 || $price<0 || $discount<0 || $discount>100) return $this->failValidationErrors('Enter a valid duration, price and discount.');
+        if(!in_array($months,[1,3,6,12],true) || $price<0 || $discount<0 || $discount>100) return $this->failValidationErrors('Enter a valid duration, price and discount.');
         $row=[
             'duration_months'=>$months,
             'price_paise'=>$price,
@@ -91,7 +91,7 @@ class AdminArenaPass extends ResourceController
     {
         $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[]; $months=(int)($d['duration_months']??0); $price=(int)($d['price_paise']??0);
-        if($months<1 || $months>12 || $price<1) return $this->failValidationErrors('Duration must be 1-12 months and price must be positive.');
+        if(!in_array($months,[1,3,6,12],true) || $price<1) return $this->failValidationErrors('Duration must be 1-12 months and price must be positive.');
         $db=db_connect();
         $db->query('INSERT INTO arena_pass_plan_durations (plan_id,duration_months,price_paise,is_active) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE price_paise=VALUES(price_paise),is_active=VALUES(is_active)',[(int)$planId,$months,$price,empty($d['is_active'])?0:1]);
         return $this->respond(['success'=>true]);

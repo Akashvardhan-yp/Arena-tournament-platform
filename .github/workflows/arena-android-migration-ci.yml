@@ -110,7 +110,7 @@ jobs:
                   value=f'android:{name}="@mipmap/{res}"'
                   attrs=re.sub(pattern,value,attrs) if re.search(pattern,attrs) else attrs+" "+value
               return "<application"+attrs+">"
-          source,count=re.subn(r"<application\\b([^>]*)>",patch,source,count=1)
+          source,count=re.subn(r"<application\b([^>]*)>",patch,source,count=1)
           if count!=1 or '@mipmap/ic_launcher' not in source:
               raise SystemExit("Could not set Arena League launcher icon")
           manifest.write_text(source)
@@ -133,7 +133,7 @@ jobs:
                       getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
                   }
               }"""
-              source=re.sub(r"public class MainActivity extends BridgeActivity\\s*\\{\\s*\\}",lambda _:replacement,source)
+              source=re.sub(r"public class MainActivity extends BridgeActivity\s*\{\s*\}",lambda _:replacement,source)
               if "FLAG_SECURE" not in source: raise SystemExit("Could not enable FLAG_SECURE")
               p.write_text(source)
           PY

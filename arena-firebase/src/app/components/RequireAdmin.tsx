@@ -1,46 +1,51 @@
 import { useState } from 'react';
 import { Link, Outlet, useLocation } from 'react-router-dom';
-import { sendEmailVerification } from 'firebase/auth';
 import { ShieldAlert } from 'lucide-react';
 import { useUser } from '@arena/firebase-data';
-import { auth } from '@/firebase/config';
+import { apiRequest } from '@/firebase/phpApi';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
-
-const OWNER_ADMIN_EMAIL = 'akashvardhan2006@gmail.com';
 
 export default function RequireAdmin() {
   const user = useUser();
   const location = useLocation();
   const [sending, setSending] = useState(false);
-  const isAdmin = !!user && (
-    (user.emailVerified && user.roles?.some(role => ['admin', 'moderator'].includes(role.toLowerCase())))
-    || (user.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL && user.emailVerified)
-  );
+  const isAdmin = !!user && !!user.emailVerified
+    && user.roles?.some(role => role.toLowerCase() === 'admin');
+
   const path = location.pathname;
   const requiredPermission =
     path === '/admin' ? 'dashboard'
-    : path.startsWith('/admin/games') || path.startsWith('/admin/game-modes') ? 'games'
-    : path.startsWith('/admin/tournaments') ? 'tournaments'
-    : path.startsWith('/admin/tournament-schedules') ? 'tournament_schedules'
+    : path.startsWith('/admin/games') || path.startsWith('/admin/game-modes') ? 'game'
+    : path.startsWith('/admin/tournaments') ? 'tournament'
+    : path.startsWith('/admin/tournament-schedules') ? 'tournament_schedule'
     : path.startsWith('/admin/users') ? 'users'
     : path.startsWith('/admin/wallet') ? 'wallet_approvals'
-    : path.startsWith('/admin/community') ? 'community'
+    : path.startsWith('/admin/community') || path.startsWith('/admin/giveaways') ? 'community'
+    : path.startsWith('/admin/partner-program') ? 'partner_program'
+    : path.startsWith('/admin/affiliate') ? 'video_hub'
+    : path.startsWith('/admin/support') ? 'support'
+    : path.startsWith('/admin/landing') || path.startsWith('/admin/content')
+      || path.startsWith('/admin/platform-terms') || path.startsWith('/admin/app-updates')
+      || path.startsWith('/admin/social-media') ? 'website_management'
     : null;
-  const hasStaffPermission = !!user?.emailVerified && !!requiredPermission && !!user?.staffPermissions?.includes(requiredPermission);
+  const hasStaffPermission = !!user?.emailVerified && !!requiredPermission
+    && !!user?.staffPermissions?.includes(requiredPermission);
 
   if (isAdmin || hasStaffPermission) return <Outlet />;
 
-  const needsVerification = user?.email?.trim().toLowerCase() === OWNER_ADMIN_EMAIL && !user.emailVerified;
+  const needsVerification = !!user && user.roles?.some(role => role.toLowerCase() === 'admin')
+    && !user.emailVerified;
   const resendVerification = async () => {
-    if (!auth.currentUser) return;
     setSending(true);
     try {
-      await sendEmailVerification(auth.currentUser);
+      await apiRequest('auth/resend-verification', { method: 'POST' });
       toast.success('Verification email sent. Open it, then return to the app.');
     } catch (error: any) {
       toast.error(error?.message || 'Could not send verification email.');
-    } finally { setSending(false); }
+    } finally {
+      setSending(false);
+    }
   };
 
   return (

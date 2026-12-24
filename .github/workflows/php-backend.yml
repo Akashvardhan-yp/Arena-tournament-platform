@@ -222,11 +222,16 @@ jobs:
           # A gateway deposit must never be credited by an admin/staff manual approval.
           GATEWAY_DEPOSIT_ID=$(php -r '
           $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
-          $user = $db->query("SELECT id FROM users WHERE email=\\\'smoke@example.com\\\'")->fetch_assoc();
+          $lookup = $db->prepare("SELECT id FROM users WHERE email=?");
+          $email = "smoke@example.com"; $lookup->bind_param("s", $email); $lookup->execute();
+          $user = $lookup->get_result()->fetch_assoc();
           if (!$user) { fwrite(STDERR, "Smoke admin user missing" . PHP_EOL); exit(1); }
           $uid = (int)$user["id"];
-          $db->query("UPDATE users SET role=\\\'admin\\\' WHERE id={$uid}");
-          $db->query("INSERT INTO deposit_requests (user_id,amount_paise,net_amount_paise,method,status,gateway_provider,gateway_order_id) VALUES ({$uid},500,500,\\\'gateway\\\',\\\'pending\\\',\\\'zapupi\\\',\\\'ci-manual-gateway-block\\\')");
+          $promote = $db->prepare("UPDATE users SET role=? WHERE id=?");
+          $role = "admin"; $promote->bind_param("si", $role, $uid); $promote->execute();
+          $insert = $db->prepare("INSERT INTO deposit_requests (user_id,amount_paise,net_amount_paise,method,status,gateway_provider,gateway_order_id) VALUES (?,500,500,?,?,?,?)");
+          $method = "gateway"; $status = "pending"; $provider = "zapupi"; $order = "ci-manual-gateway-block";
+          $insert->bind_param("issss", $uid, $method, $status, $provider, $order); $insert->execute();
           echo $db->insert_id;
           ')
           test "$GATEWAY_DEPOSIT_ID" -gt 0

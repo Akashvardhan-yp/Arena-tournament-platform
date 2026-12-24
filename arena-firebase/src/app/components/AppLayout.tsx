@@ -51,10 +51,10 @@ const playerNav = [
 const adminNav: Array<{ to: string; label: string; icon: typeof LayoutDashboard; end?: boolean; permission?: string; adminOnly?: boolean }> = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true, permission: 'dashboard' },
   { to: '/admin/staff', label: 'Staff Management', icon: UserCog, adminOnly: true },
-  { to: '/admin/games', label: 'Games', icon: Gamepad2, permission: 'games' },
+  { to: '/admin/games', label: 'Games', icon: Gamepad2, permission: 'game' },
   { to: '/admin/game-modes', label: 'Game Modes', icon: ListTree, permission: 'games' },
-  { to: '/admin/tournaments', label: 'Tournaments', icon: Swords, permission: 'tournaments' },
-  { to: '/admin/tournament-schedules', label: 'Tournament Schedules', icon: CalendarClock, permission: 'tournament_schedules' },
+  { to: '/admin/tournaments', label: 'Tournaments', icon: Swords, permission: 'tournament' },
+  { to: '/admin/tournament-schedules', label: 'Tournament Schedules', icon: CalendarClock, permission: 'tournament_schedule' },
   { to: '/admin/users', label: 'Users', icon: Users, permission: 'users' },
   { to: '/admin/wallet', label: 'Wallet Approvals', icon: Wallet, permission: 'wallet_approvals' },
   { to: '/admin/payment-settings', label: 'Payment Settings', icon: QrCode },
@@ -86,8 +86,7 @@ export default function AppLayout() {
   const user = useUser();
   const navigate = useNavigate();
   const isAdmin = !!user && (
-    (user.emailVerified && user.roles?.some(r => ['admin', 'moderator'].includes(r.toLowerCase())))
-    || (user.email?.trim().toLowerCase() === 'akashvardhan2006@gmail.com' && user.emailVerified)
+    (user.emailVerified && user.roles?.some(r => r.toLowerCase() === 'admin'))
   );
   const staffPermissions = user?.staffPermissions ?? [];
   const isStaff = !isAdmin && !!user?.emailVerified && staffPermissions.length > 0;

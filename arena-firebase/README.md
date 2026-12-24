@@ -51,3 +51,6 @@ The Android debug artifact is for QA and installation testing. It is not a Play 
 6. **Operations:** configure production backups, logs, monitoring, HTTPS, database access restrictions, and a tested restore procedure.
 
 A green CI run proves only the workflows and tests that ran. It does not prove the backend is deployed, a payment provider is approved, Google Sign-In works on a physical device, or the app is ready for public launch.
+## Release verification status
+
+The migration Android workflow can be run from GitHub Actions or by pushing a change under this directory. Its debug APK is a QA artifact only. The workflow sets the Android version code to at least 184 and applies the Arena League launcher icon and secure-window setting. A Play Store/public release still requires the permanent signing keystore, matching OAuth fingerprints, a configured production API origin, and physical-device sign-in/session tests. Do not distribute the debug artifact as the public release. The PHP API must be deployed and health-checked before a production app build is published.

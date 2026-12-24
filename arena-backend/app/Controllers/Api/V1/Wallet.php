@@ -355,7 +355,8 @@ class Wallet extends ResourceController
     public function transactions()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
-        $rows=db_connect()->table('wallet_ledger')->where('user_id',$uid)->orderBy('id','DESC')->limit(100)->get()->getResultArray();
+        $rows=db_connect()->query("SELECT l.id, CASE WHEN w.id IS NOT NULL THEN w.id ELSE l.id END AS id, l.entry_type AS type, ABS(l.amount_paise) AS amount_paise, l.created_at, COALESCE(w.status,d.status,t.status,CASE WHEN l.entry_type='withdrawal' THEN 'pending' ELSE 'approved' END) AS status, w.payout_method,w.upi_id,w.email AS gmail,w.redeem_code,w.cancellable_until,d.method AS deposit_method,d.utr_number,d.payer_upi_id, CASE WHEN t.sender_user_id=? THEN rp.username ELSE sp.username END AS counterparty_username FROM wallet_ledger l LEFT JOIN withdrawal_requests w ON l.reference_type='withdrawal_request' AND l.reference_id=w.id LEFT JOIN deposit_requests d ON l.reference_type='deposit_request' AND l.reference_id=d.id LEFT JOIN wallet_transfers t ON l.reference_type='wallet_transfer' AND l.reference_id=t.id LEFT JOIN player_profiles sp ON sp.user_id=t.sender_user_id LEFT JOIN player_profiles rp ON rp.user_id=t.recipient_user_id WHERE l.user_id=? ORDER BY l.id DESC LIMIT 100",[$uid,$uid])->getResultArray();
+        foreach($rows as &$row) { if(!empty($row['payer_upi_id'])) $row['upi_id']=$row['payer_upi_id']; unset($row['payer_upi_id']); }
         return $this->respond(['transactions'=>$rows]);
     }
 
@@ -406,11 +407,13 @@ class Wallet extends ResourceController
         $data=$this->request->getJSON(true)??[];
         $amount=(int)($data['amount_paise']??0);
         $upi=trim((string)($data['upi_id']??''));
+        $payoutMethod=($data['payout_method']??'upi')==='redeem_code'?'redeem_code':'upi';
         $name=trim((string)($data['name']??''));
         $email=strtolower(trim((string)($data['email']??'')));
         $key=trim($this->request->getHeaderLine('Idempotency-Key'));
         if(strlen($key)<8 || strlen($key)>100) return $this->failValidationErrors('Idempotency-Key header (8-100 characters) is required.');
-        if($amount<1 || !preg_match('/^[\w.\-]{2,256}@[\w]{2,64}$/',$upi) || strlen($name)<2 || strlen($name)>100 || !filter_var($email,FILTER_VALIDATE_EMAIL)) return $this->failValidationErrors('Enter a valid amount, UPI ID, name and email.');
+        $validPayoutDetails=$payoutMethod==='upi'?preg_match('/^[\\w.\\-]{2,256}@[\\w]{2,64}$/',$upi):filter_var($email,FILTER_VALIDATE_EMAIL);
+        if($amount<1 || !$validPayoutDetails || strlen($name)<2 || strlen($name)>100 || !filter_var($email,FILTER_VALIDATE_EMAIL)) return $this->failValidationErrors('Enter a valid amount, payout details, name and email.');
         $db=db_connect();
         $old=$db->table('idempotency_keys')->where('user_id',$uid)->where('idempotency_key',$key)->get()->getRowArray();
         if($old && $old['response_json']) return $this->respond(json_decode($old['response_json'],true));
@@ -426,7 +429,7 @@ class Wallet extends ResourceController
             $newWinnings=(int)$wallet['winnings_paise']-$amount;
             $newTotal=(int)$wallet['deposit_paise']+$newWinnings+(int)$wallet['bonus_paise'];
             $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['winnings_paise'=>$newWinnings]);
-            $db->table('withdrawal_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'fee_paise'=>$fee,'net_amount_paise'=>$amount-$fee,'payout_method'=>'upi','upi_id'=>$upi,'player_name'=>$name,'email'=>$email,'status'=>'pending','cancellable_until'=>date('Y-m-d H:i:s',time()+(int)$economy['withdrawal_cancel_minutes']*60)]);
+            $db->table('withdrawal_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'fee_paise'=>$fee,'net_amount_paise'=>$amount-$fee,'payout_method'=>$payoutMethod,'upi_id'=>$payoutMethod==='upi'?$upi:null,'player_name'=>$name,'email'=>$email,'status'=>'pending','cancellable_until'=>date('Y-m-d H:i:s',time()+(int)$economy['withdrawal_cancel_minutes']*60)]);
             $requestId=(int)$db->insertID();
             $db->table('wallet_ledger')->insert(['wallet_account_id'=>$wallet['id'],'user_id'=>$uid,'entry_type'=>'withdrawal','amount_paise'=>-$amount,'balance_after_paise'=>$newTotal,'deposit_delta_paise'=>0,'winnings_delta_paise'=>-$amount,'bonus_delta_paise'=>0,'reference_type'=>'withdrawal_request','reference_id'=>$requestId,'idempotency_key'=>'wr:'.hash('sha256',$key),'description'=>'Manual withdrawal request reserved from winnings']);
             $payload=['id'=>$requestId,'status'=>'pending','message'=>'Withdrawal request submitted for manual admin processing.'];

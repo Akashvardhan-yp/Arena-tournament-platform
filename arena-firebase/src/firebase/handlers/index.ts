@@ -122,6 +122,7 @@ const storeProductPayload = (p: any = {}) => ({
   original_price_paise: p.original_price_paise ?? (p.originalPrice == null && p.original_price == null ? null : Math.round(Number(p.originalPrice ?? p.original_price) * 100)),
   gallery_urls: p.gallery_urls ?? (Array.isArray(p.galleryUrls) ? JSON.stringify(p.galleryUrls) : p.galleryUrls),
 });
+const apiFlag = (value: any) => value === true || value === 1 || value === '1';
 const mapTournament = (row: any) => ({
   ...row,
   status: ['registration_open', 'full'].includes(row.status) ? 'upcoming' : row.status,
@@ -131,11 +132,11 @@ const mapTournament = (row: any) => ({
   max_participants: Number(row.max_participants ?? 0),
   registered_count: Number(row.registered_count ?? 0),
   entry_coins: Number(row.entry_coins ?? 0),
-  is_featured: Boolean(row.is_featured),
-  is_igl: Boolean(row.is_igl),
-  is_sunday_special: Boolean(row.is_sunday_special),
-  arena_pass_eligible: Boolean(row.arena_pass_eligible),
-  arena_pass_early_access: Boolean(row.arena_pass_early_access),
+  is_featured: apiFlag(row.is_featured),
+  is_igl: apiFlag(row.is_igl),
+  is_sunday_special: apiFlag(row.is_sunday_special),
+  arena_pass_eligible: apiFlag(row.arena_pass_eligible),
+  arena_pass_early_access: apiFlag(row.arena_pass_early_access),
   category: row.category || (row.is_igl ? 'igl' : row.is_sunday_special ? 'sunday_special' : 'regular'),
   team_size_override: row.team_size_override == null ? null : Number(row.team_size_override),
 });

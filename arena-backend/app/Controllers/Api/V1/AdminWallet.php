@@ -91,7 +91,11 @@ class AdminWallet extends ResourceController
             $code=null;
             if($approve) {
                 // Manual redemption only. No API or automated payout is triggered.
-                $code=strtoupper(bin2hex(random_bytes(6)));
+                $code=strtoupper(trim((string)($data['redeem_code']??'')));
+                if(($request['payout_method']??'upi')==='redeem_code') {
+                    if(!preg_match('/^[A-Z0-9]{6,32}$/',$code)) { $db->transRollback(); return $this->failValidationErrors('Enter a valid 6-32 character redeem code.'); }
+                    if($db->table('withdrawal_requests')->where('redeem_code',$code)->countAllResults()>0) { $db->transRollback(); return $this->fail('This redeem code has already been used.',409); }
+                } else { $code=null; }
                 $db->table('withdrawal_requests')->where('id',(int)$id)->update(['status'=>'approved','redeem_code'=>$code,'reviewed_by'=>$admin,'reviewed_at'=>date('Y-m-d H:i:s')]);
             } else {
                 $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[(int)$request['user_id']])->getRowArray();
@@ -436,14 +440,16 @@ class AdminWallet extends ResourceController
         if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Manual cash wallet credit is disabled until legal and operational approval.',403);
         $d=$this->request->getJSON(true)??[];
         $userId=(int)($d['user_id']??$d['userId']??0);
+        $playerEmail=strtolower(trim((string)($d['player_email']??$d['playerEmail']??'')));
+        if($userId<1 && filter_var($playerEmail,FILTER_VALIDATE_EMAIL)) { $matched=db_connect()->table('users')->select('id')->where('email',$playerEmail)->get()->getRowArray(); $userId=(int)($matched['id']??0); }
         $amount=(int)($d['amount_paise']??round((float)($d['amount']??0)*100));
         $note=trim((string)($d['note']??''));
         $key=trim($this->request->getHeaderLine('Idempotency-Key'));
         $receipt=trim((string)($d['receipt_reference']??$d['receiptReference']??''));
-        if($userId<1 || $amount<1 || strlen($note)<3 || strlen($key)<8 || strlen($key)>65 || strlen($receipt)>60) {
+        if($userId<1 || $amount<1 || strlen($note)<3 || strlen($key)<8 || strlen($key)>65 || strlen($receipt)<4 || strlen($receipt)>60) {
             return $this->failValidationErrors('Enter a valid player, amount, note, receipt reference and Idempotency-Key.');
         }
-        $utr='CASH-'.strtoupper($key);
+        $utr='CASH-'.strtoupper(preg_replace('/[^A-Z0-9]/','',$receipt));
         $db=db_connect(); $db->transBegin();
         try {
             $existing=$db->table('deposit_requests')->where('utr_number',$utr)->get()->getRowArray();

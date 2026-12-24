@@ -90,9 +90,11 @@ class ZapupiPayments extends ResourceController
             $db->table('payment_gateway_settings')->where('id',$gateway['id'])->set('usage_count','usage_count+1',false)->update(['last_used_at'=>date('Y-m-d H:i:s')]);
             return $this->respondCreated(['id'=>$depositId,'status'=>'pending','provider'=>'zapupi','order_id'=>$orderId,'checkout_url'=>$checkout]);
         } catch(\Throwable $e) {
-            $db->table('deposit_requests')->where('id',$depositId)->update(['status'=>'rejected']);
-            log_message('error','ZapUPI order creation failed: '.$e->getMessage());
-            return $this->fail('Could not create ZapUPI payment order.',502);
+            // A network timeout can happen after the provider created the order.
+            // Keep the deposit pending so a verified status callback/reconciliation
+            // can settle it; never reject or credit based only on the client response.
+            log_message('error','ZapUPI order creation outcome is uncertain for '.$orderId.': '.$e->getMessage());
+            return $this->fail('Payment order status is being checked. Refresh wallet history before retrying.',502);
         }
     }
 
@@ -150,8 +152,9 @@ class ZapupiPayments extends ResourceController
             }
             if($db->transStatus()===false) throw new \RuntimeException('Webhook settlement transaction failed');
             $db->transCommit();
+            $transactionStarted=false;
         } catch(\Throwable $e) {
-            if($db->transStatus()!==false) $db->transRollback();
+            if($transactionStarted) $db->transRollback();
             log_message('error','ZapUPI webhook verification failed: '.$e->getMessage());
         }
         return $respond();

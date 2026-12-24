@@ -110,6 +110,9 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->get('admin/players/(:num)/wallet','AdminPlayers::wallet/$1',['filter'=>'api-auth:users']);
     $routes->get('admin/staff','StaffAdmin::index',['filter'=>'api-auth']);
     $routes->post('admin/staff','StaffAdmin::create',['filter'=>'api-auth']);
+    $routes->patch('admin/staff/(:num)/permissions','StaffAdmin::updatePermissions/$1',['filter'=>'api-auth']);
+    $routes->patch('admin/staff/(:num)/status','StaffAdmin::setStatus/$1',['filter'=>'api-auth']);
+    $routes->delete('admin/staff/(:num)','StaffAdmin::deleteStaff/$1',['filter'=>'api-auth']);
     $routes->get('partner-program/status','PartnerProgram::status',['filter'=>'api-auth']);
     $routes->get('partner-program/terms','PartnerProgram::terms');
     $routes->get('partner-program/videos/(:num)','PartnerProgram::video/$1',['filter'=>'api-auth']);

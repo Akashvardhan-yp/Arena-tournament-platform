@@ -312,7 +312,7 @@ const direct: Record<string, Handler> = {
     if (suppliedKey) return apiRequest('admin/wallet/cash-deposits', { method: 'POST', headers: { 'Idempotency-Key': String(suppliedKey) }, body: data(payload) });
     return withPendingIdempotencyKey('cash-deposit', key => apiRequest('admin/wallet/cash-deposits', { method: 'POST', headers: { 'Idempotency-Key': key }, body: data(payload) }));
   },
-  loadPendingDeposits: async p => get('admin/wallet/deposits' + (p?.status ? '?status='+encodeURIComponent(p.status) : ''), 'deposits'),
+  loadPendingDeposits: async p => (await get('admin/wallet/deposits' + (p?.status ? '?status='+encodeURIComponent(p.status) : ''), 'deposits')).map((row: any) => ({ ...row, amount: Number(row.amount_paise || 0) / 100, user_email: row.email, deposit_method: row.method, upi_id: row.payer_upi_id })),
   loadAllPaymentGatewaySettings: async () => get('admin/wallet/payment-settings','settings'),
   createPaymentGatewaySetting: async p => post('admin/wallet/payment-settings',p),
   updatePaymentGatewaySetting: async p => post('admin/wallet/payment-settings',p),

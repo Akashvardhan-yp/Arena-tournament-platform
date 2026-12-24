@@ -58,8 +58,9 @@ class ZapupiPayments extends ResourceController
         $apiKey=$this->decryptApiKey((string)($gateway['api_key_encrypted']??''));
         if(!$apiKey) return $this->fail('ZapUPI credentials or server encryption key are missing.',503);
 
-        $base= rtrim((string)getenv('ARENA_API_BASE_URL'),'/');
-        if(!$base) return $this->fail('ARENA_API_BASE_URL is not configured on the server.',503);
+        $base=rtrim((string)getenv('ARENA_API_BASE_URL'),'/');
+        $webBase=rtrim((string)getenv('ARENA_WEB_BASE_URL'),'/');
+        if(!$base || !$webBase || !str_starts_with($base,'https://') || !str_starts_with($webBase,'https://')) return $this->fail('Secure API and website base URLs must be configured on the server.',503);
         $fee=(int)floor($amount*(int)$limits['deposit_fee_basis_points']/10000);
         $db->table('deposit_requests')->insert(['user_id'=>$uid,'amount_paise'=>$amount,'fee_paise'=>$fee,'net_amount_paise'=>$amount-$fee,'method'=>'gateway','status'=>'pending','gateway_provider'=>'zapupi']);
         $depositId=(int)$db->insertID();
@@ -76,9 +77,9 @@ class ZapupiPayments extends ResourceController
                 'amount'=>number_format($amount/100,2,'.',''),
                 'remark'=>'Arena League wallet deposit | '.($user['email']??'player'),
                 'webhook_url'=>$webhook,
-                'success_url'=>'https://arenaleague.in/wallet?deposit=return',
-                'failed_url'=>'https://arenaleague.in/wallet?deposit=failed',
-                'timeout_url'=>'https://arenaleague.in/wallet?deposit=timeout',
+                'success_url'=>$webBase.'/wallet?deposit=return',
+                'failed_url'=>$webBase.'/wallet?deposit=failed',
+                'timeout_url'=>$webBase.'/wallet?deposit=timeout',
             ]);
             $json=$result['json'];
             $checkout=(string)($json['payment_url']??'');
@@ -132,7 +133,7 @@ class ZapupiPayments extends ResourceController
             if($already) { $db->transRollback(); $transactionStarted=false; return $respond(); }
             $db->table('payment_webhook_events')->insert(['provider'=>'zapupi','event_key'=>$eventKey,'order_reference'=>$orderId,'payload_hash'=>hash('sha256',(string)$this->request->getBody()),'processing_status'=>'received']);
             $locked=$db->query('SELECT * FROM deposit_requests WHERE id=? FOR UPDATE',[(int)$deposit['id']])->getRowArray();
-            if(!$locked || $locked['status']!=='pending') { $db->table('payment_webhook_events')->where('event_key',$eventKey)->update(['processing_status'=>'ignored','processed_at'=>date('Y-m-d H:i:s')]); $db->transCommit(); return $respond(); }
+            if(!$locked || $locked['status']!=='pending') { $db->table('payment_webhook_events')->where('event_key',$eventKey)->update(['processing_status'=>'ignored','processed_at'=>date('Y-m-d H:i:s')]); $db->transCommit(); $transactionStarted=false; return $respond(); }
             if($confirmed==='success' && $incoming==='success') {
                 $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[(int)$locked['user_id']])->getRowArray();
                 if(!$wallet) throw new \RuntimeException('Wallet account missing for deposit');

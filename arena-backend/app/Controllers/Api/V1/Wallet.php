@@ -422,8 +422,17 @@ class Wallet extends ResourceController
         }
         $economy=$db->query('SELECT min_withdrawal_paise,withdrawal_fee_basis_points,daily_withdrawal_amount_cap_paise,daily_withdrawal_request_cap,withdrawal_cancel_minutes FROM economy_settings WHERE id=1')->getRowArray();
         if($amount<(int)$economy['min_withdrawal_paise']) return $this->failValidationErrors('Withdrawal amount is below the configured minimum.');
+        $profile=$db->table('player_profiles')->select('id')->where('user_id',$uid)->get()->getRowArray();
+        if(!$profile) return $this->failForbidden('An active player profile is required.');
+        $dailyAmountCap=(int)$economy['daily_withdrawal_amount_cap_paise'];
+        $dailyRequestCap=(int)$economy['daily_withdrawal_request_cap'];
+        $passLimits=$db->query("SELECT p.daily_withdrawal_cap_paise,p.daily_withdrawal_request_cap FROM arena_pass_subscriptions s JOIN arena_pass_plans p ON p.id=s.plan_id WHERE s.player_id=? AND s.status='active' AND s.current_period_end>NOW() ORDER BY s.id DESC LIMIT 1",[(int)$profile['id']])->getRowArray();
+        if($passLimits) {
+            if((int)$passLimits['daily_withdrawal_cap_paise']>0) $dailyAmountCap=(int)$passLimits['daily_withdrawal_cap_paise'];
+            if((int)$passLimits['daily_withdrawal_request_cap']>0) $dailyRequestCap=(int)$passLimits['daily_withdrawal_request_cap'];
+        }
         $daily=$db->query("SELECT COUNT(*) AS request_count,COALESCE(SUM(amount_paise),0) AS total_paise FROM withdrawal_requests WHERE user_id=? AND created_at>=? AND status IN ('pending','approved')",[$uid,date('Y-m-d 00:00:00')])->getRowArray();
-        if((int)$daily['request_count'] >= (int)$economy['daily_withdrawal_request_cap'] || (int)$daily['total_paise']+$amount > (int)$economy['daily_withdrawal_amount_cap_paise']) return $this->fail('Daily withdrawal limit reached.',429);
+        if((int)$daily['request_count'] >= $dailyRequestCap || (int)$daily['total_paise']+$amount > $dailyAmountCap) return $this->fail('Daily withdrawal limit reached.',429);
         $db->transBegin();
         try {
             $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
@@ -435,7 +444,7 @@ class Wallet extends ResourceController
                 return $this->fail('This withdrawal request is already being processed. Retry with the same key.',409);
             }
             $dailyLocked=$db->query("SELECT COUNT(*) AS request_count,COALESCE(SUM(amount_paise),0) AS total_paise FROM withdrawal_requests WHERE user_id=? AND created_at>=? AND status IN ('pending','approved')",[$uid,date('Y-m-d 00:00:00')])->getRowArray();
-            if((int)$dailyLocked['request_count'] >= (int)$economy['daily_withdrawal_request_cap'] || (int)$dailyLocked['total_paise']+$amount > (int)$economy['daily_withdrawal_amount_cap_paise']) { $db->transRollback(); return $this->fail('Daily withdrawal limit reached.',429); }
+            if((int)$dailyLocked['request_count'] >= $dailyRequestCap || (int)$dailyLocked['total_paise']+$amount > $dailyAmountCap) { $db->transRollback(); return $this->fail('Daily withdrawal limit reached.',429); }
             $fee=(int)floor($amount*(int)$economy['withdrawal_fee_basis_points']/10000);
             $newWinnings=(int)$wallet['winnings_paise']-$amount;
             $newTotal=(int)$wallet['deposit_paise']+$newWinnings+(int)$wallet['bonus_paise'];

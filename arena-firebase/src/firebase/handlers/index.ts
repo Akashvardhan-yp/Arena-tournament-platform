@@ -122,6 +122,23 @@ const storeProductPayload = (p: any = {}) => ({
   original_price_paise: p.original_price_paise ?? (p.originalPrice == null && p.original_price == null ? null : Math.round(Number(p.originalPrice ?? p.original_price) * 100)),
   gallery_urls: p.gallery_urls ?? (Array.isArray(p.galleryUrls) ? JSON.stringify(p.galleryUrls) : p.galleryUrls),
 });
+const mapTournament = (row: any) => ({
+  ...row,
+  status: ['registration_open', 'full'].includes(row.status) ? 'upcoming' : row.status,
+  entry_fee: Number(row.entry_fee_paise ?? 0) / 100,
+  prize_pool: Number(row.prize_pool_paise ?? 0) / 100,
+  per_kill_amount: Number(row.per_kill_amount_paise ?? 0) / 100,
+  max_participants: Number(row.max_participants ?? 0),
+  registered_count: Number(row.registered_count ?? 0),
+  entry_coins: Number(row.entry_coins ?? 0),
+  is_featured: Boolean(row.is_featured),
+  is_igl: Boolean(row.is_igl),
+  is_sunday_special: Boolean(row.is_sunday_special),
+  arena_pass_eligible: Boolean(row.arena_pass_eligible),
+  arena_pass_early_access: Boolean(row.arena_pass_early_access),
+  category: row.category || (row.is_igl ? 'igl' : row.is_sunday_special ? 'sunday_special' : 'regular'),
+  team_size_override: row.team_size_override == null ? null : Number(row.team_size_override),
+});
 const storeVariantPayload = (p: any = {}) => ({ ...p, price_paise: p.price_paise ?? Math.round(Number(p.price || 0) * 100) });
 
 const uploadMediaImage = async (p: any = {}) => {
@@ -182,8 +199,15 @@ const direct: Record<string, Handler> = {
   loadAllGames: async () => get('admin/games', 'games'),
   loadGameModes: async p => get('games/' + id(p, 'gameId', 'game_id') + '/modes', 'modes'),
   loadActiveFreeRegistration: async p => { const r: any = await get('tournaments/active-free-registration?exclude_tournament_id=' + encodeURIComponent(String(p.excludeTournamentId ?? p.exclude_tournament_id ?? 0))); return r.registration ? [r.registration] : []; },
-  loadTournaments: async () => get('tournaments', 'tournaments'),
-  loadTournamentById: async p => { const r: any = await get('tournaments/' + id(p, 'id', 'tournamentId')); return r.tournament ? [r.tournament] : []; },
+  loadTournaments: async p => {
+    const query = new URLSearchParams();
+    if (p?.gameId) query.set('game_id', String(p.gameId));
+    if (p?.modeId) query.set('mode_id', String(p.modeId));
+    if (p?.status && p.status !== 'all') query.set('status', String(p.status));
+    const suffix = query.toString();
+    return (await get('tournaments' + (suffix ? '?' + suffix : ''), 'tournaments')).map(mapTournament);
+  },
+  loadTournamentById: async p => { const r: any = await get('tournaments/' + id(p, 'id', 'tournamentId')); return r.tournament ? [mapTournament(r.tournament)] : []; },
   loadTournamentTierEligibility: async p => get('admin/tournaments/' + id(p,'tournamentId','tournament_id') + '/tier-eligibility','tiers'),
   setTournamentTierEligibility: async p => put('admin/tournaments/' + id(p,'tournamentId','tournament_id') + '/tier-eligibility',{tiers:p.tiers || []}),
   createTournament: async p => post('admin/tournaments', p),

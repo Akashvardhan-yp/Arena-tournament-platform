@@ -10,6 +10,12 @@ const snake = (value: any): any => {
 };
 const id = (p: any, ...keys: string[]) => { for (const key of keys) if (p?.[key] != null) return Number(p[key]); return 0; };
 const data = (p: any) => JSON.stringify(snake(p || {}));
+const tournamentPayload = (p: any = {}) => {
+  const payload = snake(p);
+  if (p.entryFee != null || p.entry_fee != null) payload.entry_fee_paise = Math.round(Number(p.entryFee ?? p.entry_fee) * 100);
+  if (p.prizePool != null || p.prize_pool != null) payload.prize_pool_paise = Math.round(Number(p.prizePool ?? p.prize_pool) * 100);
+  return payload;
+};
 const stableRequestScope = (value: unknown): string => {
   const input = JSON.stringify(value ?? null);
   // Two independent 32-bit non-cryptographic hashes make the browser storage
@@ -211,8 +217,8 @@ const direct: Record<string, Handler> = {
   loadTournamentById: async p => { const r: any = await get('tournaments/' + id(p, 'id', 'tournamentId')); return r.tournament ? [mapTournament(r.tournament)] : []; },
   loadTournamentTierEligibility: async p => get('admin/tournaments/' + id(p,'tournamentId','tournament_id') + '/tier-eligibility','tiers'),
   setTournamentTierEligibility: async p => put('admin/tournaments/' + id(p,'tournamentId','tournament_id') + '/tier-eligibility',{tiers:p.tiers || []}),
-  createTournament: async p => post('admin/tournaments', p),
-  updateTournament: async p => patch('admin/tournaments/' + id(p, 'id', 'tournamentId'), p),
+  createTournament: async p => post('admin/tournaments', tournamentPayload(p)),
+  updateTournament: async p => p.status === 'cancelled' ? post('admin/tournaments/' + id(p, 'id', 'tournamentId') + '/cancel') : patch('admin/tournaments/' + id(p, 'id', 'tournamentId'), tournamentPayload(p)),
   loadMatchesByTournament: async p => get('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/matches', 'matches'),
   createMatch: async p => post('admin/tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/matches', p),
   deleteMatch: async p => del('admin/matches/' + id(p,'id','matchId')),

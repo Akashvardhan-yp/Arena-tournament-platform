@@ -34,6 +34,9 @@ export default function AdminArenaPassPlan({ plan, onSaved }: AdminArenaPassPlan
       await update({
         id: values.id,
         name: values.name,
+        tierKey: values.tier_key,
+        isFreeTier: values.is_free_tier,
+        sortOrder: values.sort_order,
         price: Number(values.price),
         billingPeriod: values.billing_period,
         discountPercent: Number(values.discount_percent),

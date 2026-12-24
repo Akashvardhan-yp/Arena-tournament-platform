@@ -1,8 +1,8 @@
 <?php
-namespace App\\Commands;
+namespace App\Commands;
 
-use CodeIgniter\\CLI\\BaseCommand;
-use CodeIgniter\\CLI\\CLI;
+use CodeIgniter\CLI\BaseCommand;
+use CodeIgniter\CLI\CLI;
 
 class PromoteAdmin extends BaseCommand
 {
@@ -35,9 +35,9 @@ class PromoteAdmin extends BaseCommand
         try {
             $db->query("SELECT id FROM users WHERE id=? FOR UPDATE",[(int)$user['id']]);
             $db->table('users')->where('id',(int)$user['id'])->update(['role'=>'admin']);
-            if($db->transStatus()===false) throw new \\RuntimeException('Administrator bootstrap failed.');
+            if($db->transStatus()===false) throw new \RuntimeException('Administrator bootstrap failed.');
             $db->transCommit();
-        } catch(\\Throwable $e) {
+        } catch(\Throwable $e) {
             $db->transRollback();
             CLI::error('Administrator promotion failed. Check server logs.');
             log_message('error','Owner administrator bootstrap failed: '.$e->getMessage());

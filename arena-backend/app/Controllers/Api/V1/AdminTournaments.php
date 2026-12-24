@@ -30,22 +30,33 @@ class AdminTournaments extends ResourceController
             if ($t['status'] === 'completed') { $db->transRollback(); return $this->fail('Completed tournaments cannot be cancelled.', 409); }
             $regs = $db->query("SELECT * FROM tournament_registrations WHERE tournament_id = ? AND status NOT IN ('refunded','cancelled') FOR UPDATE", [(int)$id])->getResultArray();
             $count = 0;
+            $coinRefundCount = 0;
             foreach ($regs as $reg) {
+                $didRefund = false;
                 $fee = (int)$reg['entry_fee_paise'];
                 if ($fee > 0) {
                     $key = hash('sha256', 'cancel-refund:' . (int)$id . ':' . (int)$reg['user_id']);
-                    if (WalletLedgerService::refundTournamentEntry($db, $reg, (int)$id, $key)) $count++;
-                    $status = 'refunded';
-                } else {
-                    $status = 'cancelled';
+                    $didRefund = WalletLedgerService::refundTournamentEntry($db, $reg, (int)$id, $key) || $didRefund;
                 }
-                $db->table('tournament_registrations')->where('id', $reg['id'])->update(['status'=>$status]);
+                $coins = (int)($reg['entry_coins_spent'] ?? 0);
+                if ($coins > 0) {
+                    $profile = $db->table('player_profiles')->select('id')->where('user_id',(int)$reg['user_id'])->get()->getRowArray();
+                    if (!$profile) throw new \\RuntimeException('Player profile missing for tournament coin refund.');
+                    $db->table('coin_transactions')->insert([
+                        'player_id'=>(int)$profile['id'],'type'=>'tournament_refund','amount'=>$coins,
+                        'reference_note'=>'Refund for cancelled tournament '.$t['title'],'tournament_id'=>(int)$id,
+                    ]);
+                    $coinRefundCount++;
+                    $didRefund = true;
+                }
+                if ($didRefund) $count++;
+                $db->table('tournament_registrations')->where('id', $reg['id'])->update(['status'=>$didRefund?'refunded':'cancelled']);
             }
             $db->table('tournaments')->where('id', (int)$id)->update(['status'=>'cancelled','registered_count'=>0]);
-            $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'tournament.cancel_and_refund','entity_type'=>'tournament','entity_id'=>(int)$id,'metadata'=>json_encode(['refund_count'=>$count])]);
+            $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'tournament.cancel_and_refund','entity_type'=>'tournament','entity_id'=>(int)$id,'metadata'=>json_encode(['refund_count'=>$count,'coin_refund_count'=>$coinRefundCount])]);
             if ($db->transStatus() === false) throw new \RuntimeException('Cancellation transaction failed.');
             $db->transCommit();
-            return $this->respond(['success'=>true,'refund_count'=>$count,'message'=>'Tournament cancelled; eligible balances restored.']);
+            return $this->respond(['success'=>true,'refund_count'=>$count,'coin_refund_count'=>$coinRefundCount,'message'=>'Tournament cancelled; eligible wallet and coin balances restored.']);
         } catch (\Throwable $e) {
             $db->transRollback();
             log_message('error', 'Tournament cancellation failed: ' . $e->getMessage());

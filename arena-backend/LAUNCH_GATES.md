@@ -6,7 +6,7 @@ This branch is a tested migration candidate, not the live service. The current p
 
 ## Implemented in the migration branch
 
-- CodeIgniter 4.7 API and MySQL 8 schema, with 28 ordered migrations.
+- CodeIgniter 4.7 API and MySQL 8 schema, with 32 ordered migrations.
 - Email/password registration and login, persistent bearer sessions, email verification, password reset, Google ID-token verification support, and authentication rate limits.
 - Server-side admin/staff role and permission checks.
 - Tournament listing, slot holds, idempotent booking, check-in, room access gating, matches and schedules.

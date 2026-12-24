@@ -14,39 +14,76 @@ class AdminArenaPass extends ResourceController
     }
     public function savePlan($id=null)
     {
-        $admin=$this->admin(); if(!$admin) return $this->failForbidden('Administrator access required.');
-        $d=$this->request->getJSON(true)??[]; $name=trim((string)($d['name']??'')); $price=(int)($d['price_paise']??0);
-        if(strlen($name)<2 || strlen($name)>120 || $price<1) return $this->failValidationErrors('Plan name and positive price are required.');
-        $row=['name'=>$name,'price_paise'=>$price,'billing_period'=>substr((string)($d['billing_period']??'monthly'),0,30),'discount_percent'=>max(0,min(100,(float)($d['discount_percent']??10))),'discount_cap_paise'=>max(0,(int)($d['discount_cap_paise']??2000)),'monthly_coupon_count'=>max(0,min(24,(int)($d['monthly_coupon_count']??3))),'monthly_coupon_value_paise'=>max(0,(int)($d['monthly_coupon_value_paise']??1000)),'early_access_minutes'=>max(0,min(1440,(int)($d['early_access_minutes']??30))),'discounted_entries_per_month'=>max(0,min(31,(int)($d['discounted_entries_per_month']??0))),'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1,'sort_order'=>(int)($d['sort_order']??0)];
+        $admin=$this->admin();
+        if(!$admin) return $this->failForbidden('Administrator access required.');
+        $d=$this->request->getJSON(true)??[];
+        $name=trim((string)($d['name']??''));
+        $price=(int)($d['price_paise']??0);
+        $isFree=!empty($d['is_free_tier']);
+        $tierKey=strtolower(trim((string)($d['tier_key']??'normal')));
+        if(!in_array($tierKey,['normal','pass','pro','elite'],true)) return $this->failValidationErrors('Select a valid Arena Pass tier.');
+        if(strlen($name)<2 || strlen($name)>120 || $price<0 || (!$isFree && $price<1)) return $this->failValidationErrors('Plan name and a valid positive price are required unless this is a free tier.');
+        $row=[
+            'name'=>$name,
+            'tier_key'=>$tierKey,
+            'price_paise'=>$price,
+            'billing_period'=>substr((string)($d['billing_period']??'monthly'),0,30),
+            'discount_percent'=>max(0,min(100,(float)($d['discount_percent']??10))),
+            'discount_cap_paise'=>max(0,(int)($d['discount_cap_paise']??2000)),
+            'monthly_coupon_count'=>max(0,min(24,(int)($d['monthly_coupon_count']??3))),
+            'monthly_coupon_value_paise'=>max(0,(int)($d['monthly_coupon_value_paise']??1000)),
+            'early_access_minutes'=>max(0,min(1440,(int)($d['early_access_minutes']??30))),
+            'discounted_entries_per_month'=>max(0,min(31,(int)($d['discounted_entries_per_month']??0))),
+            'badge_label'=>substr(trim((string)($d['badge_label']??'')),0,80),
+            'badge_style'=>substr(trim((string)($d['badge_style']??'gradient-violet-blue')),0,80),
+            'is_most_popular'=>!empty($d['is_most_popular'])?1:0,
+            'is_free_tier'=>$isFree?1:0,
+            'has_exclusive_tournaments'=>!empty($d['has_exclusive_tournaments'])?1:0,
+            'has_leaderboard'=>!empty($d['has_leaderboard'])?1:0,
+            'has_partner_deals'=>!empty($d['has_partner_deals'])?1:0,
+            'has_priority_notifications'=>!empty($d['has_priority_notifications'])?1:0,
+            'has_profile_customization'=>!empty($d['has_profile_customization'])?1:0,
+            'daily_withdrawal_cap_paise'=>max(0,(int)($d['daily_withdrawal_cap_paise']??0)),
+            'daily_withdrawal_request_cap'=>max(0,min(100,(int)($d['daily_withdrawal_request_cap']??0))),
+            'sunday_special_join_cap'=>max(0,min(100,(int)($d['sunday_special_join_cap']??0))),
+            'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):1,
+            'sort_order'=>max(0,(int)($d['sort_order']??0)),
+        ];
         $db=db_connect();
-        if($id) $db->table('arena_pass_plans')->where('id',(int)$id)->update($row);
-        else { $db->table('arena_pass_plans')->insert($row); $id=(int)$db->insertID(); }
+        if($id) {
+            if(!$db->table('arena_pass_plans')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Arena Pass plan not found.');
+            $db->table('arena_pass_plans')->where('id',(int)$id)->update($row);
+        } else {
+            $db->table('arena_pass_plans')->insert($row);
+            $id=(int)$db->insertID();
+        }
         $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'arena_pass.plan.save','entity_type'=>'arena_pass_plan','entity_id'=>(int)$id]);
         return $this->respond(['success'=>true,'id'=>(int)$id]);
     }
+
     public function updateDuration($id)
     {
-        if(!$this->admin()) return $this->failForbidden('Administrator access required.');
+        $admin=$this->admin();
+        if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[];
-        $months=(int)($d['duration_months']??$d['months']??0);
-        $price=(int)($d['price_paise']??round((float)($d['price']??0)*100));
-        $discount=(float)($d['discount_percent']??$d['discountPercent']??0);
-        if($months<1 || $months>36 || $price<0 || $discount<0 || $discount>100) return $this->failValidationErrors('Enter a valid duration, price and discount.');
         $db=db_connect();
         $duration=$db->table('arena_pass_plan_durations')->where('id',(int)$id)->get()->getRowArray();
         if(!$duration) return $this->failNotFound('Arena Pass duration not found.');
+        $months=(int)($d['duration_months']??$d['months']??$duration['duration_months']);
+        $price=(int)($d['price_paise']??round((float)($d['price']??($duration['price_paise']/100))*100));
+        $discount=(float)($d['discount_percent']??$d['discountPercent']??$duration['discount_percent']??0);
+        if($months<1 || $months>36 || $price<0 || $discount<0 || $discount>100) return $this->failValidationErrors('Enter a valid duration, price and discount.');
         $row=[
             'duration_months'=>$months,
             'price_paise'=>$price,
             'discount_percent'=>$discount,
-            'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):(!empty($d['isActive'])?1:0),
-            'sort_order'=>(int)($d['sort_order']??$d['sortOrder']??0),
+            'is_active'=>array_key_exists('is_active',$d)?(!empty($d['is_active'])?1:0):(array_key_exists('isActive',$d)?(!empty($d['isActive'])?1:0):(int)$duration['is_active']),
+            'sort_order'=>(int)($d['sort_order']??$d['sortOrder']??$duration['sort_order']??0),
+            'badge_label'=>substr(trim((string)($d['badge_label']??$duration['badge_label']??'')),0,80),
+            'duration_key'=>substr(trim((string)($d['duration_key']??$duration['duration_key']??'')),0,32),
         ];
         $db->table('arena_pass_plan_durations')->where('id',(int)$id)->update($row);
-        $db->table('audit_logs')->insert([
-            'actor_user_id'=>(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'),
-            'action'=>'arena_pass.duration.update','entity_type'=>'arena_pass_plan_duration','entity_id'=>(int)$id,
-        ]);
+        $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'arena_pass.duration.update','entity_type'=>'arena_pass_plan_duration','entity_id'=>(int)$id]);
         return $this->respond(['success'=>true,'id'=>(int)$id]);
     }
 

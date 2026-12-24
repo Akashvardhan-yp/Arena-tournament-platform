@@ -103,7 +103,7 @@ class Tournaments extends ResourceController
         $registration=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
         $checkInOpens=$t['check_in_opens_at']?strtotime($t['check_in_opens_at']):($t['start_time']?strtotime($t['start_time'])-15*60:0);
         $checkInCloses=$t['check_in_closes_at']?strtotime($t['check_in_closes_at']):($t['start_time']?strtotime($t['start_time'])+5*60:0);
-        $t['check_in_available']=(bool)($checkInOpens && $checkInCloses && time()>=$checkInOpens && time()<=$checkInCloses);
+        $t['check_in_available']=(bool)(in_array($t['status'],['upcoming','registration_open','live'],true) && $checkInOpens && $checkInCloses && time()>=$checkInOpens && time()<=$checkInCloses);
         $admin=$this->canManageTournament();
         $reveal=$t['room_reveal_at'] ?: ($t['start_time'] ? date('Y-m-d H:i:s',strtotime($t['start_time'])-15*60) : null);
         $roomVisible=$admin || ($registration && $reveal && $reveal<=date('Y-m-d H:i:s'));
@@ -190,6 +190,7 @@ class Tournaments extends ResourceController
         $db=db_connect();
         $t=$db->table('tournaments')->where('id',(int)$id)->get()->getRowArray();
         if(!$t) return $this->failNotFound('Tournament not found.');
+        if(!in_array($t['status'],['upcoming','registration_open','live'],true)) return $this->fail('Tournament is not accepting check-ins.',409);
         $now=time();
         $opens=$t['check_in_opens_at']?strtotime($t['check_in_opens_at']):($t['start_time']?strtotime($t['start_time'])-15*60:0);
         $closes=$t['check_in_closes_at']?strtotime($t['check_in_closes_at']):($t['start_time']?strtotime($t['start_time'])+5*60:0);

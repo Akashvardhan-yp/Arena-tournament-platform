@@ -50,6 +50,8 @@ export default function AdminStaff() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [updatingId, setUpdatingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingPermissions, setEditingPermissions] = useState<string[]>([]);
 
   const load = async () => {
     setLoading(true);
@@ -103,6 +105,33 @@ export default function AdminStaff() {
       await load();
     } catch (error: any) {
       toast.error(error?.message || 'Could not update staff access.');
+    } finally {
+      setUpdatingId(null);
+    }
+  };
+
+  const beginEditPermissions = (member: StaffMember) => {
+    setEditingId(member.user_id);
+    setEditingPermissions([...member.permissions]);
+  };
+
+  const savePermissions = async (member: StaffMember) => {
+    if (editingPermissions.length === 0) {
+      toast.error('Choose at least one permission.');
+      return;
+    }
+    setUpdatingId(member.user_id);
+    try {
+      await apiRequest('admin/staff/' + member.user_id + '/permissions', {
+        method: 'PUT',
+        body: JSON.stringify({ permissions: editingPermissions }),
+      });
+      setEditingId(null);
+      setEditingPermissions([]);
+      toast.success('Staff permissions updated. The staff member must sign in again.');
+      await load();
+    } catch (error: any) {
+      toast.error(error?.message || 'Could not update staff permissions.');
     } finally {
       setUpdatingId(null);
     }
@@ -176,6 +205,7 @@ export default function AdminStaff() {
                   </div>
                 </div>
                 <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => beginEditPermissions(member)}>Edit access</Button>
                   {active ? (
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void setStaffActive(member, false)}><Ban className="mr-2 h-4 w-4" /> Suspend</Button>
                   ) : (
@@ -183,6 +213,32 @@ export default function AdminStaff() {
                   )}
                   <Button size="sm" variant="destructive" disabled={busy} onClick={() => void removeStaff(member)}><Trash2 className="mr-2 h-4 w-4" /> Remove</Button>
                 </div>
+                {editingId === member.user_id && (
+                  <div className="w-full rounded-lg border p-3">
+                    <p className="mb-3 text-sm font-medium">Update permissions for {member.email}</p>
+                    <div className="grid gap-2 sm:grid-cols-2">
+                      {PERMISSIONS.map(permission => (
+                        <label key={permission.id} className="flex items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            className="h-4 w-4 accent-fuchsia-600"
+                            checked={editingPermissions.includes(permission.id)}
+                            onChange={() => setEditingPermissions(current =>
+                              current.includes(permission.id)
+                                ? current.filter(value => value !== permission.id)
+                                : [...current, permission.id],
+                            )}
+                          />
+                          {permission.label}
+                        </label>
+                      ))}
+                    </div>
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      <Button size="sm" disabled={busy || editingPermissions.length === 0} onClick={() => void savePermissions(member)}>Save permissions</Button>
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => { setEditingId(null); setEditingPermissions([]); }}>Cancel</Button>
+                    </div>
+                  </div>
+                )}
               </CardContent></Card>
             );
           })}

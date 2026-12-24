@@ -219,7 +219,29 @@ jobs:
           UNCLASSIFIED_ADMIN_STATUS=$(curl -sS -o /tmp/arena-staff-admin.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/arena-pass/plans -H "Authorization: Bearer $STAFF_TOKEN" || true)
           echo "Staff without admin-only grant received HTTP $UNCLASSIFIED_ADMIN_STATUS on Arena Pass admin API"
           if [ "$UNCLASSIFIED_ADMIN_STATUS" != "403" ]; then cat /tmp/arena-staff-admin.json; cat /tmp/arena-api.log; exit 1; fi
-
+          # A gateway deposit must never be credited by an admin/staff manual approval.
+          GATEWAY_DEPOSIT_ID=$(php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $user = $db->query("SELECT id FROM users WHERE email=\\\'smoke@example.com\\\'")->fetch_assoc();
+          if (!$user) { fwrite(STDERR, "Smoke admin user missing" . PHP_EOL); exit(1); }
+          $uid = (int)$user["id"];
+          $db->query("UPDATE users SET role=\\\'admin\\\' WHERE id={$uid}");
+          $db->query("INSERT INTO deposit_requests (user_id,amount_paise,net_amount_paise,method,status,gateway_provider,gateway_order_id) VALUES ({$uid},500,500,\\\'gateway\\\',\\\'pending\\\',\\\'zapupi\\\',\\\'ci-manual-gateway-block\\\')");
+          echo $db->insert_id;
+          ')
+          test "$GATEWAY_DEPOSIT_ID" -gt 0
+          ARENA_LIVE_MONEY_ENABLED=true php -S 127.0.0.1:8082 -t public public/index.php > /tmp/arena-gateway-guard.log 2>&1 &
+          GATEWAY_SERVER_PID=$!
+          trap 'kill "$GATEWAY_SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8082/api/v1/health >/dev/null; then break; fi
+            sleep 1
+          done
+          GATEWAY_REVIEW_STATUS=$(curl -sS -o /tmp/arena-gateway-review.json -w '%{http_code}' -X POST "http://127.0.0.1:8082/api/v1/admin/wallet/deposits/$GATEWAY_DEPOSIT_ID/review" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"status":"approved"}')
+          if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-gateway-review.json; cat /tmp/arena-gateway-guard.log; exit 1; fi
+          jq -e '.messages.error | contains("provider verification")' /tmp/arena-gateway-review.json
+          curl -fsS http://127.0.0.1:8082/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.deposit_paise == 5000'
+          
       - name: HTTP health smoke test
         run: |
           php -S 127.0.0.1:8080 -t public public/index.php > /tmp/arena-api.log 2>&1 &

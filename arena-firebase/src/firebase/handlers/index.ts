@@ -143,7 +143,7 @@ const mapTournament = (row: any) => ({
   is_sunday_special: apiFlag(row.is_sunday_special),
   arena_pass_eligible: apiFlag(row.arena_pass_eligible),
   arena_pass_early_access: apiFlag(row.arena_pass_early_access),
-  category: row.category || (row.is_igl ? 'igl' : row.is_sunday_special ? 'sunday_special' : 'regular'),
+  category: row.category || (apiFlag(row.is_igl) ? 'igl' : apiFlag(row.is_sunday_special) ? 'sunday_special' : 'regular'),
   team_size_override: row.team_size_override == null ? null : Number(row.team_size_override),
 });
 const storeVariantPayload = (p: any = {}) => ({ ...p, price_paise: p.price_paise ?? Math.round(Number(p.price || 0) * 100) });

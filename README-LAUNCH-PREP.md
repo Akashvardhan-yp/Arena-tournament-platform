@@ -1,31 +1,34 @@
-# Arena League — Firebase workspace
+# Arena League — launch preparation
 
-The supplied Claude app and website source are integrated as separate build targets. The current page layouts, components, typography, colors and theme are retained; this integration changes the data/backend layer, not the visual design.
+The existing Arena League React/Capacitor app and public website are retained. The migration branch introduces a CodeIgniter 4 + MySQL API behind the existing app action interface. This is an isolated migration candidate; the production `main` branch, current website and Firebase production data have not been cut over.
 
 ## Project structure
-- `arena-firebase/` — React/Vite + Firebase + Capacitor Android app.
-- `website/` — React/Vite public website and admin content editor.
-- `.github/workflows/import-arena-project.yml` — builds the website and debug APK, deploys Hosting and Firestore rules.
+- `arena-firebase/` — React/Vite + Capacitor Android app and PHP API client compatibility layer.
+- `arena-backend/` — CodeIgniter 4 API, MySQL migrations, Docker production stack and backup scripts.
+- `website/` — React/Vite public website and content editor.
+- `.github/workflows/` — website, backend and Android build/validation workflows.
 
-## Firebase connection
-Both projects use the same Firebase project and the same six `VITE_FB_*` GitHub Actions secrets. The website stores public content in Firestore collections prefixed `web_`; the app uses its own collections. The website and app no longer import or call the UI Bakery data service. The old action API shape is bridged by a local module at `src/firebase/shim.ts`, aliased as `@arena/firebase-data`; this is local compatibility code, not an external UI Bakery connection.
+## Active app integration
+The app's `src/firebase/shim.ts` preserves the legacy action-hook interface while dispatching supported actions through `src/firebase/handlers/index.ts` to the CodeIgniter API. Firebase remains present for configured Firebase-native services, but the migrated business data actions are served by the PHP API. `arena-firebase/PORTING_TODO.txt` documents the intentionally unavailable legacy mutations and the replacement API workflows.
 
-Website admin access uses Firebase Authentication. The configured administrator email must be verified; Firestore rules enforce the same verified-email allowlist as well as existing admin claims.
+The static action coverage audit is a name/route mapping check only. It is not proof that every screen, permission combination, or live workflow has been exercised. The remaining release regression scope includes shop/coupons, support/community, creator flows, account recovery, staff/admin screens, cancellation/refund reconciliation and physical-device testing.
 
-## Current implementation status — not production complete
-- Website: its 44 original content actions have Firebase/Firestore handlers. Existing site content still needs to be migrated/seeded and every admin form must be tested.
-- Android app: the uploaded source contains 304 original action files. Current Firebase coverage is **37/304**; **267 actions remain unported**. See `arena-firebase/PORTING_TODO.txt` and run `npm run coverage` from `arena-firebase/`.
-- Critical tournament entry/slot booking, match results/prize payout, Arena Pass, shop/coupons, support/community, transfers and other workflows are not yet complete or verified.
+## Backend and money safety
+The backend includes authenticated player sessions, server-side admin/staff permissions, tournament registration and slot booking, wallet ledger operations, daily rewards, Arena Pass and administrative workflows. CI exercises schema migrations, API smoke tests and selected wallet/tournament workflows in an isolated test database.
 
-## Firebase plan limitation
-Firebase Authentication, Firestore and Hosting can run on the Spark plan within its quotas. The supplied app calls Firebase Cloud Functions for secure wallet, payment, referral and other privileged operations. Deploying Cloud Functions requires the Blaze pay-as-you-go plan. I have not upgraded the project or enabled billing. Without Functions, those server-side operations are not operational; do not accept real deposits, withdrawals, paid entries or prize payouts.
+`ARENA_LIVE_MONEY_ENABLED=false` is the required default. Do not enable deposits, paid entries, withdrawals, cash prizes or real-money coupon purchases until the exact contest/payment model has written legal review, merchant/provider approval, configured secrets, signed webhook verification, reconciliation and sandbox/live tests. Business registration alone does not establish provider approval.
 
-## APK
-The current workflow builds a **debug APK** for testing and publishes it as `ArenaLeague.apk`. A debug APK is not a signed production release. Public release requires a protected signing keystore and end-to-end testing. Never commit signing keys, passwords, service-account JSON or other secrets.
+## Android build
+GitHub Actions can build a debug APK for QA. A debug APK is not a signed public release and may not update an already-installed build signed with a different key. A production APK/AAB requires the permanent signing keystore and protected CI secrets. Google Sign-In requires the web client ID and the correct Android signing fingerprints; native Firebase services require the matching Firebase Android configuration.
 
-## Next checks
-1. Verify the GitHub Actions build and Firebase Hosting deployment after each source change.
-2. Confirm Firebase Authentication providers, authorized domains and the admin email verification.
-3. Seed/migrate website content into the `web_*` Firestore collections.
-4. Implement and security-test the remaining 267 app actions.
-5. Decide whether to remain on Spark (with Cloud Functions-dependent features unavailable) or explicitly approve Blaze for server-side functions.
+## Production requirements still outstanding
+1. Provision and secure a PHP 8.2+ host with MySQL 8, HTTPS, private database networking, monitoring and tested off-server backups.
+2. Configure production-only environment secrets, SMTP, Google OAuth, encryption key, allowed origins and owner account.
+3. Rehearse Firebase account linking/password reset and any required data migration; never copy Firebase password hashes into the new password store.
+4. Complete the full app/module regression suite and real-device tests, including cancellation/refunds, staff permissions, wallet ledger, shop, support, community and account recovery.
+5. Configure the permanent Android signing key, verify update-over-existing-install, and test Google Sign-In with release fingerprints.
+6. Complete provider merchant approval, webhook/sandbox tests and written legal review before enabling any real-money feature.
+7. Rehearse encrypted backup restore, rollback, staged load testing and incident recovery.
+
+## Release and cutover policy
+This migration branch and its pull request are not production. No VPS, production database or DNS cutover has been provisioned as part of this work. Keep the current production app/site intact until all release gates pass and the operator explicitly approves cutover. Never claim the app is live or launch-ready based only on a successful build or CI run.

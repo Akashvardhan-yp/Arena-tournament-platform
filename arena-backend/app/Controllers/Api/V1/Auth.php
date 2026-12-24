@@ -58,9 +58,9 @@ class Auth extends ResourceController
 
     private function ownerRole(string $email): string
     {
-        $owner=strtolower(trim((string)getenv('ARENA_OWNER_EMAIL')));
-        $hasAdmin=db_connect()->table('users')->where('role','admin')->countAllResults()>0;
-        return ($owner!=='' && hash_equals($owner,$email) && !$hasAdmin)?'admin':'player';
+        // Never grant administrator privileges during public registration or Google sign-in.
+        // The initial owner is promoted separately by the guarded CLI bootstrap command.
+        return 'player';
     }
 
     /**

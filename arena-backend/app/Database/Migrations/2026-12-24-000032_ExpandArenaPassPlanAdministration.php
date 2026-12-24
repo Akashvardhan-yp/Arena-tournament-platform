@@ -38,7 +38,7 @@ class ExpandArenaPassPlanAdministration extends Migration
                 $this->db->query('ALTER TABLE arena_pass_plan_durations '.$definition);
             }
         }
-        $this->db->query("UPDATE arena_pass_plans SET tier_key=CASE LOWER(name) WHEN 'pass' THEN 'pass' WHEN 'pro' THEN 'pro' WHEN 'elite' THEN 'elite' ELSE 'normal' END WHERE tier_key='normal'");
+        $this->db->query("UPDATE arena_pass_plans SET tier_key=CASE WHEN LOWER(name) LIKE '%elite%' THEN 'elite' WHEN LOWER(name) LIKE '%pro%' THEN 'pro' WHEN LOWER(name) LIKE '%pass%' THEN 'pass' ELSE 'normal' END WHERE tier_key='normal'");
         $this->db->query("UPDATE arena_pass_plan_durations SET
             duration_key=CASE duration_months WHEN 1 THEN 'monthly' WHEN 3 THEN '3_months' WHEN 6 THEN '6_months' WHEN 12 THEN 'yearly' ELSE CONCAT(duration_months,'_months') END,
             sort_order=CASE duration_months WHEN 1 THEN 1 WHEN 3 THEN 2 WHEN 6 THEN 3 WHEN 12 THEN 4 ELSE duration_months+10 END

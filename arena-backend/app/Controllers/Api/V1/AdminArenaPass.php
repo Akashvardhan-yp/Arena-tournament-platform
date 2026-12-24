@@ -93,7 +93,9 @@ class AdminArenaPass extends ResourceController
         $d=$this->request->getJSON(true)??[]; $months=(int)($d['duration_months']??0); $price=(int)($d['price_paise']??0);
         if(!in_array($months,[1,3,6,12],true) || $price<1) return $this->failValidationErrors('Duration must be 1-12 months and price must be positive.');
         $db=db_connect();
-        $db->query('INSERT INTO arena_pass_plan_durations (plan_id,duration_months,price_paise,is_active) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE price_paise=VALUES(price_paise),is_active=VALUES(is_active)',[(int)$planId,$months,$price,empty($d['is_active'])?0:1]);
+        $keys=[1=>'monthly',3=>'3_months',6=>'6_months',12=>'yearly'];
+        $orders=[1=>1,3=>2,6=>3,12=>4];
+        $db->query('INSERT INTO arena_pass_plan_durations (plan_id,duration_months,duration_key,price_paise,is_active,sort_order) VALUES (?,?,?,?,?,?) ON DUPLICATE KEY UPDATE duration_key=VALUES(duration_key),price_paise=VALUES(price_paise),is_active=VALUES(is_active),sort_order=VALUES(sort_order)',[(int)$planId,$months,$keys[$months],$price,empty($d['is_active'])?0:1,$orders[$months]]);
         return $this->respond(['success'=>true]);
     }
     public function saveMilestone()

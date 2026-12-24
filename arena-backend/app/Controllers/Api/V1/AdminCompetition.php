@@ -82,7 +82,7 @@ class AdminCompetition extends ResourceController
         if(isset($update['team_size_override']) && $update['team_size_override']!==null && ((int)$update['team_size_override']<1 || (int)$update['team_size_override']>100)) return $this->failValidationErrors('Team size override must be between 1 and 100.');
         foreach(['is_sunday_special','arena_pass_eligible','arena_pass_early_access','is_igl'] as $flag) if(isset($update[$flag])) $update[$flag]=!empty($update[$flag])?1:0;
         if(!empty($update['is_sunday_special'])) $update['category']='sunday_special';
-        if(($update['category']??null)==='igl') $update['is_igl']=1;
+        if(array_key_exists('category',$update)) $update['is_igl']=$update['category']==='igl'?1:0;
         foreach(['entry_coins','per_kill_amount_paise'] as $amountField) if(isset($update[$amountField]) && (int)$update[$amountField]<0) return $this->failValidationErrors('Tournament coin and per-kill values cannot be negative.');
         if(isset($update['max_participants']) && (int)$update['max_participants']<(int)($db->table('tournaments')->select('registered_count')->where('id',(int)$id)->get()->getRowArray()['registered_count']??0)) return $this->failValidationErrors('Capacity cannot be lower than current registrations.');
         if(!$update) return $this->failValidationErrors('No editable fields supplied.');

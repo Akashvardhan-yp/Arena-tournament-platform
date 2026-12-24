@@ -17,7 +17,6 @@ class AddTournamentClientFields extends Migration
             ADD COLUMN team_size_override SMALLINT UNSIGNED NULL AFTER per_kill_amount_paise");
         $this->db->query("ALTER TABLE game_modes
             ADD COLUMN mode_type VARCHAR(40) NOT NULL DEFAULT 'standard' AFTER team_size");
-        $this->db->query("UPDATE tournaments SET is_sunday_special=1, category='sunday_special' WHERE category='regular' AND is_sunday_special=1");
     }
 
     public function down(): void

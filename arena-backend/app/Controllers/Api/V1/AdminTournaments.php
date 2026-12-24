@@ -45,6 +45,7 @@ class AdminTournaments extends ResourceController
                     $db->table('coin_transactions')->insert([
                         'player_id'=>(int)$profile['id'],'type'=>'tournament_refund','amount'=>$coins,
                         'reference_note'=>'Refund for cancelled tournament '.$t['title'],'tournament_id'=>(int)$id,
+                        'expires_at'=>date('Y-m-d H:i:s',time()+28*86400),
                     ]);
                     $coinRefundCount++;
                     $didRefund = true;

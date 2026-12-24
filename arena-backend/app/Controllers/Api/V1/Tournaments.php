@@ -232,9 +232,14 @@ class Tournaments extends ResourceController
             $lockRows=$db->query("SELECT slot_number,locked_by_user_id,expires_at FROM tournament_slot_locks WHERE tournament_id=? AND slot_number IN ($placeholders) AND expires_at>? FOR UPDATE",array_merge([(int)$id],$slots,[date('Y-m-d H:i:s')]))->getResultArray();
             foreach($lockRows as $lock) if((int)$lock['locked_by_user_id']!==$uid) { $db->transRollback(); return $this->fail('One or more selected slots are temporarily held by another player.',409); }
 
-            $feePerSlot=(int)$t['entry_fee_paise'];
+            $isSundaySpecial=(int)($t['is_sunday_special']??0)===1;
+            $feePerSlot=$isSundaySpecial?100:(int)$t['entry_fee_paise'];
             $totalFee=$feePerSlot*count($slots); $originalFee=$totalFee; $discount=0; $coupon=null;
+            $coinPerSlot=$isSundaySpecial?(int)($t['entry_coins']??0):0;
+            $totalCoins=$coinPerSlot*count($slots);
+            if($isSundaySpecial && $totalCoins<1) { $db->transRollback(); return $this->fail('Sunday Special coin entry cost is not configured.',409); }
             if(!empty($data['coupon_code'])) {
+                if($isSundaySpecial) { $db->transRollback(); return $this->failValidationErrors('Arena Pass coupons cannot be used for Sunday Special entries.'); }
                 if($totalFee<1) { $db->transRollback(); return $this->failValidationErrors('Coupons can only be applied to paid entries.'); }
                 $coupon=$db->query('SELECT * FROM pass_coupons WHERE code=? AND player_id=? FOR UPDATE',[(string)$data['coupon_code'],(int)$profile['id']])->getRowArray();
                 if(!$coupon || $coupon['status']!=='available' || ($coupon['expires_at'] && $coupon['expires_at']<date('Y-m-d H:i:s'))) { $db->transRollback(); return $this->fail('Coupon is invalid, expired or already used.',409); }
@@ -267,11 +272,15 @@ class Tournaments extends ResourceController
                 $totalBalance=$newDeposit+$newWinnings+$newBonus;
                 $db->table('wallet_accounts')->where('id',$wallet['id'])->update(['deposit_paise'=>$newDeposit,'winnings_paise'=>$newWinnings,'bonus_paise'=>$newBonus]);
             }
+            if($totalCoins>0) {
+                $coinBalance=(int)($db->query('SELECT COALESCE(SUM(amount),0) AS balance FROM coin_transactions WHERE player_id=?',[(int)$profile['id']])->getRowArray()['balance']??0);
+                if($coinBalance<$totalCoins) { $db->transRollback(); return $this->fail('Insufficient coins for this Sunday Special entry.',409); }
+            }
             $db->table('tournament_registrations')->insert([
                 'tournament_id'=>(int)$id,'user_id'=>$uid,'status'=>'registered','team_name'=>trim((string)($data['team_name']??''))?:null,
                 'entry_fee_paise'=>$payableFee,'entry_original_fee_paise'=>$originalFee,'entry_discount_paise'=>$discount,'pass_coupon_id'=>$coupon['id']??null,
                 'entry_deposit_paise'=>$useDeposit,'entry_winnings_paise'=>$useWinnings,'entry_bonus_paise'=>$useBonus,
-                'slot_count'=>count($slots),'booked_by_user_id'=>$uid,
+                'slot_count'=>count($slots),'booked_by_user_id'=>$uid,'entry_coins_spent'=>$totalCoins,
             ]);
             $registrationId=(int)$db->insertID();
             foreach($slots as $index=>$slot) {
@@ -286,6 +295,9 @@ class Tournaments extends ResourceController
             if($coupon) {
                 $db->table('pass_coupons')->where('id',$coupon['id'])->update(['status'=>'used','used_at'=>date('Y-m-d H:i:s'),'used_tournament_id'=>(int)$id]);
                 $db->table('coupon_redemptions')->insert(['coupon_id'=>$coupon['id'],'player_id'=>$profile['id'],'tournament_id'=>(int)$id,'discount_paise'=>$discount]);
+            }
+            if($totalCoins>0) {
+                $db->table('coin_transactions')->insert(['player_id'=>(int)$profile['id'],'type'=>'tournament_entry','amount'=>-$totalCoins,'reference_note'=>'Sunday Special entry: '.$t['title'],'tournament_id'=>(int)$id]);
             }
             if($payableFee>0) {
                 $db->table('wallet_ledger')->insert([

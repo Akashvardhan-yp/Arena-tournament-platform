@@ -1,6 +1,6 @@
 # Arena League — CodeIgniter 4 + MySQL backend
 
-This is the isolated backend migration track for the Arena League Android app and public website. It is being built alongside the existing Firebase application; it must not receive production traffic until feature parity, data reconciliation and security checks pass.
+This CodeIgniter backend is wired to the existing Arena League React/Capacitor app and public website through the PHP API adapters on the migration branch. The adapters preserve the existing screens while routing app and website data/auth requests to this API. The branch is still not production: endpoint parity, account/data reconciliation, deployment and security checks must pass before cutover.
 
 ## Implemented in this increment
 

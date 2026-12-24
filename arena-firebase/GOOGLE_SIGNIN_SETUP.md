@@ -61,4 +61,4 @@ Paste the complete output into the secret value. Keep the existing six `VITE_FB_
 
 ## 4. Rebuild and verify
 
-Push to `main` or run Actions → **Build and deploy Arena League**. The Android job intentionally stops early with a clear error if either Google secret is missing or invalid. Test Google login on a physical Android device using an APK signed with the matching certificate. Debug and release signing certificates have different fingerprints and both must be registered.
+Push to `main` or run Actions → **Build and deploy Arena League**. If either Google secret is missing, CI still builds a debug APK for email/password testing but warns that Google Sign-In and native Firebase messaging are not configured. Do not treat that APK as Google-login ready or as a public release. After both secrets are added, rebuild and test Google login on a physical Android device using an APK signed with the matching certificate. Debug and release signing certificates have different fingerprints and both must be registered.

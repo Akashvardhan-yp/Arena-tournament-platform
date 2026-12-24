@@ -124,9 +124,9 @@ jobs:
           p=files[0]; source=p.read_text()
           if "FLAG_SECURE" not in source:
               if "import android.os.Bundle;" not in source:
-                  source=source.replace("import com.getcapacitor.BridgeActivity;","import android.os.Bundle;\\nimport android.view.WindowManager;\\nimport com.getcapacitor.BridgeActivity;")
+                  source=source.replace("import com.getcapacitor.BridgeActivity;","import android.os.Bundle;\nimport android.view.WindowManager;\nimport com.getcapacitor.BridgeActivity;")
               else:
-                  source=source.replace("import android.os.Bundle;","import android.os.Bundle;\\nimport android.view.WindowManager;")
+                  source=source.replace("import android.os.Bundle;","import android.os.Bundle;\nimport android.view.WindowManager;")
               replacement="""public class MainActivity extends BridgeActivity {
                   @Override public void onCreate(Bundle savedInstanceState) {
                       super.onCreate(savedInstanceState);

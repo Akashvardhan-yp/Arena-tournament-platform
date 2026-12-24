@@ -35,13 +35,23 @@ class AdminCompetition extends ResourceController
         $mode=empty($d['mode_id'])?null:(int)$d['mode_id'];
         if($mode && !$db->table('game_modes')->where('id',$mode)->where('game_id',$game)->countAllResults()) return $this->failValidationErrors('Selected mode does not belong to this game.');
         $status=in_array(($d['status']??'upcoming'),['draft','upcoming','registration_open'],true)?$d['status']:'upcoming';
+        $allowedCategories=['regular','saturday_special','sunday_special','premium','challenger','elite','creator','igl'];
+        $category=strtolower(trim((string)($d['category']??(!empty($d['is_igl'])?'igl':'regular'))));
+        if(!in_array($category,$allowedCategories,true)) return $this->failValidationErrors('Select a valid tournament category.');
+        $isSunday=($category==='sunday_special'||!empty($d['is_sunday_special']))?1:0;
+        if($isSunday) $category='sunday_special';
+        $teamOverride=isset($d['team_size_override'])?(int)$d['team_size_override']:null;
+        if($teamOverride!==null && ($teamOverride<1 || $teamOverride>100)) return $this->failValidationErrors('Team size override must be between 1 and 100.');
         $db->table('tournaments')->insert([
             'game_id'=>$game,'mode_id'=>$mode,'title'=>$title,'status'=>$status,'entry_fee_paise'=>$fee,
             'prize_pool_paise'=>max(0,(int)($d['prize_pool_paise']??0)),'max_participants'=>$max,'registered_count'=>0,
             'rules'=>substr((string)($d['rules']??''),0,20000),'banner_url'=>$d['banner_url']??null,
             'start_time'=>date('Y-m-d H:i:s',strtotime((string)$start)),
             'end_time'=>!empty($d['end_time'])?date('Y-m-d H:i:s',strtotime((string)$d['end_time'])):null,
-            'is_featured'=>!empty($d['is_featured'])?1:0,'is_igl'=>!empty($d['is_igl'])?1:0,
+            'is_featured'=>!empty($d['is_featured'])?1:0,'is_igl'=>($category==='igl'||!empty($d['is_igl']))?1:0,
+            'category'=>$category,'is_sunday_special'=>$isSunday,'entry_coins'=>max(0,(int)($d['entry_coins']??0)),
+            'arena_pass_eligible'=>!empty($d['arena_pass_eligible'])?1:0,'arena_pass_early_access'=>!empty($d['arena_pass_early_access'])?1:0,
+            'per_kill_amount_paise'=>max(0,(int)($d['per_kill_amount_paise']??0)),'team_size_override'=>$teamOverride,
             'room_id'=>$d['room_id']??null,'room_password'=>$d['room_password']??null,
             'room_reveal_at'=>!empty($d['room_reveal_at'])?date('Y-m-d H:i:s',strtotime((string)$d['room_reveal_at'])):null,
             'check_in_opens_at'=>!empty($d['check_in_opens_at'])?date('Y-m-d H:i:s',strtotime((string)$d['check_in_opens_at'])):null,
@@ -57,11 +67,20 @@ class AdminCompetition extends ResourceController
         $admin=$this->canPermission('tournament'); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[]; $db=db_connect();
         if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
-        $allowed=['title','status','entry_fee_paise','prize_pool_paise','max_participants','rules','banner_url','start_time','end_time','is_featured','is_igl','room_id','room_password','room_reveal_at','check_in_opens_at','check_in_closes_at'];
+        $allowed=['title','status','entry_fee_paise','prize_pool_paise','max_participants','rules','banner_url','start_time','end_time','is_featured','is_igl','room_id','room_password','room_reveal_at','check_in_opens_at','check_in_closes_at','category','is_sunday_special','entry_coins','arena_pass_eligible','arena_pass_early_access','per_kill_amount_paise','team_size_override'];
         $update=[];
         foreach($allowed as $field) if(array_key_exists($field,$d)) $update[$field]=$d[$field];
         foreach(['start_time','end_time','room_reveal_at','check_in_opens_at','check_in_closes_at'] as $field) if(isset($update[$field]) && $update[$field]!=='') $update[$field]=date('Y-m-d H:i:s',strtotime((string)$update[$field]));
         if(isset($update['entry_fee_paise']) && (int)$update['entry_fee_paise']<0) return $this->failValidationErrors('Entry fee cannot be negative.');
+        if(isset($update['category'])) {
+            $allowedCategories=['regular','saturday_special','sunday_special','premium','challenger','elite','creator','igl'];
+            $update['category']=strtolower(trim((string)$update['category']));
+            if(!in_array($update['category'],$allowedCategories,true)) return $this->failValidationErrors('Select a valid tournament category.');
+            if($update['category']==='sunday_special') $update['is_sunday_special']=1;
+        }
+        if(isset($update['team_size_override']) && $update['team_size_override']!==null && ((int)$update['team_size_override']<1 || (int)$update['team_size_override']>100)) return $this->failValidationErrors('Team size override must be between 1 and 100.');
+        foreach(['is_sunday_special','arena_pass_eligible','arena_pass_early_access','is_igl'] as $flag) if(isset($update[$flag])) $update[$flag]=!empty($update[$flag])?1:0;
+        foreach(['entry_coins','per_kill_amount_paise'] as $amountField) if(isset($update[$amountField]) && (int)$update[$amountField]<0) return $this->failValidationErrors('Tournament coin and per-kill values cannot be negative.');
         if(isset($update['max_participants']) && (int)$update['max_participants']<(int)($db->table('tournaments')->select('registered_count')->where('id',(int)$id)->get()->getRowArray()['registered_count']??0)) return $this->failValidationErrors('Capacity cannot be lower than current registrations.');
         if(!$update) return $this->failValidationErrors('No editable fields supplied.');
         $db->table('tournaments')->where('id',(int)$id)->update($update);

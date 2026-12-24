@@ -55,6 +55,8 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    environment:
+      ARENA_API_DOMAIN: ${ARENA_API_DOMAIN:-api.arenaleague.in}
     depends_on:
       - nginx
     ports:

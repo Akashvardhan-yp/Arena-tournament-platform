@@ -342,7 +342,7 @@ const direct: Record<string, Handler> = {
   createTransferRequest: async p => sendWalletTransfer(p),
   findTransferRecipient: async p => get('wallet/transfers/recipients?username=' + encodeURIComponent(String(p?.username || '')), 'players'),
   createWalletTransfer: async p => sendWalletTransfer(p),
-  loadDailyQuest: async () => { const r: any = await get('rewards/daily'); return [r]; },
+  loadDailyQuest: async () => { const r: any = await get('rewards/daily'); const q = r.quest ?? {}; return [{ ...r, ...q, checked_in: apiFlag(q.checked_in), checkin_streak: Number(q.checkin_streak ?? r.current_streak ?? 0), claimed: apiFlag(q.claimed ?? r.claimed), claim_pending: apiFlag(q.claim_pending), join_count: Number(q.join_count ?? r.join_count ?? 0), win_count: Number(q.win_count ?? r.win_count ?? 0), kill_count: Number(q.kill_count ?? r.kill_count ?? 0), coin_balance: Number(q.coin_balance ?? r.coin_balance ?? 0), reward_coins: Number(q.reward_coins ?? r.reward_coins ?? 10) }]; },
   claimDailyCheckIn: async () => { const r: any = await post('rewards/daily/claim'); return { ...r, coinsAwarded: r.reward_coins, alreadyCheckedIn: Boolean(r.already_checked_in) }; },
   claimDailyQuestReward: async () => post('rewards/quest/claim'),
   loadDailyQuestHistory: async () => get('rewards/daily/history', 'history'),

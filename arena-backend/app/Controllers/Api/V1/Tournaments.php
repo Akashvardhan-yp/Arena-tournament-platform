@@ -286,6 +286,12 @@ class Tournaments extends ResourceController
             if($totalCoins>0) {
                 $coinBalance=(int)($db->query('SELECT COALESCE(SUM(amount),0) AS balance FROM coin_transactions WHERE player_id=?',[(int)$profile['id']])->getRowArray()['balance']??0);
                 if($coinBalance<$totalCoins) { $db->transRollback(); return $this->fail('Insufficient coins for this Sunday Special entry.',409); }
+                $passLimit=$db->query("SELECT p.sunday_special_join_cap FROM arena_pass_subscriptions s JOIN arena_pass_plans p ON p.id=s.plan_id WHERE s.player_id=? AND s.status='active' AND s.current_period_end>NOW() ORDER BY s.id DESC LIMIT 1",[(int)$profile['id']])->getRowArray();
+                $joinCap=(int)($passLimit['sunday_special_join_cap']??0);
+                if($joinCap>0) {
+                    $joinedToday=(int)$db->table('tournament_registrations r')->join('tournaments t','t.id=r.tournament_id')->where('r.user_id',$uid)->where('t.is_sunday_special',1)->where('r.registered_at >=',date('Y-m-d 00:00:00'))->whereNotIn('r.status',['cancelled','refunded','disqualified'])->countAllResults();
+                    if($joinedToday >= $joinCap) { $db->transRollback(); return $this->fail('Your Arena Pass daily Sunday Special join limit has been reached.',429); }
+                }
             }
             $db->table('tournament_registrations')->insert([
                 'tournament_id'=>(int)$id,'user_id'=>$uid,'status'=>'registered','team_name'=>trim((string)($data['team_name']??''))?:null,

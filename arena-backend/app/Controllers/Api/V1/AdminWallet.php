@@ -50,6 +50,12 @@ class AdminWallet extends ResourceController
             $deposit=$db->query('SELECT * FROM deposit_requests WHERE id=? FOR UPDATE',[(int)$id])->getRowArray();
             if(!$deposit) { $db->transRollback(); return $this->failNotFound('Deposit request not found.'); }
             if($deposit['status']!=='pending') { $db->transRollback(); return $this->fail('Deposit request has already been reviewed.',409); }
+            // Gateway deposits may only be settled by the provider-status verification
+            // webhook. Admin/staff approval must never create wallet credit for them.
+            if(($deposit['method']??'')==='gateway' || !empty($deposit['gateway_provider'])) {
+                $db->transRollback();
+                return $this->fail('Gateway deposits can only be settled after provider verification.',409);
+            }
             if($approve) {
                 $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[(int)$deposit['user_id']])->getRowArray();
                 if(!$wallet) throw new \RuntimeException('Wallet account not found');

@@ -275,7 +275,7 @@ const direct: Record<string, Handler> = {
   loadMyArenaPassSubscription: async () => { const r: any = await get('arena-pass/status'); return r.subscription ? [r.subscription] : []; },
   loadMyPassCoupons: async () => get('arena-pass/coupons', 'coupons'),
   claimArenaPassMilestoneReward: async () => post('arena-pass/milestones/claim'),
-  subscribeArenaPass: async p => post('arena-pass/subscribe', { ...p, duration_months: p.durationMonths ?? p.duration_months ?? ({ monthly: 1, '3_months': 3, '6_months': 6, yearly: 12 } as Record<string, number>)[String(p.durationKey ?? p.duration_key ?? 'monthly')] ?? 1 }),
+  subscribeArenaPass: async p => { const payload = { ...p, duration_months: p.durationMonths ?? p.duration_months ?? ({ monthly: 1, '3_months': 3, '6_months': 6, yearly: 12 } as Record<string, number>)[String(p.durationKey ?? p.duration_key ?? 'monthly')] ?? 1 }; const suppliedKey = p.idempotencyKey ?? p.idempotency_key; if (suppliedKey) return apiRequest('arena-pass/subscribe', { method: 'POST', headers: { 'Idempotency-Key': String(suppliedKey) }, body: data(payload) }); return withPendingIdempotencyKey('arena-pass-subscribe', key => apiRequest('arena-pass/subscribe', { method: 'POST', headers: { 'Idempotency-Key': key }, body: data(payload) })); },
   cancelArenaPassSubscription: async () => post('arena-pass/cancel'),
   loadStoreCategories: async (_p, c) => c?.isAdmin || c?.staffPermissions?.includes('game') ? get('admin/store/categories', 'categories') : get('store/products', 'categories'),
   loadStoreProducts: async () => get('store/products', 'products'),

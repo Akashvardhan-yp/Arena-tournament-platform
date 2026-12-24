@@ -65,7 +65,23 @@ jobs:
 
       - name: Assemble debug APK
         working-directory: arena-firebase/android
-        run: ./gradlew --no-daemon assembleDebug
+        run: |
+          set -euo pipefail
+          # Maven Central occasionally rate-limits GitHub-hosted runners (HTTP 429).
+          # Retry transient dependency-resolution failures while retaining Gradle's cache.
+          for attempt in 1 2 3; do
+            echo "Android Gradle build attempt $attempt/3"
+            if ./gradlew --no-daemon --stacktrace assembleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 30))
+              echo "Gradle build failed; waiting ${delay}s before retrying transient repository failures."
+              sleep "$delay"
+            fi
+          done
+          echo "Android Gradle build failed after three attempts. See dependency-resolution logs above." >&2
+          exit 1
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4

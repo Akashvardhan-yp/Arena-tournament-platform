@@ -313,13 +313,19 @@ class Tournaments extends ResourceController
         $db=db_connect();
         if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
         $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        $canSeeEmail=$role==='admin';
+        if($role==='staff') {
+            $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+            $canSeeEmail=$db->table('staff_members')->where('user_id',$uid)->where('status','active')->countAllResults()>0
+                && $db->table('staff_permissions')->where('staff_user_id',$uid)->where('permission_key','tournament')->countAllResults()>0;
+        }
         $builder=$db->table('tournament_registrations r')
             ->select('r.id,r.tournament_id,r.user_id,p.id AS player_id,r.status,r.team_name,r.registered_at,p.username,p.avatar_url')
             ->join('player_profiles p','p.user_id=r.user_id','left')
             ->where('r.tournament_id',(int)$id)
             ->whereNotIn('r.status',['cancelled','refunded','disqualified'])
             ->orderBy('r.registered_at','ASC');
-        if(in_array($role,['admin','staff'],true)) $builder->select('u.email')->join('users u','u.id=r.user_id');
+        if($canSeeEmail) $builder->select('u.email')->join('users u','u.id=r.user_id');
         $rows=$builder->get()->getResultArray();
         foreach($rows as &$row) $row['slots']=$db->table('tournament_registration_slots')->where('registration_id',$row['id'])->orderBy('slot_number')->get()->getResultArray();
         return $this->respond(['registrations'=>$rows]);

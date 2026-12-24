@@ -129,6 +129,31 @@ const storeProductPayload = (p: any = {}) => ({
   gallery_urls: p.gallery_urls ?? (Array.isArray(p.galleryUrls) ? JSON.stringify(p.galleryUrls) : p.galleryUrls),
 });
 const apiFlag = (value: any) => value === true || value === 1 || value === '1';
+const mapPassDuration = (row: any) => {
+  const months = Number(row.duration_months ?? 1);
+  const key = row.duration_key || ({ 1: 'monthly', 3: '3_months', 6: '6_months', 12: 'yearly' } as Record<number, string>)[months] || 'monthly';
+  return { ...row, duration_key: key, duration_months: months, price: Number(row.price_paise ?? 0) / 100, discount_percent: Number(row.discount_percent ?? 0), sort_order: Number(row.sort_order ?? 0), is_active: apiFlag(row.is_active) };
+};
+const mapPassPlan = (row: any) => ({
+  ...row,
+  tier_key: row.tier_key || 'normal',
+  price: Number(row.price_paise ?? 0) / 100,
+  discount_cap: Number(row.discount_cap_paise ?? 0) / 100,
+  monthly_coupon_value: Number(row.monthly_coupon_value_paise ?? 0) / 100,
+  daily_withdrawal_cap: Number(row.daily_withdrawal_cap_paise ?? 0) / 100,
+  daily_withdrawal_request_cap: Number(row.daily_withdrawal_request_cap ?? 0),
+  sunday_special_join_cap: Number(row.sunday_special_join_cap ?? 0),
+  discounted_entries_per_month: Number(row.discounted_entries_per_month ?? 0),
+  is_active: apiFlag(row.is_active),
+  is_most_popular: apiFlag(row.is_most_popular),
+  is_free_tier: apiFlag(row.is_free_tier),
+  has_exclusive_tournaments: apiFlag(row.has_exclusive_tournaments),
+  has_leaderboard: apiFlag(row.has_leaderboard),
+  has_partner_deals: apiFlag(row.has_partner_deals),
+  has_priority_notifications: apiFlag(row.has_priority_notifications),
+  has_profile_customization: apiFlag(row.has_profile_customization),
+  durations: (row.durations ?? []).map(mapPassDuration),
+});
 const mapTournament = (row: any) => ({
   ...row,
   status: ['registration_open', 'full'].includes(row.status) ? 'upcoming' : row.status,
@@ -245,12 +270,12 @@ const direct: Record<string, Handler> = {
   loadLeaderboardToday: async () => get('leaderboard/prizes?scope=today','players'),
   loadMembershipLeaderboard: async () => get('leaderboard/prizes?scope=members','players'),
   loadMyRank: async () => { const r: any = await get('leaderboard/prizes/me'); return r.rank == null ? [] : [{ rank: r.rank }]; },
-  loadAllArenaPassPlans: async () => get('arena-pass/plans', 'plans'),
-  loadArenaPassPlan: async () => get('arena-pass/plans', 'plans'),
+  loadAllArenaPassPlans: async () => (await get('admin/arena-pass/plans', 'plans')).map(mapPassPlan),
+  loadArenaPassPlan: async () => (await get('arena-pass/plans', 'plans')).map(mapPassPlan),
   loadMyArenaPassSubscription: async () => { const r: any = await get('arena-pass/status'); return r.subscription ? [r.subscription] : []; },
   loadMyPassCoupons: async () => get('arena-pass/coupons', 'coupons'),
   claimArenaPassMilestoneReward: async () => post('arena-pass/milestones/claim'),
-  subscribeArenaPass: async p => post('arena-pass/subscribe', p),
+  subscribeArenaPass: async p => post('arena-pass/subscribe', { ...p, duration_months: p.durationMonths ?? p.duration_months ?? ({ monthly: 1, '3_months': 3, '6_months': 6, yearly: 12 } as Record<string, number>)[String(p.durationKey ?? p.duration_key ?? 'monthly')] ?? 1 }),
   cancelArenaPassSubscription: async () => post('arena-pass/cancel'),
   loadStoreCategories: async (_p, c) => c?.isAdmin || c?.staffPermissions?.includes('game') ? get('admin/store/categories', 'categories') : get('store/products', 'categories'),
   loadStoreProducts: async () => get('store/products', 'products'),
@@ -517,8 +542,8 @@ const direct: Record<string, Handler> = {
   loadAllPartnerProgramTerms: async () => get('admin/partner-program/terms','terms'),
   publishPartnerProgramTerms: async p => post('admin/partner-program/terms', { content:p.content ?? p.terms_text }),
   removePartnerProgramVideo: async p => del('admin/partner-program/videos/' + id(p,'id','videoId')),
-  updateArenaPassPlan: async p => put('admin/arena-pass/plans/' + id(p,'id'), { ...p, monthly_price_paise:p.monthly_price_paise ?? Math.round(Number(p.monthlyPrice ?? p.monthly_price ?? 0)*100), discounted_entries_per_month:p.discountedEntriesPerMonth ?? p.discounted_entries_per_month }),
-  updateArenaPassPlanDuration: async p => put('admin/arena-pass/durations/' + id(p,'id','durationId'), { ...p, duration_months:p.durationMonths ?? p.duration_months ?? p.months, price_paise:p.price_paise ?? Math.round(Number(p.price ?? 0)*100), discount_percent:p.discountPercent ?? p.discount_percent }),
+  updateArenaPassPlan: async p => { const payload: any = snake(p); payload.price_paise = Math.round(Number(p.price ?? p.monthlyPrice ?? p.monthly_price ?? 0) * 100); payload.discount_cap_paise = Math.round(Number(p.discountCap ?? p.discount_cap ?? 0) * 100); payload.monthly_coupon_value_paise = Math.round(Number(p.monthlyCouponValue ?? p.monthly_coupon_value ?? 0) * 100); payload.daily_withdrawal_cap_paise = Math.round(Number(p.dailyWithdrawalCap ?? p.daily_withdrawal_cap ?? 0) * 100); return put('admin/arena-pass/plans/' + id(p,'id'), payload); },
+  updateArenaPassPlanDuration: async p => { const payload: any = snake(p); payload.price_paise = p.price_paise ?? Math.round(Number(p.price ?? 0) * 100); if (p.isActive != null) payload.is_active = p.isActive; return put('admin/arena-pass/durations/' + id(p,'id','durationId'), payload); },
 };
 
 // Do not fabricate routes for legacy actions that have not been ported yet.

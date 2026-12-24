@@ -328,6 +328,7 @@ export type DepositMethod = 'manual_upi' | 'gateway';
 
 export interface WalletTransaction {
   id: number;
+  withdrawal_request_id?: number | null;
   player_id: number;
   type: WalletTxType;
   amount: number;

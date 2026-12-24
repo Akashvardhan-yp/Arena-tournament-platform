@@ -101,6 +101,9 @@ class Tournaments extends ResourceController
             ->where('t.id',(int)$id)->get()->getRowArray();
         if(!$t) return $this->failNotFound('Tournament not found.');
         $registration=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
+        $checkInOpens=$t['check_in_opens_at']?strtotime($t['check_in_opens_at']):($t['start_time']?strtotime($t['start_time'])-15*60:0);
+        $checkInCloses=$t['check_in_closes_at']?strtotime($t['check_in_closes_at']):($t['start_time']?strtotime($t['start_time'])+5*60:0);
+        $t['check_in_available']=(bool)($checkInOpens && $checkInCloses && time()>=$checkInOpens && time()<=$checkInCloses);
         $admin=$this->canManageTournament();
         $reveal=$t['room_reveal_at'] ?: ($t['start_time'] ? date('Y-m-d H:i:s',strtotime($t['start_time'])-15*60) : null);
         $roomVisible=$admin || ($registration && $reveal && $reveal<=date('Y-m-d H:i:s'));

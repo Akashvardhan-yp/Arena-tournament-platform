@@ -91,6 +91,7 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
           from PIL import Image
+          import re
           source = Path("android-res/drawable-nodpi/arena_league_launcher.png")
           if not source.is_file():
               raise SystemExit("Arena League launcher PNG is missing")

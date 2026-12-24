@@ -6,6 +6,17 @@ class Tournaments extends ResourceController
 {
     protected $format='json';
 
+    private function canManageTournament(): bool
+    {
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        if($role==='admin') return true;
+        if($role!=='staff') return false;
+        $db=db_connect();
+        return $db->table('staff_members')->where('user_id',$uid)->where('status','active')->countAllResults()>0
+            && $db->table('staff_permissions')->where('staff_user_id',$uid)->where('permission_key','tournament')->countAllResults()>0;
+    }
+
     public function activeFreeRegistration()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
@@ -90,7 +101,7 @@ class Tournaments extends ResourceController
             ->where('t.id',(int)$id)->get()->getRowArray();
         if(!$t) return $this->failNotFound('Tournament not found.');
         $registration=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
-        $admin=$role==='admin';
+        $admin=$this->canManageTournament();
         $reveal=$t['room_reveal_at'] ?: ($t['start_time'] ? date('Y-m-d H:i:s',strtotime($t['start_time'])-15*60) : null);
         $roomVisible=$admin || ($registration && $reveal && $reveal<=date('Y-m-d H:i:s'));
         $roomId=$t['room_id']??null; $roomPassword=$t['room_password']??null;
@@ -105,7 +116,7 @@ class Tournaments extends ResourceController
     public function matches($id)
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
-        $admin=$this->request->getHeaderLine('X-Arena-Authenticated-Role')==='admin';
+        $admin=$this->canManageTournament();
         $db=db_connect();
         if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
         $registration=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
@@ -345,8 +356,7 @@ class Tournaments extends ResourceController
 
     public function registrations($id)
     {
-        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
-        if(!in_array($role,['admin','staff'],true)) return $this->failForbidden('Tournament management permission required.');
+        if(!$this->canManageTournament()) return $this->failForbidden('Tournament management permission required.');
         $db=db_connect();
         $rows=$db->table('tournament_registrations r')->select('r.*,u.email,p.id AS player_id,p.username,p.avatar_url')
             ->join('users u','u.id=r.user_id')->join('player_profiles p','p.user_id=u.id','left')
@@ -374,7 +384,7 @@ class Tournaments extends ResourceController
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
         $registered=$db->table('tournament_registrations')->where('tournament_id',$match['tournament_id'])->where('user_id',$uid)->countAllResults()>0;
-        if($role!=='admin' && !$registered) return $this->failForbidden('Match results are available to registered players.');
+        if(!$this->canManageTournament() && !$registered) return $this->failForbidden('Match results are available to registered players.');
         $rows=$db->table('match_results r')->select('r.*,p.username,p.avatar_url')->join('player_profiles p','p.user_id=r.user_id','left')->where('r.match_id',(int)$matchId)->orderBy('r.rank_position')->get()->getResultArray();
         return $this->respond(['results'=>$rows]);
     }

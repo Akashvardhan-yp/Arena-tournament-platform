@@ -293,7 +293,7 @@ const direct: Record<string, Handler> = {
   loadWithdrawalEligibility: async () => { const r: any = await get('wallet/withdrawal-eligibility'); return [{ tier_key: r.tier_key, tier_name: r.tier_name, daily_amount_cap: r.daily_amount_cap_paise / 100, daily_request_cap: r.daily_request_cap, daily_used: r.daily_used_requests, daily_amount_used: r.daily_amount_used_paise / 100, daily_remaining_requests: r.daily_remaining_requests, daily_remaining_amount: r.daily_remaining_amount_paise / 100, can_withdraw: r.can_withdraw }]; },
   loadWalletDailyActivity: async () => { const tx: any[] = await get('wallet/transactions', 'transactions'); const days = Array.from({length:7},(_,i)=>{const d=new Date();d.setHours(0,0,0,0);d.setDate(d.getDate()-(6-i));return d;}); return days.map(d=>({day:d.toISOString().slice(0,10),total_amount:tx.filter(t=>new Date(String(t.created_at).replace(' ','T')+'Z').toDateString()===d.toDateString()).reduce((sum,t)=>sum+(Number(t.amount_paise)||0)/100,0)})); },
   createWalletRequest: async p => {
-    const payload = { amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100), upi_id: p.upiId || p.upi_id, name: p.name, email: p.gmail || p.email };
+    const payload = { amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100), payout_method: p.payoutMethod || p.payout_method || 'upi', upi_id: p.upiId || p.upi_id || null, name: p.name, email: p.gmail || p.email };
     const suppliedKey = p.idempotencyKey ?? p.idempotency_key ?? p.clientRef ?? p.client_ref;
     if (suppliedKey) return apiRequest('wallet/withdrawals', { method: 'POST', headers: { 'Idempotency-Key': String(suppliedKey) }, body: JSON.stringify(payload) });
     return withPendingIdempotencyKey('withdrawal', key => apiRequest('wallet/withdrawals', { method: 'POST', headers: { 'Idempotency-Key': key }, body: JSON.stringify(payload) }));
@@ -307,7 +307,7 @@ const direct: Record<string, Handler> = {
   loadMonthlyDepositReportSummary: async p => { const r: any = await get('admin/reports/deposits/summary?month=' + encodeURIComponent(String(p.monthStart || p.month || '').slice(0, 7))); return [r.summary]; },
   loadMonthlyDepositReportExport: async p => get('admin/reports/deposits/export?month=' + encodeURIComponent(String(p.monthStart || p.month || '').slice(0, 7)), 'rows'),
   recordCashDeposit: async p => {
-    const payload = { user_id: p.userId ?? p.user_id, amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100), note: p.note, receipt_reference: p.receiptReference ?? p.receipt_reference };
+    const payload = { player_email: String(p.playerEmail ?? p.player_email ?? '').trim().toLowerCase(), user_id: p.userId ?? p.user_id, amount_paise: p.amount_paise ?? Math.round(Number(p.amount || 0) * 100), note: p.note || 'Manual cash deposit recorded after receipt', receipt_reference: p.reference ?? p.receiptReference ?? p.receipt_reference };
     const suppliedKey = p.idempotencyKey ?? p.idempotency_key ?? p.clientRef ?? p.client_ref;
     if (suppliedKey) return apiRequest('admin/wallet/cash-deposits', { method: 'POST', headers: { 'Idempotency-Key': String(suppliedKey) }, body: data(payload) });
     return withPendingIdempotencyKey('cash-deposit', key => apiRequest('admin/wallet/cash-deposits', { method: 'POST', headers: { 'Idempotency-Key': key }, body: data(payload) }));
@@ -336,7 +336,7 @@ const direct: Record<string, Handler> = {
   updatePayoutGatewayRotationSetting: async p => { const gateways: any[] = await get('admin/wallet/payment-settings','settings'); for(const g of gateways) await put('admin/wallet/payout-gateway-rotation',{gateway_id:g.id,priority:g.is_primary?0:10,is_enabled:Boolean(p.rotateUsage)}); return {success:true}; },
   reserveDepositUpi: async () => { const rows: any[] = await get('wallet/payment-methods','upi_methods'); const item=rows.find(r=>r.is_primary)||rows[0]; return item?[item]:[]; },
   reserveDepositGateway: async () => { const rows: any[] = await get('wallet/payment-methods','methods'); const item=rows.find(r=>r.is_primary)||rows[0]; return item?[item]:[]; },
-  loadWalletByPlayer: async p => { const r: any = await get('admin/players/' + id(p, 'playerId', 'userId') + '/wallet'); return [r.wallet]; },
+  loadWalletByPlayer: async () => (await get('wallet/transactions', 'transactions')).map((row: any) => ({ ...row, amount: Math.abs(Number(row.amount_paise) || 0) / 100, status: row.status || 'approved' })),
   loadMyPartnerProgramApplication: async () => { const r: any = await get('partner-program/status'); return r.application ? [r.application] : []; },
   submitPartnerProgramApplication: async p => post('partner-program/apply', p),
   loadPartnerProgramVideos: async () => get('partner-program/videos', 'videos'),

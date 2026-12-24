@@ -355,7 +355,7 @@ class Wallet extends ResourceController
     public function transactions()
     {
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
-        $rows=db_connect()->query("SELECT l.id, CASE WHEN w.id IS NOT NULL THEN w.id ELSE l.id END AS id, l.entry_type AS type, ABS(l.amount_paise) AS amount_paise, l.created_at, COALESCE(w.status,d.status,t.status,CASE WHEN l.entry_type='withdrawal' THEN 'pending' ELSE 'approved' END) AS status, w.payout_method,w.upi_id,w.email AS gmail,w.redeem_code,w.cancellable_until,d.method AS deposit_method,d.utr_number,d.payer_upi_id, CASE WHEN t.sender_user_id=? THEN rp.username ELSE sp.username END AS counterparty_username FROM wallet_ledger l LEFT JOIN withdrawal_requests w ON l.reference_type='withdrawal_request' AND l.reference_id=w.id LEFT JOIN deposit_requests d ON l.reference_type='deposit_request' AND l.reference_id=d.id LEFT JOIN wallet_transfers t ON l.reference_type='wallet_transfer' AND l.reference_id=t.id LEFT JOIN player_profiles sp ON sp.user_id=t.sender_user_id LEFT JOIN player_profiles rp ON rp.user_id=t.recipient_user_id WHERE l.user_id=? ORDER BY l.id DESC LIMIT 100",[$uid,$uid])->getResultArray();
+        $rows=db_connect()->query("SELECT CASE WHEN w.id IS NOT NULL THEN w.id ELSE l.id END AS id, l.entry_type AS type, ABS(l.amount_paise) AS amount_paise, l.created_at, COALESCE(w.status,d.status,t.status,CASE WHEN l.entry_type='withdrawal' THEN 'pending' ELSE 'approved' END) AS status, w.payout_method,w.upi_id,w.email AS gmail,w.redeem_code,w.cancellable_until,d.method AS deposit_method,d.utr_number,d.payer_upi_id, CASE WHEN t.sender_user_id=? THEN rp.username ELSE sp.username END AS counterparty_username FROM wallet_ledger l LEFT JOIN withdrawal_requests w ON l.reference_type='withdrawal_request' AND l.reference_id=w.id LEFT JOIN deposit_requests d ON l.reference_type='deposit_request' AND l.reference_id=d.id LEFT JOIN wallet_transfers t ON l.reference_type='wallet_transfer' AND l.reference_id=t.id LEFT JOIN player_profiles sp ON sp.user_id=t.sender_user_id LEFT JOIN player_profiles rp ON rp.user_id=t.recipient_user_id WHERE l.user_id=? ORDER BY l.id DESC LIMIT 100",[$uid,$uid])->getResultArray();
         foreach($rows as &$row) { if(!empty($row['payer_upi_id'])) $row['upi_id']=$row['payer_upi_id']; unset($row['payer_upi_id']); }
         return $this->respond(['transactions'=>$rows]);
     }
@@ -416,7 +416,10 @@ class Wallet extends ResourceController
         if($amount<1 || !$validPayoutDetails || strlen($name)<2 || strlen($name)>100 || !filter_var($email,FILTER_VALIDATE_EMAIL)) return $this->failValidationErrors('Enter a valid amount, payout details, name and email.');
         $db=db_connect();
         $old=$db->table('idempotency_keys')->where('user_id',$uid)->where('idempotency_key',$key)->get()->getRowArray();
-        if($old && $old['response_json']) return $this->respond(json_decode($old['response_json'],true));
+        if($old) {
+            if($old['response_json']) return $this->respond(json_decode($old['response_json'],true));
+            return $this->fail('This withdrawal request is already being processed. Retry with the same key.',409);
+        }
         $economy=$db->query('SELECT min_withdrawal_paise,withdrawal_fee_basis_points,daily_withdrawal_amount_cap_paise,daily_withdrawal_request_cap,withdrawal_cancel_minutes FROM economy_settings WHERE id=1')->getRowArray();
         if($amount<(int)$economy['min_withdrawal_paise']) return $this->failValidationErrors('Withdrawal amount is below the configured minimum.');
         $daily=$db->query("SELECT COUNT(*) AS request_count,COALESCE(SUM(amount_paise),0) AS total_paise FROM withdrawal_requests WHERE user_id=? AND created_at>=? AND status IN ('pending','approved')",[$uid,date('Y-m-d 00:00:00')])->getRowArray();
@@ -425,6 +428,14 @@ class Wallet extends ResourceController
         try {
             $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[$uid])->getRowArray();
             if(!$wallet || $wallet['status']!=='active' || (int)$wallet['winnings_paise']<$amount) { $db->transRollback(); return $this->fail('Only available winnings can be withdrawn.',409); }
+            $replayed=$db->query('SELECT response_json FROM idempotency_keys WHERE user_id=? AND idempotency_key=? FOR UPDATE',[$uid,$key])->getRowArray();
+            if($replayed) {
+                $db->transRollback();
+                if($replayed['response_json']) return $this->respond(json_decode($replayed['response_json'],true));
+                return $this->fail('This withdrawal request is already being processed. Retry with the same key.',409);
+            }
+            $dailyLocked=$db->query("SELECT COUNT(*) AS request_count,COALESCE(SUM(amount_paise),0) AS total_paise FROM withdrawal_requests WHERE user_id=? AND created_at>=? AND status IN ('pending','approved')",[$uid,date('Y-m-d 00:00:00')])->getRowArray();
+            if((int)$dailyLocked['request_count'] >= (int)$economy['daily_withdrawal_request_cap'] || (int)$dailyLocked['total_paise']+$amount > (int)$economy['daily_withdrawal_amount_cap_paise']) { $db->transRollback(); return $this->fail('Daily withdrawal limit reached.',429); }
             $fee=(int)floor($amount*(int)$economy['withdrawal_fee_basis_points']/10000);
             $newWinnings=(int)$wallet['winnings_paise']-$amount;
             $newTotal=(int)$wallet['deposit_paise']+$newWinnings+(int)$wallet['bonus_paise'];

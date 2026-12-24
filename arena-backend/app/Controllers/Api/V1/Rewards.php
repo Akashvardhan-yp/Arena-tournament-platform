@@ -12,14 +12,41 @@ class Rewards extends ResourceController
     }
     public function dailyStatus()
     {
-        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid); $today=date('Y-m-d');
-        $db=db_connect(); $profile=$db->table('player_profiles')->where('id',$pid)->get()->getRowArray();
+        $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
+        $pid=$this->playerId($uid);
+        if($pid<1) return $this->failForbidden('An active player profile is required.');
+        $today=date('Y-m-d');
+        $dayStart=$today.' 00:00:00';
+        $dayEnd=date('Y-m-d 00:00:00',strtotime($today.' +1 day'));
+        $db=db_connect();
+        $profile=$db->table('player_profiles')->where('id',$pid)->get()->getRowArray();
         $quest=$db->table('daily_quests')->where('player_id',$pid)->where('quest_date',$today)->get()->getRowArray();
         $settings=$db->table('economy_settings')->where('id',1)->get()->getRowArray();
         $yesterday=$db->table('daily_quests')->where('player_id',$pid)->where('quest_date',date('Y-m-d',strtotime('-1 day')))->get()->getRowArray();
-        $streak=$yesterday && (int)$yesterday['claimed']===1 ? (int)$yesterday['checkin_streak']+1 : 1;
+        $streak=($quest && (int)$quest['checked_in']===1)
+            ? (int)$quest['checkin_streak']
+            : (($yesterday && (int)$yesterday['claimed']===1) ? (int)$yesterday['checkin_streak']+1 : 1);
         $reward=(int)$settings['daily_checkin_coins']+min(7,max(0,$streak-1))*(int)$settings['daily_streak_bonus_coins'];
-        return $this->respond(['date'=>$today,'quest'=>$quest,'current_streak'=>$quest?(int)$quest['checkin_streak']:$streak,'reward_coins'=>$reward,'claimed'=>(bool)($quest['claimed']??false),'points'=>(int)($profile['points']??0)]);
+        $joinCount=(int)$db->table('tournament_registrations')->where('user_id',$uid)->where('registered_at >=',$dayStart)->where('registered_at <',$dayEnd)->whereNotIn('status',['cancelled','refunded','disqualified'])->countAllResults();
+        $topThree=(int)$db->query("SELECT COUNT(*) AS total FROM match_results r JOIN matches m ON m.id=r.match_id WHERE r.user_id=? AND r.rank_position<=3 AND m.updated_at>=? AND m.updated_at<? AND m.status='completed'",[$uid,$dayStart,$dayEnd])->getRow()->total;
+        $kills=(int)$db->query("SELECT COALESCE(SUM(r.kills),0) AS total FROM match_results r JOIN matches m ON m.id=r.match_id WHERE r.user_id=? AND m.updated_at>=? AND m.updated_at<? AND m.status='completed'",[$uid,$dayStart,$dayEnd])->getRow()->total;
+        $coinBalance=(int)$db->query("SELECT COALESCE(SUM(amount),0) AS total FROM coin_transactions WHERE player_id=? AND (expires_at IS NULL OR expires_at>NOW())",[$pid])->getRow()->total;
+        $questData=[
+            'checked_in'=>(bool)($quest['checked_in']??false),
+            'checkin_streak'=>(int)($quest['checkin_streak']??$streak),
+            'claimed'=>(bool)($quest['quest_reward_claimed']??false),
+            'claim_pending'=>false,
+            'join_count'=>$joinCount,
+            'win_count'=>$topThree,
+            'kill_count'=>$kills,
+            'coin_balance'=>$coinBalance,
+            'reward_coins'=>$reward,
+        ];
+        return $this->respond([
+            'date'=>$today,'quest'=>$questData,'current_streak'=>$streak,'reward_coins'=>$reward,
+            'claimed'=>$questData['claimed'],'join_count'=>$joinCount,'win_count'=>$topThree,'kill_count'=>$kills,
+            'coin_balance'=>$coinBalance,'points'=>(int)($profile['points']??0),
+        ]);
     }
     public function claimDailyCheckin()
     {
@@ -110,7 +137,8 @@ class Rewards extends ResourceController
             $dayStart=$today.' 00:00:00';
             $dayEnd=date('Y-m-d 00:00:00',strtotime($today.' +1 day'));
             $registrationCount=(int)$db->table('tournament_registrations')
-                ->where('user_id',$uid)->where('registered_at >=',$dayStart)->where('registered_at <',$dayEnd)->countAllResults();
+                ->where('user_id',$uid)->where('registered_at >=',$dayStart)->where('registered_at <',$dayEnd)
+                ->whereNotIn('status',['cancelled','refunded','disqualified'])->countAllResults();
             $topThree=(int)$db->query(
                 "SELECT COUNT(*) AS total FROM match_results r
                  JOIN matches m ON m.id=r.match_id

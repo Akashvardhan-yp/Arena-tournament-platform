@@ -41,7 +41,7 @@ class AdminTournaments extends ResourceController
                 $coins = (int)($reg['entry_coins_spent'] ?? 0);
                 if ($coins > 0) {
                     $profile = $db->table('player_profiles')->select('id')->where('user_id',(int)$reg['user_id'])->get()->getRowArray();
-                    if (!$profile) throw new \\RuntimeException('Player profile missing for tournament coin refund.');
+                    if (!$profile) throw new \RuntimeException('Player profile missing for tournament coin refund.');
                     $db->table('coin_transactions')->insert([
                         'player_id'=>(int)$profile['id'],'type'=>'tournament_refund','amount'=>$coins,
                         'reference_note'=>'Refund for cancelled tournament '.$t['title'],'tournament_id'=>(int)$id,

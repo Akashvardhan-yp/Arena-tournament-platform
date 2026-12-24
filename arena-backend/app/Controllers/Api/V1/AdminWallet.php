@@ -449,7 +449,9 @@ class AdminWallet extends ResourceController
         if($userId<1 || $amount<1 || strlen($note)<3 || strlen($key)<8 || strlen($key)>65 || strlen($receipt)<4 || strlen($receipt)>60) {
             return $this->failValidationErrors('Enter a valid player, amount, note, receipt reference and Idempotency-Key.');
         }
-        $utr='CASH-'.strtoupper(preg_replace('/[^A-Z0-9]/','',$receipt));
+        $normalizedReceipt=strtoupper(preg_replace('/[^A-Z0-9]/','',$receipt));
+        if(strlen($normalizedReceipt)<4) return $this->failValidationErrors('Receipt reference must contain at least 4 letters or numbers.');
+        $utr='CASH-'.$normalizedReceipt;
         $db=db_connect(); $db->transBegin();
         try {
             $existing=$db->table('deposit_requests')->where('utr_number',$utr)->get()->getRowArray();

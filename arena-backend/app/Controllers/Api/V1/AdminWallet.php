@@ -187,8 +187,8 @@ class AdminWallet extends ResourceController
     {
         if(!$this->approverId()) return $this->failForbidden('Wallet approvals permission required.');
         $d=$this->request->getGet(); $db=db_connect();
-        $deposits=$db->table('deposit_requests d')->select("d.id,d.user_id,d.amount_paise,d.fee_paise,d.net_amount_paise,d.status,d.method AS request_type,d.created_at,u.email,p.username")->join('users u','u.id=d.user_id')->join('player_profiles p','p.user_id=u.id','left')->orderBy('d.id','DESC')->limit(300)->get()->getResultArray();
-        $withdrawals=$db->table('withdrawal_requests w')->select("w.id,w.user_id,w.amount_paise,w.fee_paise,w.net_amount_paise,w.status,'withdrawal' AS request_type,w.created_at,u.email,p.username")->join('users u','u.id=w.user_id')->join('player_profiles p','p.user_id=u.id','left')->orderBy('w.id','DESC')->limit(300)->get()->getResultArray();
+        $deposits=$db->table('deposit_requests d')->select("d.id,d.user_id,ROUND(d.amount_paise/100,2) AS amount,d.status,d.method AS deposit_method,'deposit' AS type,d.created_at,u.email AS user_email,p.username,d.utr_number,d.payer_upi_id AS upi_id")->join('users u','u.id=d.user_id')->join('player_profiles p','p.user_id=u.id','left')->orderBy('d.id','DESC')->limit(300)->get()->getResultArray();
+        $withdrawals=$db->table('withdrawal_requests w')->select("w.id,w.user_id,ROUND(w.amount_paise/100,2) AS amount,w.status,'withdrawal' AS type,w.created_at,u.email AS user_email,p.username,w.payout_method,w.upi_id,w.email AS gmail,w.redeem_code,w.cancellable_until")->join('users u','u.id=w.user_id')->join('player_profiles p','p.user_id=u.id','left')->orderBy('w.id','DESC')->limit(300)->get()->getResultArray();
         $rows=array_merge($deposits,$withdrawals);
         if(!empty($d['status'])) $rows=array_values(array_filter($rows,fn($row)=>$row['status']===$d['status']));
         usort($rows,fn($a,$b)=>strcmp((string)$b['created_at'],(string)$a['created_at']));

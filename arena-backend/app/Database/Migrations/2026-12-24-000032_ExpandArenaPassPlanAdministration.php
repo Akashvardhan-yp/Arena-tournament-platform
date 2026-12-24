@@ -42,7 +42,7 @@ class ExpandArenaPassPlanAdministration extends Migration
         $this->db->query("UPDATE arena_pass_plan_durations SET
             duration_key=CASE duration_months WHEN 1 THEN 'monthly' WHEN 3 THEN '3_months' WHEN 6 THEN '6_months' WHEN 12 THEN 'yearly' ELSE CONCAT(duration_months,'_months') END,
             sort_order=CASE duration_months WHEN 1 THEN 1 WHEN 3 THEN 2 WHEN 6 THEN 3 WHEN 12 THEN 4 ELSE duration_months+10 END
-            WHERE duration_key='monthly' AND sort_order=0");
+            ");
     }
 
     public function down(): void

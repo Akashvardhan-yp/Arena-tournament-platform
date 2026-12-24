@@ -56,7 +56,7 @@ class AdminTournaments extends ResourceController
             $db->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'tournament.cancel_and_refund','entity_type'=>'tournament','entity_id'=>(int)$id,'metadata'=>json_encode(['refund_count'=>$count,'coin_refund_count'=>$coinRefundCount])]);
             if ($db->transStatus() === false) throw new \RuntimeException('Cancellation transaction failed.');
             $db->transCommit();
-            return $this->respond(['success'=>true,'refund_count'=>$count,'coin_refund_count'=>$coinRefundCount,'message'=>'Tournament cancelled; eligible wallet and coin balances restored.']);
+            return $this->respond(['success'=>true,'refund_count'=>$count,'refunded'=>$count,'skipped'=>max(0,count($regs)-$count),'coin_refund_count'=>$coinRefundCount,'message'=>'Tournament cancelled; eligible wallet and coin balances restored.']);
         } catch (\Throwable $e) {
             $db->transRollback();
             log_message('error', 'Tournament cancellation failed: ' . $e->getMessage());

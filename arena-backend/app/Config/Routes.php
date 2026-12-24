@@ -62,6 +62,7 @@ $routes->group('api/v1',['namespace'=>'App\\Controllers\\Api\\V1'],static functi
     $routes->put('admin/tournaments/(:num)/tier-eligibility','Tournaments::setTierEligibility/$1',['filter'=>'api-auth:tournament']);
     $routes->get('tournaments/(:num)','Tournaments::show/$1',['filter'=>'api-auth']);
     $routes->get('tournaments/(:num)/matches','Tournaments::matches/$1',['filter'=>'api-auth']);
+    $routes->get('tournaments/(:num)/registrations','Tournaments::publicRegistrations/$1',['filter'=>'api-auth']);
     $routes->get('tournaments/(:num)/my-registration','Tournaments::myRegistration/$1',['filter'=>'api-auth']);
     $routes->get('matches/(:num)/results','Tournaments::matchResults/$1',['filter'=>'api-auth']);
     $routes->get('admin/tournaments/(:num)/registrations','Tournaments::registrations/$1',['filter'=>'api-auth:tournament']);

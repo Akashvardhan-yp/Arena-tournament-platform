@@ -17,7 +17,7 @@ class Tournaments extends ResourceController
             ->where('t.is_sunday_special',0)->where('t.entry_fee_paise',0)
             ->whereIn('t.status',['upcoming','registration_open','live'])
             ->groupStart()->where('t.end_time',null)->orWhere('t.end_time >',date('Y-m-d H:i:s'))->groupEnd()
-            ->where('t.id !=',$exclude)->orderBy('r.created_at','DESC')->get()->getRowArray();
+            ->where('t.id !=',$exclude)->orderBy('r.registered_at','DESC')->get()->getRowArray();
         return $this->respond(['registration'=>$row]);
     }
 
@@ -308,14 +308,31 @@ class Tournaments extends ResourceController
             return $this->failServerError('Could not complete tournament booking.');
         }
     }
+    public function publicRegistrations($id)
+    {
+        $db=db_connect();
+        if(!$db->table('tournaments')->where('id',(int)$id)->countAllResults()) return $this->failNotFound('Tournament not found.');
+        $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
+        $builder=$db->table('tournament_registrations r')
+            ->select('r.id,r.tournament_id,r.user_id,p.id AS player_id,r.status,r.team_name,r.registered_at,p.username,p.avatar_url')
+            ->join('player_profiles p','p.user_id=r.user_id','left')
+            ->where('r.tournament_id',(int)$id)
+            ->whereNotIn('r.status',['cancelled','refunded','disqualified'])
+            ->orderBy('r.registered_at','ASC');
+        if(in_array($role,['admin','staff'],true)) $builder->select('u.email')->join('users u','u.id=r.user_id');
+        $rows=$builder->get()->getResultArray();
+        foreach($rows as &$row) $row['slots']=$db->table('tournament_registration_slots')->where('registration_id',$row['id'])->orderBy('slot_number')->get()->getResultArray();
+        return $this->respond(['registrations'=>$rows]);
+    }
+
     public function registrations($id)
     {
         $role=$this->request->getHeaderLine('X-Arena-Authenticated-Role');
         if(!in_array($role,['admin','staff'],true)) return $this->failForbidden('Tournament management permission required.');
         $db=db_connect();
-        $rows=$db->table('tournament_registrations r')->select('r.*,u.email,p.username,p.avatar_url')
+        $rows=$db->table('tournament_registrations r')->select('r.*,u.email,p.id AS player_id,p.username,p.avatar_url')
             ->join('users u','u.id=r.user_id')->join('player_profiles p','p.user_id=u.id','left')
-            ->where('r.tournament_id',(int)$id)->orderBy('r.created_at','ASC')->get()->getResultArray();
+            ->where('r.tournament_id',(int)$id)->orderBy('r.registered_at','ASC')->get()->getResultArray();
         foreach($rows as &$row) $row['slots']=$db->table('tournament_registration_slots')->where('registration_id',$row['id'])->orderBy('slot_number')->get()->getResultArray();
         return $this->respond(['registrations'=>$rows]);
     }
@@ -325,6 +342,8 @@ class Tournaments extends ResourceController
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $db=db_connect();
         $row=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
         if(!$row) return $this->failNotFound('You are not registered for this tournament.');
+        $profile=$db->table('player_profiles')->select('id')->where('user_id',$uid)->get()->getRowArray();
+        $row['player_id']=(int)($profile['id']??0);
         $row['slots']=$db->table('tournament_registration_slots')->where('registration_id',$row['id'])->orderBy('slot_number')->get()->getResultArray();
         return $this->respond(['registration'=>$row]);
     }

@@ -115,6 +115,7 @@ jobs:
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/rewards/daily/claim -H "Authorization: Bearer $TOKEN" | jq -e '.success == true and .claimed == true and .reward_coins > 0'
           curl -fsS http://127.0.0.1:8080/api/v1/rewards/daily -H "Authorization: Bearer $TOKEN" | jq -e '.quest.checked_in == true and .quest.claimed == false and .quest.coin_balance > 0'
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/rewards/daily/claim -H "Authorization: Bearer $TOKEN" | jq -e '.already_checked_in == true and .reward_coins == 0'
+          curl -fsS http://127.0.0.1:8080/api/v1/arena-pass/plans -H "Authorization: Bearer $TOKEN" | jq -e '.plans | type == "array"'
           # Verify all prize leaderboard scopes and authenticated rank endpoint.
           curl -fsS 'http://127.0.0.1:8080/api/v1/leaderboard/prizes?scope=all-time' | jq -e '.players | type == "array"'
           curl -fsS 'http://127.0.0.1:8080/api/v1/leaderboard/prizes?scope=today' | jq -e '.scope == "today" and (.players | type == "array")'

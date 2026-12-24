@@ -1,46 +1,61 @@
 # Arena League — CodeIgniter 4 + MySQL backend
 
-This CodeIgniter backend is wired to the existing Arena League React/Capacitor app and public website through the PHP API adapters on the migration branch. The adapters preserve the existing screens while routing app and website data/auth requests to this API. The branch is still not production: endpoint parity, account/data reconciliation, deployment and security checks must pass before cutover.
+This is the PHP/MySQL backend for the existing Arena League React/Capacitor app and public website. On the migration branch, the app and website data adapters route supported actions to this API. Production DNS, hosting, database cutover, and public release have **not** been completed.
 
-## Implemented in this increment
+## Architecture
 
-- PHP 8.2+ / CodeIgniter 4.7 API foundation with MySQL 8 CI.
-- MySQL/InnoDB migrations for accounts, API tokens, player profiles, games, modes, tournaments, wallet accounts, wallet ledger, tournament entries and slot bookings, match results, daily schedules, staff permissions, deposits, withdrawals, gateway settings and audit records.
-- Email/password registration and login with password hashing and opaque bearer tokens stored only as SHA-256 hashes. Session token lifetime is one year; logout revokes the token.
-- Optional first-admin bootstrap using ARENA_OWNER_EMAIL. Never accept a role from the public registration payload.
-- Three separate wallet buckets: deposit (not withdrawable), winnings (withdrawable), and bonus (not withdrawable). Tournament entry debits bonus only up to the admin-configured cap, then deposit, then winnings. All amounts are integer paise.
-- Atomic multi-slot tournament booking with row locks, slot capacity checks, player membership uniqueness, idempotency keys, bucket-level ledger deltas and automatic expiry-aware slot holds.
-- Tournament cancellation refunds the original bucket split for every paid registration inside the cancellation transaction.
-- Check-in windows and room credentials are hidden from non-registered players; room access is revealed to registered players at the configured reveal time and to admins.
-- Admin tournament creation/editing, match scheduling/results, recurring daily schedule generation and IGL tournament flag.
-- Staff add/suspend/list and granular permission enforcement for tournament, tournament schedule and wallet approvals.
-- Manual UPI deposit requests and manual withdrawal requests are implemented behind the live-money gate. Withdrawals reserve only winnings; admin rejection returns winnings, and approval issues a redeem code for manual fulfillment. No automated payout is sent.
-- ZapUPI order creation and callback verification via the provider's Order Status API. Callback payload alone never credits a wallet.
-- Provider credentials are encrypted at rest with AES-256-GCM; the encryption key is supplied only through the server environment.
-- PHP syntax checks, CodeIgniter route bootstrap and MySQL migration CI are configured.
+- PHP 8.3 + CodeIgniter 4 REST API.
+- MySQL 8 with InnoDB transactions and versioned migrations.
+- Bearer API tokens stored as SHA-256 hashes; passwords use secure password hashing.
+- The React/Vite app calls this API through `arena-firebase/src/firebase/shim.ts` and `src/firebase/handlers/index.ts`.
+- The default API origin is `https://api.arenaleague.in`; configure the actual production origin and allowed website origins before deployment.
+
+## Implemented and covered by CI
+
+- Registration, email/password login, persistent API sessions, logout and role checks. Session tokens currently have a one-year lifetime; logout revokes them.
+- Player profiles and protected admin/staff routes.
+- Tournament catalogue, category and mode data, slot holds, multi-slot registration, player registration history, tournament check-in windows, and match visibility.
+- Atomic wallet-first tournament booking with row locks, slot capacity checks, bucket-level ledger entries and idempotency keys.
+- Tournament cancellation with eligible wallet-bucket refunds and Sunday Special reward-coin refunds.
+- Separate deposit, winnings and bonus wallet buckets, wallet transaction history, manual UPI deposit requests, admin-recorded cash deposits, manual withdrawal requests, cancellation windows and redeem-code fulfillment.
+- ZapUPI order creation and callback verification through the provider's Order Status API. Callback payloads alone do not credit wallets.
+- Arena Pass plans, tier keys, duration pricing, perks, idempotent subscriptions, daily withdrawal caps and Sunday Special join limits.
+- Daily check-in, streak rewards, daily quest progress and 100-coin quest claims. Reward coins have expiry and can only be spent on eligible Sunday Special entries.
+- Staff add/list/suspend/reactivate/delete and granular permissions for dashboard, games, tournaments, schedules, users, wallet approvals, community and other supported admin modules.
+- Partner Program application and video approval checks.
+- Audit logs, provider credential encryption at rest, and API permission enforcement in the authentication filter.
+
+The PHP backend CI runs syntax checks, CodeIgniter route boot, MySQL migrations, API smoke tests (including wallet history, staff wallet permissions, daily check-in, tournament booking/check-in and Arena Pass catalogue), and Docker validation. A green CI run is not the same as a live production deployment or a physical-device/payment-provider test.
 
 ## Local setup
 
-1. Install PHP 8.2+ with intl, mbstring, mysqli, curl, openssl and json; install Composer 2.
-2. Copy .env.example to .env; set MySQL credentials, ARENA_OWNER_EMAIL, ARENA_API_BASE_URL and a random ARENA_CREDENTIAL_ENCRYPTION_KEY.
-3. Run composer install.
-4. Set the web server document root to public/ and enable HTTPS.
-5. Run php spark migrate --all, then php spark routes.
-6. Keep production secrets out of Git and use a least-privilege MySQL account.
+1. Install PHP 8.3 with `intl`, `mbstring`, `mysqli`, `curl`, `openssl` and `json`; install Composer 2 and Docker Compose.
+2. Copy `.env.example` to a private `.env`.
+3. Configure the MySQL connection, `app.baseURL`, `ARENA_ALLOWED_ORIGINS`, token settings, `ARENA_OWNER_EMAIL`, and a random `ARENA_CREDENTIAL_ENCRYPTION_KEY`.
+4. Keep `ARENA_LIVE_MONEY_ENABLED=false` during setup and testing.
+5. Start the Docker Compose stack, run `composer install` if needed, run `php spark migrate --all`, then verify `php spark routes` and `GET /api/v1/health`.
+6. Use HTTPS, a least-privilege MySQL account, restricted database network access, backups and a tested restore process.
 
-## API surface
+Never commit `.env`, database passwords, OAuth secrets, payment-provider keys, service-account files, or signing keystores.
 
-- Health: GET /api/v1/health
-- Identity: POST /api/v1/auth/register, POST /api/v1/auth/login, GET /api/v1/auth/me, POST /api/v1/auth/logout
-- Tournaments: GET /api/v1/tournaments, GET /api/v1/tournaments/{id}, POST /api/v1/tournaments/{id}/hold-slots, DELETE /api/v1/tournaments/{id}/hold-slots, POST /api/v1/tournaments/{id}/book, POST /api/v1/tournaments/{id}/check-in, GET /api/v1/tournaments/{id}/matches
-- Wallet: GET /api/v1/wallet/summary, GET /api/v1/wallet/transactions, GET /api/v1/wallet/payment-methods, POST/GET /api/v1/wallet/deposits, POST/GET /api/v1/wallet/withdrawals
-- ZapUPI: POST /api/v1/wallet/deposits/zapupi, POST /api/v1/payments/zapupi/webhook
-- Admin: tournament CRUD/cancel, match creation/results, daily schedules, staff lifecycle, wallet approvals and payment settings under /api/v1/admin.
+## Important API routes
 
-## Important release gates
+- Health: `GET /api/v1/health`
+- Identity: `POST /api/v1/auth/register`, `POST /api/v1/auth/login`, `GET /api/v1/auth/me`, `POST /api/v1/auth/logout`
+- Tournaments: `GET /api/v1/tournaments`, `GET /api/v1/tournaments/{id}`, `POST /api/v1/tournaments/{id}/hold-slots`, `POST /api/v1/tournaments/{id}/book`, `POST /api/v1/tournaments/{id}/check-in`, `GET /api/v1/tournaments/{id}/registrations`, `GET /api/v1/tournaments/{id}/matches`
+- Rewards: `GET /api/v1/rewards/daily`, `POST /api/v1/rewards/daily/claim`, `POST /api/v1/rewards/quest/claim`
+- Arena Pass: `GET /api/v1/arena-pass/plans`, subscription and milestone routes under `/api/v1/arena-pass`
+- Wallet: `GET /api/v1/wallet/summary`, `GET /api/v1/wallet/transactions`, `GET /api/v1/wallet/payment-methods`, deposit and withdrawal routes under `/api/v1/wallet`
+- ZapUPI: `POST /api/v1/wallet/deposits/zapupi`, `POST /api/v1/payments/zapupi/webhook`
+- Admin: tournament CRUD/cancel, staff lifecycle, wallet approvals, Arena Pass settings, partner moderation and other protected routes under `/api/v1/admin`.
 
-- ARENA_LIVE_MONEY_ENABLED must remain false until qualified Indian counsel confirms the exact competition model and the payment provider confirms merchant eligibility. The code intentionally blocks live deposits, paid entries, deposit settlement and withdrawals while this is false.
-- ZapUPI credentials, webhook reachability, provider sandbox/live behavior and payment reconciliation still require provider-side testing. Do not assume the gateway is live because the API adapter exists.
-- Firebase account passwords cannot be exported as plaintext. Existing account migration requires a secure email re-verification/password-reset or OAuth account-linking process; never copy Firebase password hashes into this API.
-- The full legacy Firebase schema and all existing feature actions are not yet migrated. See PORTING_PLAN.md. This increment is not a launch-ready app.
-- Android app and public website have not yet been switched to this API. Keep the current Firebase production app, data and APK untouched until parity, export/import rehearsal, account reconciliation, security testing, sandbox payments, load testing and rollback drills pass.
+## Production release gates
+
+1. **Hosting and domain:** a PHP 8.3/MySQL host or VPS is required. Firebase Spark Hosting does not run this CodeIgniter/MySQL backend. No production server has been provisioned in this project work. Confirm the user's existing website domain before changing DNS or CORS.
+2. **Google Sign-In/native messaging:** configure the GitHub Actions secrets `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_SERVICES_JSON_BASE64`, register package `com.arenaleague.app`, and register SHA-1/SHA-256 fingerprints for the debug and release signing certificates. Without these secrets, a debug APK may build but Google Sign-In and native Firebase messaging are not configured.
+3. **Release signing:** a private signing keystore and protected CI secrets are required for a signed distributable release. The debug APK is for QA, not Play Store distribution.
+4. **Payments:** `ARENA_LIVE_MONEY_ENABLED` must remain false until the merchant/payment provider confirms eligibility, credentials, webhook setup, settlement and applicable compliance requirements. Manual deposits, gateway verification, paid tournament entries, refunds and withdrawals require provider-side sandbox/live testing and reconciliation before real money is accepted.
+5. **Existing accounts/data:** Firebase passwords cannot be exported as plaintext. Existing users need a secure password-reset/email-verification or OAuth account-linking process. Rehearse export/import, account reconciliation and rollback before switching production.
+6. **Operations:** configure HTTPS, secrets, logging, monitoring, backups, restore drills, rate limits and load testing.
+
+This branch is an actively tested migration foundation, not a launch-ready public deployment. Do not claim payments are enabled, Google Sign-In works, or the backend is live until those release gates have been completed and verified.

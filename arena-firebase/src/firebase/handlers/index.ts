@@ -255,6 +255,7 @@ const direct: Record<string, Handler> = {
   releaseSlotLocks: async p => del('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/hold-slots'),
   loadTournamentSlots: async p => { const r: any = await get('tournaments/' + id(p, 'tournamentId', 'tournament_id')); return [...(r.slots || []).map((x: any) => ({ ...x, slot_status: 'booked' })), ...(r.reserved_slots || []).map((x: any) => ({ ...x, slot_status: 'reserved' })), ...(r.locked_slots || []).map((x: any) => ({ ...x, slot_status: 'locked' }))]; },
   loadMyRegistration: async p => { const r: any = await get('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/my-registration'); return r.registration ? [r.registration] : []; },
+  checkInTournament: async p => post('tournaments/' + id(p, 'tournamentId', 'id') + '/check-in'),
   loadRegistrationsByTournament: async p => get('tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/registrations', 'registrations'),
   reserveAllSlots: async p => post('admin/tournaments/' + id(p, 'tournamentId', 'tournament_id') + '/reserve-all', p),
   deleteTournament: async p => del('admin/tournaments/' + id(p, 'id', 'tournamentId')),

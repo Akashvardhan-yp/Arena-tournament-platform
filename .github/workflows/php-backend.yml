@@ -156,7 +156,7 @@ jobs:
           $db->query("UPDATE tournaments SET check_in_opens_at=DATE_SUB(NOW(), INTERVAL 1 MINUTE), check_in_closes_at=DATE_ADD(NOW(), INTERVAL 5 MINUTE) WHERE id={$tid}");
           '
           curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.tournament.check_in_available == true'
-          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/check-in" -H "Authorization: Bearer $TOKEN" | jq -e '.success == true and .already_checked_in == false'
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/check-in" -H "Authorization: Bearer $TOKEN" | jq -e '.success == true and .checked_in == true'
           curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/my-registration" -H "Authorization: Bearer $TOKEN" | jq -e '.registration.status == "checked_in"'
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/check-in" -H "Authorization: Bearer $TOKEN" | jq -e '.already_checked_in == true'
           curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.is_registered == true and .room_visible == false'

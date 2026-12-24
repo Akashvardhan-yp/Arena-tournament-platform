@@ -163,7 +163,7 @@ jobs:
           TOURNAMENT_ID="$TOURNAMENT_ID" php -r '
           $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
           $tid = (int)getenv("TOURNAMENT_ID");
-          $db->query("UPDATE tournaments SET status='''completed''' WHERE id={$tid}");
+          $db->query("UPDATE tournaments SET status='\''completed'\'' WHERE id={$tid}");
           '
           curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.tournament.check_in_available == false'
           COMPLETED_CHECKIN_STATUS=$(curl -sS -o /tmp/arena-completed-checkin.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/check-in" -H "Authorization: Bearer $TOKEN")

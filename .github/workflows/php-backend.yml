@@ -150,6 +150,15 @@ jobs:
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-book-0001' -d '{"slot_numbers":[1,2],"in_game_names":["SmokeOne","SmokeTwo"],"team_name":"Smoke Team"}' | jq -e '.success == true'
           curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/registrations" -H "Authorization: Bearer $TOKEN" | jq -e '(.registrations | length) == 1 and (.registrations[0].player_id > 0)'
           curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/hold-slots" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"slot_numbers":[3]}' | jq -e '.success == true'
+          php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $tid = (int)getenv("TOURNAMENT_ID");
+          $db->query("UPDATE tournaments SET check_in_opens_at=DATE_SUB(NOW(), INTERVAL 1 MINUTE), check_in_closes_at=DATE_ADD(NOW(), INTERVAL 5 MINUTE) WHERE id={$tid}");
+          '
+          curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.tournament.check_in_available == true'
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/check-in" -H "Authorization: Bearer $TOKEN" | jq -e '.success == true and .already_checked_in == false'
+          curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/my-registration" -H "Authorization: Bearer $TOKEN" | jq -e '.registration.status == "checked_in"'
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/check-in" -H "Authorization: Bearer $TOKEN" | jq -e '.already_checked_in == true'
           curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.is_registered == true and .room_visible == false'
           # Keep money features blocked by default even when a user has a balance.
           php -r '

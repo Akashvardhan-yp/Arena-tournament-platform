@@ -7,12 +7,15 @@ class AddTournamentCoinEntryAccounting extends Migration
 {
     public function up(): void
     {
-        $this->db->query("ALTER TABLE tournament_registrations
-            ADD COLUMN entry_coins_spent INT UNSIGNED NOT NULL DEFAULT 0 AFTER entry_bonus_paise");
+        if (!$this->db->fieldExists('entry_coins_spent', 'tournament_registrations')) {
+            $this->db->query("ALTER TABLE tournament_registrations
+                ADD COLUMN entry_coins_spent INT UNSIGNED NOT NULL DEFAULT 0");
+        }
     }
 
     public function down(): void
     {
-        $this->db->query("ALTER TABLE tournament_registrations DROP COLUMN entry_coins_spent");
+        // Keep the accounting column on rollback so existing registration
+        // records and coin refund history remain readable.
     }
 }

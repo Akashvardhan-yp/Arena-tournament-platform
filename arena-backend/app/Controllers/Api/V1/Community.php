@@ -56,10 +56,27 @@ class Community extends ResourceController
     }
     public function polls()
     {
-        $db=db_connect(); $polls=$db->table('polls')->where('status','active')->orderBy('created_at','DESC')->limit(50)->get()->getResultArray();
-        foreach($polls as &$poll) {
-            $poll['options']=$db->table('poll_options o')->select('o.id,o.option_text,o.sort_order,COUNT(v.id) AS votes')->join('poll_votes v','v.option_id=o.id','left')->where('o.poll_id',$poll['id'])->groupBy('o.id')->orderBy('o.sort_order')->get()->getResultArray();
+        $db=db_connect();
+        $polls=$db->table('polls')->where('status','active')->orderBy('created_at','DESC')->limit(50)->get()->getResultArray();
+        $pollIds=array_map('intval',array_column($polls,'id'));
+        $optionsByPoll=[];
+        if($pollIds) {
+            $optionRows=$db->table('poll_options o')
+                ->select('o.poll_id,o.id,o.option_text,o.sort_order,COUNT(v.id) AS votes')
+                ->join('poll_votes v','v.option_id=o.id','left')
+                ->whereIn('o.poll_id',$pollIds)
+                ->groupBy('o.id,o.poll_id,o.option_text,o.sort_order')
+                ->orderBy('o.poll_id','ASC')
+                ->orderBy('o.sort_order','ASC')
+                ->get()->getResultArray();
+            foreach($optionRows as $option) {
+                $pollId=(int)$option['poll_id'];
+                unset($option['poll_id']);
+                $optionsByPoll[$pollId][]=$option;
+            }
         }
+        foreach($polls as &$poll) $poll['options']=$optionsByPoll[(int)$poll['id']]??[];
+        unset($poll);
         return $this->respond(['polls'=>$polls]);
     }
     public function vote($pollId)

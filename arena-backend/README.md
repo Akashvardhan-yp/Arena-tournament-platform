@@ -61,7 +61,7 @@ For the India deployment, all game-linked payment endpoints are conservatively d
 
 - Tournament registration slots and match results are loaded with batched queries rather than one query per registration/match.
 - API token activity timestamps update at most once every five minutes per token to reduce write amplification.
-- Production Compose uses Redis for shared cache-backed rate limiting across API replicas; each replica must use the same protected Redis endpoint and an application-specific key prefix.
+- Production Compose uses Redis for shared cache-backed throttling across API replicas. Nginx resolves the Docker API service name at request time, so multiple PHP-FPM API containers can be used on one Compose host (for example `docker compose --env-file .env -f docker-compose.production.yml up -d --scale api=3`). All replicas share the local writable volume and Redis service. This is single-host scale-out only; multi-host deployment needs managed/high-availability MySQL, Redis and shared object storage, plus a load balancer.
 - The included staging-only k6 profile is `tests/load/k6-public-read.js`. Run it only against an isolated staging deployment. It tests public read endpoints and is not a 5,000-user certification.
 - Before increasing traffic, load-test authenticated reads, registration, check-in and content interactions at realistic proportions. Observe p95/p99 latency, error rate, PHP-FPM queueing, Redis saturation, MySQL CPU/IOPS, lock waits, open connections and slow queries. Scale application replicas independently; use a managed/high-availability Redis and database design before multi-zone production.
 

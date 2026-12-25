@@ -106,7 +106,7 @@ jobs:
             sleep 1
           done
           if [ ! -s /tmp/arena-health.json ]; then cat /tmp/arena-api.log; exit 1; fi
-          jq -e '.status == "ok" and .service == "arena-league-api"' /tmp/arena-health.json
+          jq -e '.status == "ok" and .service == "arena-league-api" and .database == "connected" and .cache == "file"' /tmp/arena-health.json
           curl -sS -D /tmp/arena-preflight-headers.txt -o /tmp/arena-preflight-body.txt -w '%{http_code}' -X OPTIONS http://127.0.0.1:8080/api/v1/health -H 'Origin: https://arena-tournament-ece06.web.app' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type,idempotency-key' > /tmp/arena-preflight-status.txt
           CORS_ORIGIN=$(tr -d '\r' < /tmp/arena-preflight-headers.txt | awk 'tolower($1) == "access-control-allow-origin:" {print $2; exit}')
           CORS_HEADERS=$(tr -d '\r' < /tmp/arena-preflight-headers.txt | awk 'tolower($1) == "access-control-allow-headers:" {$1=""; sub(/^ /,""); print; exit}')

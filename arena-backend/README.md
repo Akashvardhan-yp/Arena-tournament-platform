@@ -11,7 +11,7 @@ This is the PHP/MySQL backend for the existing Arena League React/Capacitor app 
 - The React/Vite app calls this API through `arena-firebase/src/firebase/shim.ts` and `src/firebase/handlers/index.ts`.
 - The default API origin is `https://api.arenaleague.in`; configure the actual production origin and allowed website origins before deployment.
 
-## Implemented and covered by CI
+## Implemented in this migration candidate
 
 - Registration, email/password login, persistent API sessions, logout and role checks. Session tokens currently have a one-year lifetime; logout revokes them.
 - Player profiles and protected admin/staff routes.
@@ -70,8 +70,9 @@ For the India deployment, all game-linked payment endpoints are conservatively d
 1. **Hosting and domain:** a PHP 8.3/MySQL host or VPS is required. Firebase Spark Hosting does not run this CodeIgniter/MySQL backend. No production server has been provisioned in this project work. Confirm the user's existing website domain before changing DNS or CORS.
 2. **Google Sign-In/native messaging:** configure the GitHub Actions secrets `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_SERVICES_JSON_BASE64`, register package `com.arenaleague.app`, and register SHA-1/SHA-256 fingerprints for the debug and release signing certificates. Without these secrets, a debug APK may build but Google Sign-In and native Firebase messaging are not configured.
 3. **Release signing:** a private signing keystore and protected CI secrets are required for a signed distributable release. The debug APK is for QA, not Play Store distribution.
-4. **India market policy:** `ARENA_MARKET_COUNTRY` defaults to `IN`. `MoneyFeaturePolicy` blocks game-linked deposits, withdrawals, paid tournament entries, coin stakes and cash-prize flows in India even if the legacy live-money flag is accidentally enabled. Do not override this to bypass Indian law. A separate ordinary retail checkout is a distinct product and needs its own legal, tax, payment-provider and accounting review. Any non-India market requires a separate deployment and written jurisdiction-specific legal/provider approval.
+4. **India market policy:** `ARENA_MARKET_COUNTRY` defaults to `IN`. The Act has a narrow exception for formally recognised/registered statutory esports, which may charge entry/administrative fees and award performance-based prizes without bets, wagers or other stakes. Ordinary skill tournaments do not automatically qualify. This branch conservatively blocks all game-linked money endpoints until qualified legal counsel verifies Arena League's eligibility and any required recognition/registration and provider approvals. Do not override the policy using an environment flag alone.
 5. **Existing accounts/data:** Firebase passwords cannot be exported as plaintext. Existing users need a secure password-reset/email-verification or OAuth account-linking process. Rehearse export/import, account reconciliation and rollback before switching production.
-6. **Operations:** configure HTTPS, secrets, logging, monitoring, backups, restore drills, rate limits and load testing.
+6. **Reproducible dependencies:** no `composer.lock` is committed in this candidate yet. Generate and commit a reviewed lock file before production image builds so dependency versions are repeatable.
+7. **Operations:** configure HTTPS, secrets, logging, monitoring, encrypted off-server backups, restore drills, rate limits and realistic staging load tests.
 
 This branch is an actively tested migration foundation, not a launch-ready public deployment. Do not claim payments are enabled, Google Sign-In works, or the backend is live until those release gates have been completed and verified.

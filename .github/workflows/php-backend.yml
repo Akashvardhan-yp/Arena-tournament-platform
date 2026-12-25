@@ -240,12 +240,14 @@ jobs:
           test "$GATEWAY_DEPOSIT_ID" -gt 0
           ARENA_MARKET_COUNTRY=US ARENA_LIVE_MONEY_ENABLED=true ARENA_GAMING_MONEY_LEGAL_APPROVED=true ARENA_PAYMENT_PROVIDER_APPROVED=true php -S 127.0.0.1:8082 -t public public/index.php > /tmp/arena-gateway-guard.log 2>&1 &
           GATEWAY_SERVER_PID=$!
+          GATEWAY_READY=false
           for attempt in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:8082/api/v1/health >/dev/null; then break; fi
+            if curl --fail --silent --show-error http://127.0.0.1:8082/api/v1/health >/dev/null; then GATEWAY_READY=true; break; fi
             sleep 1
           done
-          GATEWAY_REVIEW_STATUS=$(curl -sS -o /tmp/arena-gateway-review.json -w '%{http_code}' -X POST "http://127.0.0.1:8082/api/v1/admin/wallet/deposits/$GATEWAY_DEPOSIT_ID/review" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"status":"approved"}')
-          echo "Gateway manual approval HTTP status: $GATEWAY_REVIEW_STATUS"
+          if [ "$GATEWAY_READY" != "true" ]; then echo "Gateway guard test server did not become ready"; cat /tmp/arena-gateway-guard.log; exit 1; fi
+          GATEWAY_REVIEW_STATUS=$(curl --silent --show-error --connect-timeout 3 -o /tmp/arena-gateway-review.json -w '%{http_code}' -X POST "http://127.0.0.1:8082/api/v1/admin/wallet/deposits/$GATEWAY_DEPOSIT_ID/review" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"status":"approved"}' || true)
+          echo "Gateway manual approval HTTP status: ${GATEWAY_REVIEW_STATUS:-<no-response>}"
           if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-gateway-review.json; cat /tmp/arena-gateway-guard.log; exit 1; fi
           cat /tmp/arena-gateway-review.json | jq -e '(.messages.error // .error // "") | ascii_downcase | contains("provider verification")'
           GATEWAY_WALLET_SUMMARY=$(curl -fsS http://127.0.0.1:8082/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")

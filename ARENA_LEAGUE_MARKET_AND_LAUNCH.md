@@ -45,17 +45,15 @@ Arena League already has foundations for many of these product areas: games and 
 
 ## India regulatory and distribution gate
 
-The Promotion and Regulation of Online Gaming Act, 2025 prohibits offering, aiding, promoting or facilitating online money games and also addresses related payment transactions. The Promotion and Regulation of Online Gaming Rules, 2026 came into force on 1 May 2026. The Government distinguishes esports and online social games from online money games and describes safeguards such as age verification and age-gating, time restrictions, parental controls, user reporting, counselling and grievance redressal.
+The Promotion and Regulation of Online Gaming Act, 2025 prohibits online money games and related offering, facilitation, promotion and payment-processing activity. The statutory definition of online money game is broad and covers games played for money or other stakes, irrespective of whether based on skill, chance or both. The Act expressly excludes a qualifying statutory "e-sport" from that category.
 
-Google Play's India country requirements and real-money games policy also need to be checked for the exact app category and features before submission.
+**Important qualification:** the Act's definition of e-sport is narrow. It requires an organised competition with predefined rules, skill-determined outcomes, recognition under the National Sports Governance Act, 2025 and registration with the authority/agency prescribed under the Act. A qualifying e-sport may include a registration or participation fee solely for entering the competition or meeting administrative costs, and performance-based prize money. It must not involve bets, wagers or other stakes. Ordinary gaming tournaments do not automatically qualify just because a game requires skill, the organiser has a business registration, or players call it esports.
 
-This migration therefore adds a central server-side market policy:
-- India is the default market.
-- Game-linked deposits, withdrawals, entry stakes and cash-reward tournament flows remain disabled in India even if the legacy ARENA_LIVE_MONEY_ENABLED variable is accidentally set to true.
-- The public tournament API hides entry-fee, coin-stake and cash-prize events when the policy is disabled.
-- Ordinary retail sales, if later required, must be designed as a separate commerce checkout and independently reviewed; this policy is not a blanket statement that all commercial payments are prohibited.
+The Promotion and Regulation of Online Gaming Rules, 2026 came into force on 1 May 2026. The Act/Rules and the applicable recognition/registration pathway, as well as Google Play's India country and app-category requirements, must be checked against the exact competition and commercial model with qualified Indian counsel and the competent authority before any fee/prize payment feature is activated.
 
-Do not change the market setting to bypass Indian restrictions. Any non-India deployment must be separately scoped for its users, data location, payment provider, legal advice and app-store rules.
+For safety, this migration keeps all game-linked payment, deposit, withdrawal, entry-fee, coin-stake and prize-settlement controllers disabled in the India deployment by default, even if the legacy `ARENA_LIVE_MONEY_ENABLED` flag is accidentally set. That is a conservative product release gate, **not** a statement that the Act prohibits fees or performance prizes for every duly recognised and registered e-sport. A future legally approved implementation would require a deliberate compliance design and event-level eligibility controls; changing an environment flag alone is not sufficient.
+
+Ordinary merchandise commerce, creator subscriptions or sponsorship arrangements are separate commercial products and need their own payment, tax, consumer-protection and app-store review. They must not be used to disguise wagering or gaming stakes.
 
 ## Scale and reliability approach
 

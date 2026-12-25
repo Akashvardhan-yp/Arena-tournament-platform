@@ -54,7 +54,7 @@ final class Health extends ResourceController
             'database'=>'connected',
             'cache'=>$cacheStatus,
             'timestamp'=>gmdate(DATE_ATOM),
-            'live_money_enabled'=>\App\\Libraries\\MoneyFeaturePolicy::isEnabled(),
+            'live_money_enabled'=>\App\Libraries\MoneyFeaturePolicy::isEnabled(),
         ]);
     }
 }

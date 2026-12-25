@@ -3,17 +3,20 @@ name: Arena League Android Migration CI
 on:
   push:
     branches:
+      - main
       - migration/codeigniter4-mysql-foundation
     paths:
       - 'arena-firebase/**'
       - '.github/workflows/arena-android-migration-ci.yml'
   pull_request:
     branches:
+      - main
       - migration/codeigniter4-mysql-foundation
     paths:
       - 'arena-firebase/**'
       - '.github/workflows/arena-android-migration-ci.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: write

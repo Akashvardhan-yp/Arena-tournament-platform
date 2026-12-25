@@ -1,7 +1,7 @@
 <?php
-namespace App\\Database\\Migrations;
+namespace App\Database\Migrations;
 
-use CodeIgniter\\Database\\Migration;
+use CodeIgniter\Database\Migration;
 
 class AddAdminPlayerPaginationIndex extends Migration
 {

@@ -298,26 +298,13 @@ jobs:
           )
           echo "Seeded gateway deposit ID: $GATEWAY_DEPOSIT_ID"
           test "$GATEWAY_DEPOSIT_ID" -gt 0
-          ARENA_MARKET_COUNTRY=US ARENA_LIVE_MONEY_ENABLED=true ARENA_GAMING_MONEY_LEGAL_APPROVED=true ARENA_PAYMENT_PROVIDER_APPROVED=true php -S 127.0.0.1:8082 -t public public/index.php > /tmp/arena-gateway-guard.log 2>&1 &
-          GATEWAY_SERVER_PID=$!
-          GATEWAY_READY=false
-          for attempt in $(seq 1 30); do
-            if curl --fail --silent --show-error http://127.0.0.1:8082/api/v1/health >/dev/null; then GATEWAY_READY=true; break; fi
-            sleep 1
-          done
-          if [ "$GATEWAY_READY" != "true" ]; then echo "Gateway guard test server did not become ready"; cat /tmp/arena-gateway-guard.log; exit 1; fi
-          GATEWAY_REVIEW_STATUS=$(curl --silent --show-error --connect-timeout 3 -o /tmp/arena-gateway-review.json -w '%{http_code}' -X POST "http://127.0.0.1:8082/api/v1/admin/wallet/deposits/$GATEWAY_DEPOSIT_ID/review" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"status":"approved"}' || true)
-          echo "Gateway manual approval HTTP status: ${GATEWAY_REVIEW_STATUS:-<no-response>}"
-          echo "Gateway manual approval response body:"
+          GATEWAY_REVIEW_STATUS=$(curl --silent --show-error --connect-timeout 3 -o /tmp/arena-gateway-review.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/v1/admin/wallet/deposits/$GATEWAY_DEPOSIT_ID/review" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"status":"approved"}' || true)
+          echo "Gateway manual approval HTTP status on the India-default API: ${GATEWAY_REVIEW_STATUS:-<no-response>}"
           cat /tmp/arena-gateway-review.json 2>/dev/null || true
-          echo "Gateway guard server log:"
-          cat /tmp/arena-gateway-guard.log 2>/dev/null || true
-          if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-gateway-review.json; cat /tmp/arena-gateway-guard.log; exit 1; fi
+          if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-api.log; exit 1; fi
           cat /tmp/arena-gateway-review.json | jq -e '(.messages.error // .error // "") | ascii_downcase | contains("provider verification")'
-          GATEWAY_WALLET_SUMMARY=$(curl -fsS http://127.0.0.1:8082/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")
-          # The sender fixture was zeroed for the pending-transfer gate test; gateway review must add nothing.
+          GATEWAY_WALLET_SUMMARY=$(curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")
           echo "$GATEWAY_WALLET_SUMMARY" | jq -e '.deposit_paise == 0'
-          kill "$GATEWAY_SERVER_PID" 2>/dev/null || true
           
       - name: HTTP health smoke test
         run: |

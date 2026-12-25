@@ -248,6 +248,10 @@ jobs:
           if [ "$GATEWAY_READY" != "true" ]; then echo "Gateway guard test server did not become ready"; cat /tmp/arena-gateway-guard.log; exit 1; fi
           GATEWAY_REVIEW_STATUS=$(curl --silent --show-error --connect-timeout 3 -o /tmp/arena-gateway-review.json -w '%{http_code}' -X POST "http://127.0.0.1:8082/api/v1/admin/wallet/deposits/$GATEWAY_DEPOSIT_ID/review" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"status":"approved"}' || true)
           echo "Gateway manual approval HTTP status: ${GATEWAY_REVIEW_STATUS:-<no-response>}"
+          echo "Gateway manual approval response body:"
+          cat /tmp/arena-gateway-review.json 2>/dev/null || true
+          echo "Gateway guard server log:"
+          cat /tmp/arena-gateway-guard.log 2>/dev/null || true
           if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-gateway-review.json; cat /tmp/arena-gateway-guard.log; exit 1; fi
           cat /tmp/arena-gateway-review.json | jq -e '(.messages.error // .error // "") | ascii_downcase | contains("provider verification")'
           GATEWAY_WALLET_SUMMARY=$(curl -fsS http://127.0.0.1:8082/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")

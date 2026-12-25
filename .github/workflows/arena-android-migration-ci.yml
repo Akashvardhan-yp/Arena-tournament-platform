@@ -111,6 +111,52 @@ jobs:
       - name: Generate Capacitor Android project
         run: npx cap add android
 
+      - name: Install Android SDK 35 for Capacitor 6
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n1)"
+          fi
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+      - name: Pin generated Android compile/target SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("android")
+          candidates = list(root.rglob("*.gradle")) + list(root.rglob("*.gradle.kts"))
+          changed = []
+          for path in candidates:
+              source = path.read_text()
+              updated = source
+              updated, compile_count = re.subn(
+                  r"(?m)(compileSdkVersion|compileSdk)\\s*(?:=\\s*)?\\d+",
+                  r"\\g<1> 35",
+                  updated
+              )
+              updated, target_count = re.subn(
+                  r"(?m)(targetSdkVersion|targetSdk)\\s*(?:=\\s*)?\\d+",
+                  r"\\g<1> 35",
+                  updated
+              )
+              updated, min_count = re.subn(
+                  r"(?m)(minSdkVersion|minSdk)\\s*(?:=\\s*)?\\d+",
+                  r"\\g<1> 23",
+                  updated
+              )
+              if updated != source:
+                  path.write_text(updated)
+                  changed.append((str(path), compile_count, target_count, min_count))
+          if not changed or sum(row[1] for row in changed) == 0:
+              raise SystemExit("Could not locate generated Android compileSdk setting.")
+          print("Pinned generated Android SDK configuration:")
+          for row in changed:
+              print(row)
+          PY
       - name: Pin Android toolchain to Capacitor 6 compatibility
         run: |
           python3 - <<'PY'

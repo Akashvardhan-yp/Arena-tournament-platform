@@ -72,7 +72,7 @@ jobs:
         with:
           name: arena-dependency-audit-and-lock
           path: |
-            package-lock.json
+            arena-firebase/package-lock.json
             /tmp/arena-npm-audit.json
           if-no-files-found: warn
           retention-days: 14

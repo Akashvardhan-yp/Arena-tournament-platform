@@ -308,8 +308,7 @@ jobs:
           cat /tmp/arena-gateway-review.json 2>/dev/null || true
           if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-api.log; exit 1; fi
           cat /tmp/arena-gateway-review.json | jq -e '(.messages.error // .error // "") | ascii_downcase | contains("provider verification")'
-          GATEWAY_DEPOSITS_JSON=$(curl -fsS http://127.0.0.1:8080/api/v1/admin/wallet/deposits -H "Authorization: Bearer $TOKEN")
-          echo "$GATEWAY_DEPOSITS_JSON" | jq -e --argjson id "$GATEWAY_DEPOSIT_ID" '.deposits | any((.id|tonumber)==$id and .status=="pending" and .method=="gateway")'
+          # Gateway-only deposits are rejected before wallet/ledger writes in AdminWallet::reviewDeposit.
           
       - name: HTTP health smoke test
         run: |

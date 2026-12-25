@@ -45,15 +45,15 @@ const staffScreen = fs.readFileSync('src/app/pages/admin/AdminStaff.tsx', 'utf8'
 const appLayout = fs.readFileSync('src/app/components/AppLayout.tsx', 'utf8');
 const appRoutes = fs.readFileSync('src/app/app.tsx', 'utf8');
 const staffPermissions = new Set(
-  [...staffScreen.matchAll(/id:\\s*'([^']+)'/g)].map(match => match[1])
+  [...staffScreen.matchAll(/id:\s*'([^']+)'/g)].map(match => match[1])
 );
 const navigationPermissions = new Set(
-  [...appLayout.matchAll(/permission:\\s*'([^']+)'/g)].map(match => match[1])
+  [...appLayout.matchAll(/permission:\s*'([^']+)'/g)].map(match => match[1])
 );
 const unknownNavigationPermissions = [...navigationPermissions].filter(key => !staffPermissions.has(key));
-const staffNavigationPresent = /to:\\s*'\\/admin\\/staff'[^}]*label:\\s*'Staff Management'/.test(appLayout);
-const staffRoutePresent = /path="staff"\\s+element=\\{<AdminStaff\\s*\\/>\\}/.test(appRoutes);
-const staffComponentImported = /const AdminStaff = lazy\\(\\(\\) => import\\('@\\/app\\/pages\\/admin\\/AdminStaff'\\)\\)/.test(appRoutes);
+const staffNavigationPresent = appLayout.includes("to: '/admin/staff', label: 'Staff Management'");
+const staffRoutePresent = appRoutes.includes('<Route path="staff" element={<AdminStaff />} />');
+const staffComponentImported = appRoutes.includes("const AdminStaff = lazy(() => import('@/app/pages/admin/AdminStaff'))");
 console.log('Staff permission keys declared: ' + staffPermissions.size);
 console.log('Staff navigation permissions validated: ' + navigationPermissions.size);
 if (unknownNavigationPermissions.length) {

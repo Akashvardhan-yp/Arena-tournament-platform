@@ -141,7 +141,7 @@ jobs:
           candidates = list(root.rglob("*.gradle")) + list(root.rglob("*.gradle.kts"))
           changed = []
           def pin_sdk(source, name, version):
-              pattern = re.compile(r"(?m)(" + name + r")(\\s*=\\s*|\\s+)(\\d+)")
+              pattern = re.compile(r"(?m)(" + name + r")(\s*=\s*|\s+)(\d+)")
               return pattern.subn(lambda m: m.group(1) + m.group(2) + str(version), source)
 
           for path in candidates:

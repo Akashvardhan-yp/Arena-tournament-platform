@@ -140,24 +140,16 @@ jobs:
           root = Path("android")
           candidates = list(root.rglob("*.gradle")) + list(root.rglob("*.gradle.kts"))
           changed = []
+          def pin_sdk(source, name, version):
+              pattern = re.compile(r"(?m)(" + name + r")(\\s*=\\s*|\\s+)(\\d+)")
+              return pattern.subn(lambda m: m.group(1) + m.group(2) + str(version), source)
+
           for path in candidates:
               source = path.read_text()
               updated = source
-              updated, compile_count = re.subn(
-                  r"(?m)(compileSdkVersion|compileSdk)\s*(?:=\s*)?\d+",
-                  r"\g<1> 35",
-                  updated
-              )
-              updated, target_count = re.subn(
-                  r"(?m)(targetSdkVersion|targetSdk)\s*(?:=\s*)?\d+",
-                  r"\g<1> 35",
-                  updated
-              )
-              updated, min_count = re.subn(
-                  r"(?m)(minSdkVersion|minSdk)\s*(?:=\s*)?\d+",
-                  r"\g<1> 23",
-                  updated
-              )
+              updated, compile_count = pin_sdk(updated, r"(?:compileSdkVersion|compileSdk)", 35)
+              updated, target_count = pin_sdk(updated, r"(?:targetSdkVersion|targetSdk)", 35)
+              updated, min_count = pin_sdk(updated, r"(?:minSdkVersion|minSdk)", 23)
               if updated != source:
                   path.write_text(updated)
                   changed.append((str(path), compile_count, target_count, min_count))

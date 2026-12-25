@@ -308,9 +308,12 @@ jobs:
           cat /tmp/arena-gateway-review.json 2>/dev/null || true
           if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-api.log; exit 1; fi
           cat /tmp/arena-gateway-review.json | jq -e '(.messages.error // .error // "") | ascii_downcase | contains("provider verification")'
-          GATEWAY_SETTLEMENT_STATE=$(GATEWAY_DEPOSIT_ID="$GATEWAY_DEPOSIT_ID" php -r '$db=new mysqli("127.0.0.1","arena_app","arena_test_password","arena_league",3306); $id=(int)getenv("GATEWAY_DEPOSIT_ID"); $deposit=$db->query("SELECT status FROM deposit_requests WHERE id={$id}")->fetch_assoc(); $ledger=$db->query("SELECT COUNT(*) AS n FROM wallet_ledger WHERE reference_type='\''deposit_request'\'' AND reference_id={$id}")->fetch_assoc(); echo ($deposit["status"]??"missing")."|".(int)$ledger["n"];')
-          echo "Gateway settlement state after manual review: $GATEWAY_SETTLEMENT_STATE"
-          test "$GATEWAY_SETTLEMENT_STATE" = "pending|0"
+          GATEWAY_DEPOSIT_STATUS=$(GATEWAY_DEPOSIT_ID="$GATEWAY_DEPOSIT_ID" php -r '$db=new mysqli("127.0.0.1","arena_app","arena_test_password","arena_league",3306); $id=(int)getenv("GATEWAY_DEPOSIT_ID"); $row=$db->query("SELECT status FROM deposit_requests WHERE id={$id}")->fetch_assoc(); echo $row["status"]??"missing";')
+          echo "Gateway deposit status after manual review: [$GATEWAY_DEPOSIT_STATUS]"
+          test "$GATEWAY_DEPOSIT_STATUS" = "pending"
+          GATEWAY_LEDGER_COUNT=$(GATEWAY_DEPOSIT_ID="$GATEWAY_DEPOSIT_ID" php -r '$db=new mysqli("127.0.0.1","arena_app","arena_test_password","arena_league",3306); $id=(int)getenv("GATEWAY_DEPOSIT_ID"); $row=$db->query("SELECT COUNT(*) AS n FROM wallet_ledger WHERE reference_type='\''deposit_request'\'' AND reference_id={$id}")->fetch_assoc(); echo (int)$row["n"];')
+          echo "Wallet ledger rows created for gateway deposit: [$GATEWAY_LEDGER_COUNT]"
+          test "$GATEWAY_LEDGER_COUNT" = "0"
           
       - name: HTTP health smoke test
         run: |

@@ -276,6 +276,8 @@ jobs:
           UNCLASSIFIED_ADMIN_STATUS=$(curl -sS -o /tmp/arena-staff-admin.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/arena-pass/plans -H "Authorization: Bearer $STAFF_TOKEN" || true)
           echo "Staff without admin-only grant received HTTP $UNCLASSIFIED_ADMIN_STATUS on Arena Pass admin API"
           if [ "$UNCLASSIFIED_ADMIN_STATUS" != "403" ]; then cat /tmp/arena-staff-admin.json; cat /tmp/arena-api.log; exit 1; fi
+          # Capture the player's wallet before the gateway-manual-review attempt.
+          GATEWAY_WALLET_BEFORE=$(curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")
           # A gateway deposit must never be credited by an admin/staff manual approval.
           GATEWAY_DEPOSIT_ID=$(php <<'PHP'
           <?php
@@ -307,8 +309,10 @@ jobs:
           cat /tmp/arena-gateway-review.json 2>/dev/null || true
           if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-api.log; exit 1; fi
           cat /tmp/arena-gateway-review.json | jq -e '(.messages.error // .error // "") | ascii_downcase | contains("provider verification")'
-          GATEWAY_WALLET_SUMMARY=$(curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")
-          echo "$GATEWAY_WALLET_SUMMARY" | jq -e '.balance_paise == 5000 and .deposit_paise == 5000'
+          GATEWAY_WALLET_AFTER=$(curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")
+          echo "Gateway wallet before manual review: $GATEWAY_WALLET_BEFORE"
+          echo "Gateway wallet after manual review:  $GATEWAY_WALLET_AFTER"
+          echo "$GATEWAY_WALLET_AFTER" | jq -e --argjson before "$GATEWAY_WALLET_BEFORE" '.balance_paise == $before.balance_paise and .deposit_paise == $before.deposit_paise and .winnings_paise == $before.winnings_paise and .bonus_paise == $before.bonus_paise'
           
       - name: HTTP health smoke test
         run: |

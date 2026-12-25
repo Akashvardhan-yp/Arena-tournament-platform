@@ -181,6 +181,11 @@ class AdminCommunity extends ResourceController
             $update['removed_at']=date('Y-m-d H:i:s');
         }
         $db->table('creator_feed_posts')->where('id',(int)$id)->update($update);
+        if(!empty($post['poll_id'])) {
+            $db->table('polls')->where('id',(int)$post['poll_id'])->update([
+                'status'=>$status==='published'?'active':'closed',
+            ]);
+        }
         $title=$status==='published'?'Creator post approved':($status==='rejected'?'Creator post rejected':'Creator post removed');
         $message=$status==='published'?'Your creator post is now visible in the feed.':($status==='rejected'?'Your creator post was not approved. '.trim((string)($d['reason']??'')):'Your creator post was removed. '.trim((string)($d['reason']??'')));
         $db->table('notifications')->insert(['player_id'=>(int)$post['player_id'],'title'=>$title,'message'=>substr($message,0,2000),'type'=>$status==='published'?'success':'warning']);

@@ -52,7 +52,7 @@ const adminNav: Array<{ to: string; label: string; icon: typeof LayoutDashboard;
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true, permission: 'dashboard' },
   { to: '/admin/staff', label: 'Staff Management', icon: UserCog, adminOnly: true },
   { to: '/admin/games', label: 'Games', icon: Gamepad2, permission: 'game' },
-  { to: '/admin/game-modes', label: 'Game Modes', icon: ListTree, permission: 'games' },
+  { to: '/admin/game-modes', label: 'Game Modes', icon: ListTree, permission: 'game' },
   { to: '/admin/tournaments', label: 'Tournaments', icon: Swords, permission: 'tournament' },
   { to: '/admin/tournament-schedules', label: 'Tournament Schedules', icon: CalendarClock, permission: 'tournament_schedule' },
   { to: '/admin/users', label: 'Users', icon: Users, permission: 'users' },

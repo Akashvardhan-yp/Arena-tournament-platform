@@ -58,14 +58,14 @@ class AdminWallet extends ResourceController
                 $db->transRollback();
                 return $this->fail('Gateway deposits can only be settled after provider verification.',409);
             }
-            if(!\\App\\Libraries\\MoneyFeaturePolicy::isEnabled()) {
+            if(!\App\Libraries\MoneyFeaturePolicy::isEnabled()) {
                 $db->transRollback();
                 return $this->fail('Deposit settlement is disabled until legal and merchant approval.',403);
             }
 
             if($approve) {
                 $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[(int)$deposit['user_id']])->getRowArray();
-                if(!$wallet) throw new \\RuntimeException('Wallet account not found');
+                if(!$wallet) throw new \RuntimeException('Wallet account not found');
                 $net=(int)$deposit['net_amount_paise'];
                 $newDeposit=(int)$wallet['deposit_paise']+$net;
                 $total=$newDeposit+(int)$wallet['winnings_paise']+(int)$wallet['bonus_paise'];
@@ -79,10 +79,10 @@ class AdminWallet extends ResourceController
             }
             $db->table('deposit_requests')->where('id',(int)$id)->update(['status'=>$approve?'approved':'rejected','reviewed_by'=>$admin,'reviewed_at'=>date('Y-m-d H:i:s')]);
             $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>$approve?'wallet.deposit.approve':'wallet.deposit.reject','entity_type'=>'deposit_request','entity_id'=>(int)$id]);
-            if($db->transStatus()===false) throw new \\RuntimeException('Deposit review transaction failed');
+            if($db->transStatus()===false) throw new \RuntimeException('Deposit review transaction failed');
             $db->transCommit();
             return $this->respond(['success'=>true,'status'=>$approve?'approved':'rejected','credited_paise'=>$approve?(int)$deposit['net_amount_paise']:0]);
-        } catch(\\Throwable $e) {
+        } catch(\Throwable $e) {
             $db->transRollback(); log_message('error','Deposit review failed: '.$e->getMessage());
             return $this->failServerError('Could not review deposit request.');
         }

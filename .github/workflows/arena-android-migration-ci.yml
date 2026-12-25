@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   android-debug:
@@ -46,7 +46,26 @@ jobs:
           java-version: '17'
 
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Commit reproducible dependency lockfile on migration branch
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/migration/codeigniter4-mysql-foundation' }}
+        run: |
+          test -s package-lock.json
+          git -C .. config user.name "github-actions[bot]"
+          git -C .. config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C .. add arena-firebase/package-lock.json
+          if git -C .. diff --cached --quiet; then
+            echo "Dependency lockfile already committed."
+          else
+            git -C .. commit -m "chore: lock verified Arena League dependencies [skip ci]"
+            git -C .. push origin HEAD:migration/codeigniter4-mysql-foundation
+          fi
 
       - name: Dependency security audit (report only)
         continue-on-error: true
@@ -67,6 +86,9 @@ jobs:
               }));
             }
           '
+      - name: Block critical or high npm advisories
+        run: npm audit --audit-level=high
+
       - name: Preserve dependency lock and audit report for review
         uses: actions/upload-artifact@v4
         with:

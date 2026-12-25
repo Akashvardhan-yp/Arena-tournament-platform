@@ -325,6 +325,21 @@ jobs:
           ADMIN_USER_ID_1=$(echo "$ADMIN_USERS_PAGE_1" | jq -r '.players[0].id')
           ADMIN_USER_ID_2=$(echo "$ADMIN_USERS_PAGE_2" | jq -r '.players[0].id')
           test "$ADMIN_USER_ID_1" != "$ADMIN_USER_ID_2"
+          # Legacy player-wallet value paths must all remain fail-closed in the India-default environment.
+          TRANSFER_STATUS=$(curl -sS -o /tmp/arena-transfer-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/wallet/transfers -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-transfer-market-guard' -d '{"amount_paise":1000,"recipient_username":"staffsmoke"}')
+          test "$TRANSFER_STATUS" = "403"
+          STORE_ORDER_STATUS=$(curl -sS -o /tmp/arena-store-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/store/orders -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-store-market-guard' -d '{}')
+          test "$STORE_ORDER_STATUS" = "403"
+          COUPON_ORDER_STATUS=$(curl -sS -o /tmp/arena-coupon-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/coupons/orders -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-coupon-market-guard' -d '{}')
+          test "$COUPON_ORDER_STATUS" = "403"
+          ARENA_PASS_STATUS=$(curl -sS -o /tmp/arena-pass-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/arena-pass/subscribe -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-arena-pass-market-guard' -d '{}')
+          test "$ARENA_PASS_STATUS" = "403"
+          BONUS_STATUS=$(curl -sS -o /tmp/arena-bonus-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/admin/players/999999/bonus -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-bonus-market-guard' -d '{"amount_paise":1000,"note":"CI market policy check"}')
+          test "$BONUS_STATUS" = "403"
+          REFERRAL_REWARD_STATUS=$(curl -sS -o /tmp/arena-referral-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/admin/referrals/close-month -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"month":"2026-01"}')
+          test "$REFERRAL_REWARD_STATUS" = "403"
+          AFFILIATE_SETTINGS=$(curl -fsS http://127.0.0.1:8080/api/v1/admin/affiliate/settings -H "Authorization: Bearer $TOKEN")
+          echo "$AFFILIATE_SETTINGS" | jq -e '.live_payouts_enabled == false'
           GATEWAY_REVIEW_STATUS=$(curl --silent --show-error --connect-timeout 3 -o /tmp/arena-gateway-review.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/v1/admin/wallet/deposits/$GATEWAY_DEPOSIT_ID/review" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"status":"approved"}' || true)
           echo "Gateway manual approval HTTP status on the India-default API: ${GATEWAY_REVIEW_STATUS:-<no-response>}"
           cat /tmp/arena-gateway-review.json 2>/dev/null || true

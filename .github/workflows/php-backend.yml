@@ -92,10 +92,12 @@ jobs:
         run: |
           python3 tests/fake_smtp_server.py --host 127.0.0.1 --port 1025 --capture /tmp/arena-smtp-captured.eml > /tmp/arena-smtp-server.log 2>&1 &
           SMTP_PID=$!
+          SMTP_READY=false
           for attempt in $(seq 1 20); do
-            if (echo > /dev/tcp/127.0.0.1/1025) >/dev/null 2>&1; then break; fi
+            if python3 -c 'import smtplib; s=smtplib.SMTP("127.0.0.1",1025,timeout=1); s.noop(); s.quit()' >/dev/null 2>&1; then SMTP_READY=true; break; fi
             sleep 0.25
           done
+          if [ "$SMTP_READY" != "true" ]; then echo "Local CI SMTP sink did not become ready"; cat /tmp/arena-smtp-server.log; exit 1; fi
           php -S 127.0.0.1:8080 -t public public/index.php > /tmp/arena-api.log 2>&1 &
           SERVER_PID=$!
           trap 'status=$?; if [ "$status" -ne 0 ]; then echo "Arena API smoke-test server log:"; cat /tmp/arena-api.log; echo "CI SMTP server log:"; cat /tmp/arena-smtp-server.log; echo "Captured CI emails:"; cat /tmp/arena-smtp-captured.eml; echo "CodeIgniter application logs:"; for f in writable/logs/*.log; do if [ -f "$f" ]; then echo "---- $f"; tail -n 100 "$f"; fi; done; fi; kill "$SERVER_PID" "$SMTP_PID" 2>/dev/null || true; exit "$status"' EXIT

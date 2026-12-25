@@ -116,7 +116,7 @@ jobs:
             sleep 0.25
           done
           grep -q 'verify-email?token=' /tmp/arena-smtp-captured.eml
-          VERIFICATION_TOKEN=$(grep -oE 'verify-email\\?token=[a-fA-F0-9]{64}' /tmp/arena-smtp-captured.eml | head -n1 | cut -d= -f2)
+          VERIFICATION_TOKEN=$(grep -oE 'verify-email\?token=[a-fA-F0-9]{64}' /tmp/arena-smtp-captured.eml | head -n1 | cut -d= -f2)
           test -n "$VERIFICATION_TOKEN"
           curl -fsS "http://127.0.0.1:8080/api/v1/auth/verify-email?token=$VERIFICATION_TOKEN" | jq -e '.success == true'
           VERIFY_REPLAY_STATUS=$(curl -sS -o /tmp/arena-verification-replay.json -w '%{http_code}' "http://127.0.0.1:8080/api/v1/auth/verify-email?token=$VERIFICATION_TOKEN")

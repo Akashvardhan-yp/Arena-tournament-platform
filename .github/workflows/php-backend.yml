@@ -113,6 +113,7 @@ jobs:
           test "$MEDIA_REJECT_STATUS" = "400"
           curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 0 and .deposit_paise == 0 and .winnings_paise == 0 and .bonus_paise == 0'
           curl -fsS http://127.0.0.1:8080/api/v1/wallet/transactions -H "Authorization: Bearer $TOKEN" | jq -e '.transactions | type == "array"'
+          curl -fsS http://127.0.0.1:8080/api/v1/wallet/payment-methods | jq -e '.money_enabled == false and (.methods | length) == 0 and (.upi_methods | length) == 0 and .deposit_mode.mode == "disabled"'
           curl -fsS http://127.0.0.1:8080/api/v1/rewards/daily -H "Authorization: Bearer $TOKEN" | jq -e '.quest.checked_in == false and .quest.claimed == false and (.quest.join_count | type == "number") and (.quest.coin_balance | type == "number")'
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/rewards/daily/claim -H "Authorization: Bearer $TOKEN" | jq -e '.success == true and .claimed == true and .reward_coins > 0'
           curl -fsS http://127.0.0.1:8080/api/v1/rewards/daily -H "Authorization: Bearer $TOKEN" | jq -e '.quest.checked_in == true and .quest.claimed == false and .quest.coin_balance > 0'
@@ -237,7 +238,7 @@ jobs:
           echo $db->insert_id;
           ')
           test "$GATEWAY_DEPOSIT_ID" -gt 0
-          ARENA_LIVE_MONEY_ENABLED=true php -S 127.0.0.1:8082 -t public public/index.php > /tmp/arena-gateway-guard.log 2>&1 &
+          ARENA_MARKET_COUNTRY=US ARENA_LIVE_MONEY_ENABLED=true ARENA_GAMING_MONEY_LEGAL_APPROVED=true ARENA_PAYMENT_PROVIDER_APPROVED=true php -S 127.0.0.1:8082 -t public public/index.php > /tmp/arena-gateway-guard.log 2>&1 &
           GATEWAY_SERVER_PID=$!
           trap 'kill "$GATEWAY_SERVER_PID" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
@@ -274,7 +275,7 @@ jobs:
           test "$ADDRESS_ID" -gt 0 && test "$PRODUCT_ID" -gt 0
 
           # Override the repository's default-off flag only inside this disposable CI test process.
-          ARENA_LIVE_MONEY_ENABLED=true php -S 127.0.0.1:8081 -t public public/index.php > /tmp/arena-store-api.log 2>&1 &
+          ARENA_MARKET_COUNTRY=US ARENA_LIVE_MONEY_ENABLED=true ARENA_GAMING_MONEY_LEGAL_APPROVED=true ARENA_PAYMENT_PROVIDER_APPROVED=true php -S 127.0.0.1:8081 -t public public/index.php > /tmp/arena-store-api.log 2>&1 &
           STORE_SERVER_PID=$!
           trap 'kill "$STORE_SERVER_PID" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do

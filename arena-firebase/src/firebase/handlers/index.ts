@@ -469,7 +469,21 @@ const direct: Record<string, Handler> = {
   loadOtherPlatformsDrawbacks: async () => adminOrPublic('other_platforms_drawbacks'),
   loadLatestAppVersion: async () => { try { const r: any = await adminSite(); return (r.versions || []).filter((v: any) => v.platform==='android' && v.is_active).slice(0,1); } catch { const r: any = await site(); return r.latest_android ? [r.latest_android] : []; } },
   loadActivePartners: async () => get('site').then((r: any) => r.partners || []),
-  loadAllPlayers: async () => get('admin/players', 'players'),
+  loadAllPlayers: async p => {
+    const query = new URLSearchParams({
+      search: String(p?.search ?? ''),
+      limit: String(p?.limit ?? 15),
+      offset: String(p?.offset ?? 0),
+    });
+    const response: any = await get('admin/players?' + query.toString());
+    const rows = (response.players || []).map((row: any) => ({
+      ...row,
+      id: Number(row.id ?? row.user_id),
+      user_email: row.user_email || row.email || '',
+    }));
+    Object.assign(rows, { total_count: Number(response.total_count ?? 0) });
+    return rows;
+  },
   searchPlayersForBonus: async p => get('admin/players/search?q=' + encodeURIComponent(String(p.search || '')), 'players'),
   loadAnalyticsOverview: async () => { const r: any = await get('admin/analytics/overview'); return [r.overview]; },
   closeReferralMonth: async p => post('admin/referrals/close-month', { month: p.month }),

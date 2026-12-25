@@ -13,9 +13,11 @@ namespace App\Libraries;
  */
 final class MoneyFeaturePolicy
 {
+    public const DEFAULT_MARKET_COUNTRY = 'IN';
+
     public static function marketCountry(): string
     {
-        $country = strtoupper(trim((string)(getenv('ARENA_MARKET_COUNTRY') ?: 'IN')));
+        $country = strtoupper(trim((string)(getenv('ARENA_MARKET_COUNTRY') ?: self::DEFAULT_MARKET_COUNTRY)));
         return preg_match('/^[A-Z]{2}$/', $country) === 1 ? $country : 'IN';
     }
 

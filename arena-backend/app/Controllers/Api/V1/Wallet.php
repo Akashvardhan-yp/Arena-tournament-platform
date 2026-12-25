@@ -40,7 +40,7 @@ class Wallet extends ResourceController
     {
         // A pending transfer must never settle automatically while game-linked
         // wallet movement is disabled for this market.
-        if (!\\App\\Libraries\\MoneyFeaturePolicy::isEnabled()) {
+        if (!\App\Libraries\MoneyFeaturePolicy::isEnabled()) {
             return 0;
         }
 

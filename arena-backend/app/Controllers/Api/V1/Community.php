@@ -120,7 +120,7 @@ class Community extends ResourceController
             $pollId=null;
             if($question!=='') {
                 if(strlen($question)>500) throw new \InvalidArgumentException('Poll question is too long.');
-                $db->table('polls')->insert(['question'=>$question,'status'=>'active','created_by'=>$uid]);
+                $db->table('polls')->insert(['question'=>$question,'status'=>'closed','created_by'=>$uid]);
                 $pollId=(int)$db->insertID();
                 foreach(array_values($options) as $index=>$option) {
                     $option=trim((string)$option);

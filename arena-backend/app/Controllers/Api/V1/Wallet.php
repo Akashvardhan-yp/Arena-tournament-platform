@@ -10,7 +10,7 @@ class Wallet extends ResourceController
     private function requireLiveMoney()
     {
         if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') return $this->fail('Verify your email before using wallet money features.',403);
-        if (getenv('ARENA_LIVE_MONEY_ENABLED') !== 'true') {
+        if (!\App\Libraries\MoneyFeaturePolicy::isEnabled()) {
             return $this->fail('Deposits and withdrawals are disabled until legal eligibility and merchant approval are confirmed.', 403);
         }
         return null;
@@ -340,8 +340,8 @@ class Wallet extends ResourceController
         $used=$db->query("SELECT COUNT(*) AS request_count,COALESCE(SUM(amount_paise),0) AS amount_used FROM withdrawal_requests WHERE user_id=? AND created_at>=? AND status IN ('pending','approved')",[$uid,date('Y-m-d 00:00:00')])->getRowArray();
         $remainingRequests=max(0,(int)$settings['daily_withdrawal_request_cap']-(int)$used['request_count']);
         $remainingAmount=max(0,(int)$settings['daily_withdrawal_amount_cap_paise']-(int)$used['amount_used']);
-        $eligible=getenv('ARENA_LIVE_MONEY_ENABLED')==='true' && $this->request->getHeaderLine('X-Arena-Email-Verified')==='true' && $wallet && $wallet['status']==='active' && (int)$wallet['winnings_paise']>=(int)$settings['min_withdrawal_paise'] && $remainingRequests>0 && $remainingAmount>0;
-        return $this->respond(['tier_key'=>'normal','tier_name'=>'Normal','minimum_paise'=>(int)$settings['min_withdrawal_paise'],'daily_amount_cap_paise'=>(int)$settings['daily_withdrawal_amount_cap_paise'],'daily_request_cap'=>(int)$settings['daily_withdrawal_request_cap'],'daily_used_requests'=>(int)$used['request_count'],'daily_amount_used_paise'=>(int)$used['amount_used'],'daily_remaining_requests'=>$remainingRequests,'daily_remaining_amount_paise'=>$remainingAmount,'available_winnings_paise'=>(int)($wallet['winnings_paise']??0),'can_withdraw'=>(bool)$eligible,'live_money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
+        $eligible=\App\Libraries\MoneyFeaturePolicy::isEnabled() && $this->request->getHeaderLine('X-Arena-Email-Verified')==='true' && $wallet && $wallet['status']==='active' && (int)$wallet['winnings_paise']>=(int)$settings['min_withdrawal_paise'] && $remainingRequests>0 && $remainingAmount>0;
+        return $this->respond(['tier_key'=>'normal','tier_name'=>'Normal','minimum_paise'=>(int)$settings['min_withdrawal_paise'],'daily_amount_cap_paise'=>(int)$settings['daily_withdrawal_amount_cap_paise'],'daily_request_cap'=>(int)$settings['daily_withdrawal_request_cap'],'daily_used_requests'=>(int)$used['request_count'],'daily_amount_used_paise'=>(int)$used['amount_used'],'daily_remaining_requests'=>$remainingRequests,'daily_remaining_amount_paise'=>$remainingAmount,'available_winnings_paise'=>(int)($wallet['winnings_paise']??0),'can_withdraw'=>(bool)$eligible,'live_money_enabled'=>\App\Libraries\MoneyFeaturePolicy::isEnabled()]);
     }
 
     public function summary()
@@ -349,7 +349,7 @@ class Wallet extends ResourceController
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');
         $w=db_connect()->table('wallet_accounts')->where('user_id',$uid)->get()->getRowArray();
         if(!$w) return $this->failNotFound('Wallet not found.');
-        return $this->respond(['balance_paise'=>(int)$w['balance_paise'],'deposit_paise'=>(int)$w['deposit_paise'],'winnings_paise'=>(int)$w['winnings_paise'],'bonus_paise'=>(int)$w['bonus_paise'],'currency'=>$w['currency'],'status'=>$w['status'],'live_money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
+        return $this->respond(['balance_paise'=>(int)$w['balance_paise'],'deposit_paise'=>(int)$w['deposit_paise'],'winnings_paise'=>(int)$w['winnings_paise'],'bonus_paise'=>(int)$w['bonus_paise'],'currency'=>$w['currency'],'status'=>$w['status'],'live_money_enabled'=>\App\Libraries\MoneyFeaturePolicy::isEnabled()]);
     }
 
     public function transactions()
@@ -366,7 +366,7 @@ class Wallet extends ResourceController
         $rows=$db->table('payment_gateway_settings')->select('id,provider,gateway_name,mode,upi_id,qr_image_url,supports_deposits,is_primary')->where('is_active',1)->where('supports_deposits',1)->orderBy('is_primary','DESC')->get()->getResultArray();
         $mode=$db->table('deposit_mode_settings')->where('mode_key','deposit')->get()->getRowArray();
         $upiMethods=$db->table('upi_payment_settings')->select('id,label,upi_id,qr_image_url,is_primary')->where('is_active',1)->orderBy('is_primary','DESC')->get()->getResultArray();
-        return $this->respond(['methods'=>$rows,'upi_methods'=>$upiMethods,'deposit_mode'=>($mode && !empty($mode['config']))?json_decode($mode['config'],true):['mode'=>'disabled'],'money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
+        return $this->respond(['methods'=>$rows,'upi_methods'=>$upiMethods,'deposit_mode'=>($mode && !empty($mode['config']))?json_decode($mode['config'],true):['mode'=>'disabled'],'money_enabled'=>\App\Libraries\MoneyFeaturePolicy::isEnabled()]);
     }
 
     public function createDeposit()

@@ -262,7 +262,7 @@ class Tournaments extends ResourceController
             }
             $payableFee=$totalFee-$discount;
             if($originalFee>0 && $this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') { $db->transRollback(); return $this->fail('Verify your email before entering a paid tournament.',403); }
-            if($originalFee>0 && getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') { $db->transRollback(); return $this->fail('Paid entry is disabled pending legal and payment-provider approval.',403); }
+            if($originalFee>0 && !\App\Libraries\MoneyFeaturePolicy::isEnabled()) { $db->transRollback(); return $this->fail('Paid entry is disabled pending legal and payment-provider approval.',403); }
             $mode=$t['mode_id'] ? $db->table('game_modes')->where('id',$t['mode_id'])->get()->getRowArray() : null;
             $teamSize=max(1,(int)($mode['team_size']??1));
             $labels=['A','B','C','D'];

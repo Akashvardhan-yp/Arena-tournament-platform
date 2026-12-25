@@ -308,7 +308,7 @@ jobs:
           if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-api.log; exit 1; fi
           cat /tmp/arena-gateway-review.json | jq -e '(.messages.error // .error // "") | ascii_downcase | contains("provider verification")'
           GATEWAY_WALLET_SUMMARY=$(curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")
-          echo "$GATEWAY_WALLET_SUMMARY" | jq -e '.deposit_paise == 0'
+          echo "$GATEWAY_WALLET_SUMMARY" | jq -e '.balance_paise == 5000 and .deposit_paise == 5000'
           
       - name: HTTP health smoke test
         run: |

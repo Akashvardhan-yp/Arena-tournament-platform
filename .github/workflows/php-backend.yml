@@ -317,6 +317,14 @@ jobs:
           )
           echo "Seeded gateway deposit ID: $GATEWAY_DEPOSIT_ID"
           test "$GATEWAY_DEPOSIT_ID" -gt 0
+          # Admin user search must apply prefix filtering and stable page offsets without loading the full user table.
+          ADMIN_USERS_PAGE_1=$(curl -fsS 'http://127.0.0.1:8080/api/v1/admin/players?search=s&limit=1&offset=0' -H "Authorization: Bearer $TOKEN")
+          echo "$ADMIN_USERS_PAGE_1" | jq -e '.total_count >= 2 and .limit == 1 and .offset == 0 and (.players | length) == 1 and .players[0].id > 0 and (.players[0].user_email | length) > 0 and .players[0].total_count == .total_count'
+          ADMIN_USERS_PAGE_2=$(curl -fsS 'http://127.0.0.1:8080/api/v1/admin/players?search=s&limit=1&offset=1' -H "Authorization: Bearer $TOKEN")
+          echo "$ADMIN_USERS_PAGE_2" | jq -e '.total_count == 2 and .limit == 1 and .offset == 1 and (.players | length) == 1 and .players[0].id > 0'
+          ADMIN_USER_ID_1=$(echo "$ADMIN_USERS_PAGE_1" | jq -r '.players[0].id')
+          ADMIN_USER_ID_2=$(echo "$ADMIN_USERS_PAGE_2" | jq -r '.players[0].id')
+          test "$ADMIN_USER_ID_1" != "$ADMIN_USER_ID_2"
           GATEWAY_REVIEW_STATUS=$(curl --silent --show-error --connect-timeout 3 -o /tmp/arena-gateway-review.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/v1/admin/wallet/deposits/$GATEWAY_DEPOSIT_ID/review" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"status":"approved"}' || true)
           echo "Gateway manual approval HTTP status on the India-default API: ${GATEWAY_REVIEW_STATUS:-<no-response>}"
           cat /tmp/arena-gateway-review.json 2>/dev/null || true

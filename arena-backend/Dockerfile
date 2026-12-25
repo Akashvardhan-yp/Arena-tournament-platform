@@ -3,6 +3,8 @@ FROM php:8.3-fpm-alpine
 RUN apk add --no-cache icu-libs libzip libcurl oniguruma \
     && apk add --no-cache --virtual .build-deps $PHPIZE_DEPS icu-dev libzip-dev curl-dev oniguruma-dev \
     && docker-php-ext-install -j"$(nproc)" intl mbstring mysqli curl opcache zip \
+    && pecl install redis \
+    && docker-php-ext-enable redis \
     && apk del .build-deps
 
 RUN printf 'upload_max_filesize=5M\npost_max_size=6M\nmax_file_uploads=10\nmemory_limit=256M\nmax_execution_time=60\nrealpath_cache_size=4096K\nrealpath_cache_ttl=600\n' > /usr/local/etc/php/conf.d/arena-runtime.ini \

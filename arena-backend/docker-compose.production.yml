@@ -10,10 +10,11 @@ services:
       - ${ARENA_REDIS_PASSWORD:?Set ARENA_REDIS_PASSWORD in .env}
     environment:
       ARENA_REDIS_PASSWORD: ${ARENA_REDIS_PASSWORD:?Set ARENA_REDIS_PASSWORD in .env}
+      REDISCLI_AUTH: ${ARENA_REDIS_PASSWORD:?Set ARENA_REDIS_PASSWORD in .env}
     volumes:
       - arena_redis_data:/data
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$ARENA_REDIS_PASSWORD\" ping | grep -q PONG"]
+      test: ["CMD", "redis-cli", "ping"]
       interval: 10s
       timeout: 5s
       retries: 10

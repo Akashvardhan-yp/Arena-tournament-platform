@@ -257,6 +257,7 @@ jobs:
           curl -fsS http://127.0.0.1:8080/api/v1/wallet/transfers -H "Authorization: Bearer $TOKEN" | jq -e --arg id "$TRANSFER_ID" '.transfers | any((.id | tostring) == $id and .status == "pending")'
           curl -fsS -X POST http://127.0.0.1:8080/api/v1/wallet/transfers/complete-due -H "Authorization: Bearer $TOKEN" | jq -e '.success == true and .completed_count == 0'
           TRANSFER_STATE=$(TRANSFER_ID="$TRANSFER_ID" php -r '$db=new mysqli("127.0.0.1","arena_app","arena_test_password","arena_league",3306); $id=(int)getenv("TRANSFER_ID"); $row=$db->query("SELECT status FROM wallet_transfers WHERE id={$id}")->fetch_assoc(); $receiver=$db->query("SELECT w.deposit_paise FROM wallet_accounts w JOIN users u ON u.id=w.user_id WHERE u.email='\''staff-smoke@example.com'\''")->fetch_assoc(); echo $row["status"]."|".(int)$receiver["deposit_paise"];')
+          echo "India transfer settlement state after GET/POST: [$TRANSFER_STATE]"
           test "$TRANSFER_STATE" = "pending|0"
           STAFF_WALLET_STATUS=$(curl -sS -o /tmp/arena-staff-wallet.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $STAFF_TOKEN" || true)
           if [ "$STAFF_WALLET_STATUS" != "200" ]; then echo "Staff wallet API returned $STAFF_WALLET_STATUS"; cat /tmp/arena-staff-wallet.json 2>/dev/null || true; cat /tmp/arena-api.log; exit 1; fi

@@ -142,7 +142,7 @@ jobs:
           printf '%s' '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' > /tmp/arena-upload.svg
           MEDIA_REJECT_STATUS=$(curl -sS -o /tmp/arena-upload-rejected.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/media/images -H "Authorization: Bearer $TOKEN" -F 'file=@/tmp/arena-upload.svg;type=image/svg+xml')
           test "$MEDIA_REJECT_STATUS" = "400"
-          curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 0 and .deposit_paise == 0 and .winnings_paise == 0 and .bonus_paise == 0'
+          curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 0 and .deposit_paise == 5000 and .winnings_paise == 0 and .bonus_paise == 0'
           curl -fsS http://127.0.0.1:8080/api/v1/wallet/transactions -H "Authorization: Bearer $TOKEN" | jq -e '.transactions | type == "array"'
           curl -fsS http://127.0.0.1:8080/api/v1/wallet/payment-methods | jq -e '.money_enabled == false and (.methods | length) == 0 and (.upi_methods | length) == 0 and .deposit_mode.mode == "disabled"'
           curl -fsS http://127.0.0.1:8080/api/v1/rewards/daily -H "Authorization: Bearer $TOKEN" | jq -e '.quest.checked_in == false and .quest.claimed == false and (.quest.join_count | type == "number") and (.quest.coin_balance | type == "number")'

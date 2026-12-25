@@ -56,7 +56,7 @@ services:
       ARENA_REDIS_HOST: redis
       ARENA_REDIS_PORT: 6379
       ARENA_REDIS_PASSWORD: ${ARENA_REDIS_PASSWORD:?Set ARENA_REDIS_PASSWORD in .env}
-      ARENA_CACHE_PREFIX: arena_league:
+      ARENA_CACHE_PREFIX: "arena_league:"
     depends_on:
       mysql:
         condition: service_healthy

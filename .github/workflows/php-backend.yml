@@ -278,6 +278,7 @@ jobs:
           if [ "$UNCLASSIFIED_ADMIN_STATUS" != "403" ]; then cat /tmp/arena-staff-admin.json; cat /tmp/arena-api.log; exit 1; fi
           # A gateway deposit must never be credited by an admin/staff manual approval.
           GATEWAY_DEPOSIT_ID=$(php <<'PHP'
+          <?php
           mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
           $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
           $select = $db->prepare("SELECT id FROM users WHERE email=?");

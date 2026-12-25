@@ -21,7 +21,7 @@ class CouponOrders extends ResourceController
     }
     public function create()
     {
-        if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true' || getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') {
+        if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true' || !\App\Libraries\MoneyFeaturePolicy::isEnabled()) {
             return $this->fail('Verified email and live-money approval are required for coupon purchases.',403);
         }
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User');

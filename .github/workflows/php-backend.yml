@@ -1,0 +1,422 @@
+name: Arena League PHP Backend CI
+on:
+  push:
+    branches:
+      - 'migration/**'
+    paths:
+      - 'arena-backend/**'
+      - '.github/workflows/php-backend.yml'
+  pull_request:
+    paths:
+      - 'arena-backend/**'
+      - '.github/workflows/php-backend.yml'
+permissions:
+  contents: read
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: arena_league
+          MYSQL_USER: arena_app
+          MYSQL_PASSWORD: arena_test_password
+          MYSQL_ROOT_PASSWORD: root_test_password
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot_test_password"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=20
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd="redis-cli ping"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    defaults:
+      run:
+        working-directory: arena-backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Set up PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.3'
+          extensions: intl, mbstring, mysqli, sqlite3, redis
+          coverage: none
+      - name: Validate Composer manifest
+        run: composer validate --strict --no-check-publish
+      - name: Install backend dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+      - name: PHP syntax checks
+        run: find app public -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Validate CI SMTP sink script
+        run: python3 -m py_compile tests/fake_smtp_server.py
+      - name: Verify CodeIgniter routes bootstrap
+        env:
+          CI_ENVIRONMENT: development
+        run: php -d display_errors=1 -d error_reporting=-1 spark routes --no-header
+      - name: Run MySQL schema migrations
+        env:
+          CI_ENVIRONMENT: development
+        run: |
+          cat > .env <<'EOF'
+          CI_ENVIRONMENT = development
+          app.baseURL = 'http://localhost:8080/'
+          database.default.hostname = 127.0.0.1
+          database.default.database = arena_league
+          database.default.username = arena_app
+          database.default.password = arena_test_password
+          database.default.DBDriver = MySQLi
+          database.default.port = 3306
+          database.default.charset = utf8mb4
+          database.default.DBCollat = utf8mb4_unicode_ci
+          ARENA_LIVE_MONEY_ENABLED = false
+          ARENA_EMAIL_FROM = 'noreply@example.test'
+          ARENA_WEB_BASE_URL = 'http://localhost:4173'
+          email.protocol = smtp
+          email.SMTPHost = 127.0.0.1
+          email.SMTPUser = ''
+          email.SMTPPass = ''
+          email.SMTPPort = 1025
+          email.SMTPTimeout = 3
+          email.SMTPCrypto = ''
+          email.fromEmail = 'noreply@example.test'
+          email.fromName = 'Arena League CI'
+          ARENA_CACHE_HANDLER = redis
+          ARENA_REDIS_HOST = 127.0.0.1
+          ARENA_REDIS_PORT = 6379
+          ARENA_REDIS_PASSWORD = ''
+          ARENA_CACHE_PREFIX = 'arena_ci:'
+          EOF
+          php spark migrate --all
+          php spark db:seed SmokeTestSeeder
+      - name: Verify market money policy
+        run: php tests/verify_money_feature_policy.php
+      - name: Run API smoke tests
+        env:
+          CI_ENVIRONMENT: testing
+        run: |
+          python3 tests/fake_smtp_server.py --host 127.0.0.1 --port 1025 --capture /tmp/arena-smtp-captured.eml > /tmp/arena-smtp-server.log 2>&1 &
+          SMTP_PID=$!
+          SMTP_READY=false
+          for attempt in $(seq 1 20); do
+            if python3 -c 'import smtplib; s=smtplib.SMTP("127.0.0.1",1025,timeout=1); s.noop(); s.quit()' >/dev/null 2>&1; then SMTP_READY=true; break; fi
+            sleep 0.25
+          done
+          if [ "$SMTP_READY" != "true" ]; then echo "Local CI SMTP sink did not become ready"; cat /tmp/arena-smtp-server.log; exit 1; fi
+          php -S 127.0.0.1:8080 -t public public/index.php > /tmp/arena-api.log 2>&1 &
+          SERVER_PID=$!
+          trap 'status=$?; if [ "$status" -ne 0 ]; then echo "Arena API smoke-test server log:"; cat /tmp/arena-api.log; echo "CI SMTP server log:"; cat /tmp/arena-smtp-server.log; echo "Captured CI emails:"; cat /tmp/arena-smtp-captured.eml; echo "CodeIgniter application logs:"; for f in writable/logs/*.log; do if [ -f "$f" ]; then echo "---- $f"; tail -n 100 "$f"; fi; done; fi; kill "$SERVER_PID" "$SMTP_PID" 2>/dev/null || true; exit "$status"' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health > /tmp/arena-health.json; then break; fi
+            sleep 1
+          done
+          if [ ! -s /tmp/arena-health.json ]; then cat /tmp/arena-api.log; exit 1; fi
+          jq -e '.status == "ok" and .service == "arena-league-api" and .database == "connected" and .cache == "connected"' /tmp/arena-health.json
+          curl -sS -D /tmp/arena-preflight-headers.txt -o /tmp/arena-preflight-body.txt -w '%{http_code}' -X OPTIONS http://127.0.0.1:8080/api/v1/health -H 'Origin: https://arena-tournament-ece06.web.app' -H 'Access-Control-Request-Method: POST' -H 'Access-Control-Request-Headers: authorization,content-type,idempotency-key' > /tmp/arena-preflight-status.txt
+          CORS_ORIGIN=$(tr -d '\r' < /tmp/arena-preflight-headers.txt | awk 'tolower($1) == "access-control-allow-origin:" {print $2; exit}')
+          CORS_HEADERS=$(tr -d '\r' < /tmp/arena-preflight-headers.txt | awk 'tolower($1) == "access-control-allow-headers:" {$1=""; sub(/^ /,""); print; exit}')
+          echo "CORS preflight HTTP $(cat /tmp/arena-preflight-status.txt); origin: ${CORS_ORIGIN:-<missing>}; headers: ${CORS_HEADERS:-<missing>}"
+          if [ "$(cat /tmp/arena-preflight-status.txt)" != "204" ] || [ "$CORS_ORIGIN" != "https://arena-tournament-ece06.web.app" ] || ! echo "$CORS_HEADERS" | grep -Eiq 'authorization' || ! echo "$CORS_HEADERS" | grep -Eiq 'content-type'; then cat /tmp/arena-preflight-headers.txt; cat /tmp/arena-preflight-body.txt; cat /tmp/arena-api.log; exit 1; fi
+          curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/register -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"ArenaSmoke123!","username":"smokeuser"}' | jq -e '.verification_required == true and .verification_email_sent == true'
+          for attempt in $(seq 1 20); do
+            if [ -s /tmp/arena-smtp-captured.eml ] && grep -q 'verify-email?token=' /tmp/arena-smtp-captured.eml; then break; fi
+            sleep 0.25
+          done
+          grep -q 'verify-email?token=' /tmp/arena-smtp-captured.eml
+          VERIFICATION_TOKEN=$(grep -oE 'verify-email\?token=[a-fA-F0-9]{64}' /tmp/arena-smtp-captured.eml | head -n1 | cut -d= -f2)
+          test -n "$VERIFICATION_TOKEN"
+          curl -fsS "http://127.0.0.1:8080/api/v1/auth/verify-email?token=$VERIFICATION_TOKEN" | jq -e '.success == true'
+          VERIFY_REPLAY_STATUS=$(curl -sS -o /tmp/arena-verification-replay.json -w '%{http_code}' "http://127.0.0.1:8080/api/v1/auth/verify-email?token=$VERIFICATION_TOKEN")
+          test "$VERIFY_REPLAY_STATUS" = "400"
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"ArenaSmoke123!"}' | jq -r '.token')
+          test -n "$TOKEN" && test "$TOKEN" != "null"
+          # Six failed password attempts for one email are permitted; the next is rate limited.
+          for attempt in $(seq 1 7); do
+            LOGIN_STATUS=$(curl -sS -o /tmp/arena-login-limit.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"WrongArenaPassword123!"}')
+            if [ "$attempt" -le 6 ] && [ "$LOGIN_STATUS" != "401" ]; then echo "Unexpected login status $LOGIN_STATUS on failed attempt $attempt"; cat /tmp/arena-login-limit.json; exit 1; fi
+            if [ "$attempt" -eq 7 ] && [ "$LOGIN_STATUS" != "429" ]; then echo "Expected login rate limit HTTP 429, got $LOGIN_STATUS"; cat /tmp/arena-login-limit.json; exit 1; fi
+          done
+          curl -fsS http://127.0.0.1:8080/api/v1/auth/me -H "Authorization: Bearer $TOKEN" | jq -e '.user.email == "smoke@example.com"'
+          # Upload a tiny real PNG; confirm MIME validation, safe public readback and rejection of SVG.
+          printf '%s' 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/nWQAAAAASUVORK5CYII=' | base64 -d > /tmp/arena-upload.png
+          MEDIA_JSON=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/media/images -H "Authorization: Bearer $TOKEN" -F 'file=@/tmp/arena-upload.png;type=image/png')
+          echo "$MEDIA_JSON" | jq -e '.success == true and .content_type == "image/png" and .size_bytes > 0'
+          MEDIA_KEY=$(echo "$MEDIA_JSON" | jq -r '.key')
+          curl -fsS "http://127.0.0.1:8080/api/v1/media/images/$MEDIA_KEY" -o /tmp/arena-upload-readback.png
+          cmp /tmp/arena-upload.png /tmp/arena-upload-readback.png
+          printf '%s' '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>' > /tmp/arena-upload.svg
+          MEDIA_REJECT_STATUS=$(curl -sS -o /tmp/arena-upload-rejected.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/media/images -H "Authorization: Bearer $TOKEN" -F 'file=@/tmp/arena-upload.svg;type=image/svg+xml')
+          test "$MEDIA_REJECT_STATUS" = "400"
+          curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 0 and .deposit_paise == 0 and .winnings_paise == 0 and .bonus_paise == 0'
+          curl -fsS http://127.0.0.1:8080/api/v1/wallet/transactions -H "Authorization: Bearer $TOKEN" | jq -e '.transactions | type == "array"'
+          curl -fsS http://127.0.0.1:8080/api/v1/wallet/payment-methods | jq -e '.money_enabled == false and (.methods | length) == 0 and (.upi_methods | length) == 0 and .deposit_mode.mode == "disabled"'
+          curl -fsS http://127.0.0.1:8080/api/v1/rewards/daily -H "Authorization: Bearer $TOKEN" | jq -e '.quest.checked_in == false and .quest.claimed == false and (.quest.join_count | type == "number") and (.quest.coin_balance | type == "number")'
+          curl -fsS -X POST http://127.0.0.1:8080/api/v1/rewards/daily/claim -H "Authorization: Bearer $TOKEN" | jq -e '.success == true and .claimed == true and .reward_coins > 0'
+          curl -fsS http://127.0.0.1:8080/api/v1/rewards/daily -H "Authorization: Bearer $TOKEN" | jq -e '.quest.checked_in == true and .quest.claimed == false and .quest.coin_balance > 0'
+          curl -fsS -X POST http://127.0.0.1:8080/api/v1/rewards/daily/claim -H "Authorization: Bearer $TOKEN" | jq -e '.already_checked_in == true and .reward_coins == 0'
+          curl -fsS http://127.0.0.1:8080/api/v1/arena-pass/plans -H "Authorization: Bearer $TOKEN" | jq -e '.plans | type == "array"'
+          # Verify all prize leaderboard scopes and authenticated rank endpoint.
+          curl -fsS 'http://127.0.0.1:8080/api/v1/leaderboard/prizes?scope=all-time' | jq -e '.players | type == "array"'
+          curl -fsS 'http://127.0.0.1:8080/api/v1/leaderboard/prizes?scope=today' | jq -e '.scope == "today" and (.players | type == "array")'
+          curl -fsS 'http://127.0.0.1:8080/api/v1/leaderboard/prizes?scope=members' | jq -e '.scope == "members" and (.players | type == "array")'
+          curl -fsS 'http://127.0.0.1:8080/api/v1/leaderboard/prizes/me' -H "Authorization: Bearer $TOKEN" | jq -e 'has("rank")'
+          # Seed a free CI-only active Arena Pass subscription and today's birthday.
+          php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $user = $db->query("SELECT id FROM users WHERE email='\''smoke@example.com'\''")->fetch_assoc();
+          if (!$user) { fwrite(STDERR, "Smoke player missing for Arena Pass milestone test" . PHP_EOL); exit(1); }
+          $userId = (int)$user["id"];
+          $profile = $db->query("SELECT id FROM player_profiles WHERE user_id={$userId}")->fetch_assoc();
+          if (!$profile) { fwrite(STDERR, "Smoke profile missing" . PHP_EOL); exit(1); }
+          $profileId = (int)$profile["id"];
+          $plan = $db->query("SELECT id FROM arena_pass_plans WHERE name='\''CI Smoke Pass'\'' LIMIT 1")->fetch_assoc();
+          if (!$plan) {
+            $db->query("INSERT INTO arena_pass_plans (name,price_paise,billing_period,discount_percent,discount_cap_paise,monthly_coupon_count,monthly_coupon_value_paise,early_access_minutes,is_active,sort_order) VALUES ('\''CI Smoke Pass'\'',100,'\''monthly'\'',0,0,1,500,0,1,999)");
+            $planId = (int)$db->insert_id;
+          } else { $planId = (int)$plan["id"]; }
+          $today = date("Y-m-d"); $start = date("Y-m-d H:i:s"); $end = date("Y-m-d H:i:s", time()+30*86400);
+          $db->query("UPDATE player_profiles SET birthday='\''{$today}'\'' WHERE id={$profileId}");
+          $db->query("INSERT INTO arena_pass_subscriptions (player_id,plan_id,status,started_at,current_period_end) VALUES ({$profileId},{$planId},'\''active'\'','\''{$start}'\'','\''{$end}'\'')");
+          '
+          FIRST_MILESTONE_CLAIM=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/arena-pass/milestones/claim -H "Authorization: Bearer $TOKEN")
+          echo "$FIRST_MILESTONE_CLAIM" | jq -e '.success == true and (.issued | length == 2)'
+          SECOND_MILESTONE_CLAIM=$(curl -fsS -X POST http://127.0.0.1:8080/api/v1/arena-pass/milestones/claim -H "Authorization: Bearer $TOKEN")
+          echo "$SECOND_MILESTONE_CLAIM" | jq -e '.success == true and (.issued | length == 0)'
+          curl -fsS http://127.0.0.1:8080/api/v1/site | jq -e '.site.site_name == "Arena League"'
+          TOURNAMENT_ID=$(curl -fsS http://127.0.0.1:8080/api/v1/tournaments -H "Authorization: Bearer $TOKEN" | jq -r '.tournaments[] | select(.title == "CI Smoke Test Tournament") | .id' | head -n1)
+          test -n "$TOURNAMENT_ID" && test "$TOURNAMENT_ID" != "null"
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-book-0001' -d '{"slot_numbers":[1,2],"in_game_names":["SmokeOne","SmokeTwo"],"team_name":"Smoke Team"}' | jq -e '.success == true and (.registration.slot_numbers | length == 2)'
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-book-0001' -d '{"slot_numbers":[1,2],"in_game_names":["SmokeOne","SmokeTwo"],"team_name":"Smoke Team"}' | jq -e '.success == true'
+          curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/registrations" -H "Authorization: Bearer $TOKEN" | jq -e '(.registrations | length) == 1 and (.registrations[0].player_id > 0)'
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/hold-slots" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"slot_numbers":[3]}' | jq -e '.success == true'
+          TOURNAMENT_ID="$TOURNAMENT_ID" php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $tid = (int)getenv("TOURNAMENT_ID");
+          $db->query("UPDATE tournaments SET check_in_opens_at=DATE_SUB(NOW(), INTERVAL 1 MINUTE), check_in_closes_at=DATE_ADD(NOW(), INTERVAL 5 MINUTE) WHERE id={$tid}");
+          '
+          curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.tournament.check_in_available == true'
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/check-in" -H "Authorization: Bearer $TOKEN" | jq -e '.success == true and .checked_in == true'
+          curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/my-registration" -H "Authorization: Bearer $TOKEN" | jq -e '.registration.status == "checked_in"'
+          curl -fsS -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/check-in" -H "Authorization: Bearer $TOKEN" | jq -e '.already_checked_in == true'
+          # Completed tournaments must no longer advertise or accept check-ins.
+          TOURNAMENT_ID="$TOURNAMENT_ID" php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $tid = (int)getenv("TOURNAMENT_ID");
+          $db->query("UPDATE tournaments SET status='\''completed'\'' WHERE id={$tid}");
+          '
+          curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.tournament.check_in_available == false'
+          COMPLETED_CHECKIN_STATUS=$(curl -sS -o /tmp/arena-completed-checkin.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID/check-in" -H "Authorization: Bearer $TOKEN")
+          test "$COMPLETED_CHECKIN_STATUS" = "409"
+          curl -fsS "http://127.0.0.1:8080/api/v1/tournaments/$TOURNAMENT_ID" -H "Authorization: Bearer $TOKEN" | jq -e '.is_registered == true and .room_visible == false'
+          # Keep money features blocked by default even when a user has a balance.
+          php -r '
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $user = $db->query("SELECT id FROM users WHERE email='\''smoke@example.com'\''")->fetch_assoc();
+          if (!$user) { fwrite(STDERR, "Smoke player missing" . PHP_EOL); exit(1); }
+          $userId = (int)$user["id"];
+          $db->query("UPDATE wallet_accounts SET deposit_paise=5000 WHERE user_id={$userId}");
+          '
+          PUBLIC_TOURNAMENT_STATUS=$(curl -sS -o /tmp/arena-public-tournaments.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/tournaments || true)
+          if [ "$PUBLIC_TOURNAMENT_STATUS" != "200" ]; then echo "Public tournament list returned HTTP $PUBLIC_TOURNAMENT_STATUS"; cat /tmp/arena-public-tournaments.json; cat /tmp/arena-api.log; exit 1; fi
+          if jq -e '.tournaments[]? | select(.title == "CI Paid Gate Smoke Test Tournament")' /tmp/arena-public-tournaments.json >/dev/null; then
+            echo "Paid-entry tournament leaked into the India-default public listing."
+            cat /tmp/arena-public-tournaments.json
+            exit 1
+          fi
+          PAID_TOURNAMENT_ID=$(php -r '$db=new mysqli("127.0.0.1","arena_app","arena_test_password","arena_league",3306); $row=$db->query("SELECT id FROM tournaments WHERE title='\''CI Paid Gate Smoke Test Tournament'\'' LIMIT 1")->fetch_assoc(); echo (int)($row["id"]??0);')
+          test "$PAID_TOURNAMENT_ID" -gt 0
+          PAID_BOOK_STATUS=$(curl -sS -o /tmp/arena-paid-book.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/v1/tournaments/$PAID_TOURNAMENT_ID/book" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: smoke-paid-gate-0001' -d '{"slot_number":1,"in_game_names":["SmokePaid"]}')
+          test "$PAID_BOOK_STATUS" = "403"
+          curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.balance_paise == 5000 and .deposit_paise == 5000'
+          DEPOSIT_STATUS=$(curl -sS -o /tmp/arena-deposit-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/wallet/deposits -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"amount_paise":10000,"utr_number":"TEST1234","payer_upi_id":"test@upi"}')
+          test "$DEPOSIT_STATUS" = "403"
+          WITHDRAWAL_STATUS=$(curl -sS -o /tmp/arena-withdrawal-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/wallet/withdrawals -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{}')
+          test "$WITHDRAWAL_STATUS" = "403"
+          # A staff account must retain normal player-facing API access and only
+          # enter privileged routes when its exact permission has been granted.
+          # Create an already-verified staff fixture directly in the disposable CI database.
+          # The main registration test above separately verifies SMTP/email token delivery.
+          STAFF_TOKEN=$(php <<'PHP'
+          <?php
+          mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $owner = $db->query("SELECT id FROM users WHERE email='smoke@example.com'")->fetch_assoc();
+          if (!$owner) { throw new RuntimeException("Smoke owner missing before staff fixture"); }
+          $ownerId = (int)$owner["id"];
+          $email = "staff-smoke@example.com";
+          $username = "staffsmoke";
+          $passwordHash = password_hash("ArenaSmoke123!", PASSWORD_DEFAULT);
+          $createUser = $db->prepare("INSERT INTO users (email,password_hash,role,status,email_verified_at) VALUES (?,?,'staff','active',NOW())");
+          $createUser->bind_param("ss", $email, $passwordHash);
+          $createUser->execute();
+          $staffId = (int)$db->insert_id;
+          $createProfile = $db->prepare("INSERT INTO player_profiles (user_id,username) VALUES (?,?)");
+          $createProfile->bind_param("is", $staffId, $username);
+          $createProfile->execute();
+          $db->query("INSERT INTO wallet_accounts (user_id,deposit_paise,winnings_paise,bonus_paise) VALUES ({$staffId},0,0,0)");
+          $db->query("INSERT INTO staff_members (user_id,status,invited_by) VALUES ({$staffId},'active',{$ownerId})");
+          $db->query("INSERT INTO staff_permissions (staff_user_id,permission_key,granted_by) VALUES ({$staffId},'wallet_approvals',{$ownerId})");
+          $token = bin2hex(random_bytes(32));
+          $tokenHash = hash("sha256", $token);
+          $expires = date("Y-m-d H:i:s", time() + 365 * 86400);
+          $createToken = $db->prepare("INSERT INTO api_tokens (user_id,token_hash,expires_at) VALUES (?,?,?)");
+          $createToken->bind_param("iss", $staffId, $tokenHash, $expires);
+          $createToken->execute();
+          echo $token;
+          PHP
+          )
+          test -n "$STAFF_TOKEN" && test "$STAFF_TOKEN" != "null"
+          curl -fsS 'http://127.0.0.1:8080/api/v1/wallet/transfers/recipients?username=staffsmoke' -H "Authorization: Bearer $TOKEN" | jq -e '.players[0].username == "staffsmoke"'
+          STAFF_WALLET_STATUS=$(curl -sS -o /tmp/arena-staff-wallet.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $STAFF_TOKEN" || true)
+          if [ "$STAFF_WALLET_STATUS" != "200" ]; then echo "Staff wallet API returned $STAFF_WALLET_STATUS"; cat /tmp/arena-staff-wallet.json 2>/dev/null || true; cat /tmp/arena-api.log; exit 1; fi
+          jq -e 'has("balance_paise")' /tmp/arena-staff-wallet.json
+          STAFF_APPROVAL_STATUS=$(curl -sS -o /tmp/arena-staff-approvals.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/coupons/orders -H "Authorization: Bearer $STAFF_TOKEN" || true)
+          if [ "$STAFF_APPROVAL_STATUS" != "200" ]; then echo "Staff wallet-approvals API returned $STAFF_APPROVAL_STATUS"; cat /tmp/arena-staff-approvals.json 2>/dev/null || true; cat /tmp/arena-api.log; exit 1; fi
+          jq -e 'has("orders")' /tmp/arena-staff-approvals.json
+          curl -fsS http://127.0.0.1:8080/api/v1/admin/wallet/requests -H "Authorization: Bearer $STAFF_TOKEN" | jq -e '.requests | type == "array"'
+          curl -fsS http://127.0.0.1:8080/api/v1/admin/wallet/deposits -H "Authorization: Bearer $STAFF_TOKEN" | jq -e '.deposits | type == "array"'
+          DENIED_STATUS=$(curl -sS -o /tmp/arena-staff-denied.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/players -H "Authorization: Bearer $STAFF_TOKEN" || true)
+          echo "Staff without users permission received HTTP $DENIED_STATUS"
+          if [ "$DENIED_STATUS" != "403" ]; then cat /tmp/arena-staff-denied.json; cat /tmp/arena-api.log; exit 1; fi
+          UNCLASSIFIED_ADMIN_STATUS=$(curl -sS -o /tmp/arena-staff-admin.json -w '%{http_code}' http://127.0.0.1:8080/api/v1/admin/arena-pass/plans -H "Authorization: Bearer $STAFF_TOKEN" || true)
+          echo "Staff without admin-only grant received HTTP $UNCLASSIFIED_ADMIN_STATUS on Arena Pass admin API"
+          if [ "$UNCLASSIFIED_ADMIN_STATUS" != "403" ]; then cat /tmp/arena-staff-admin.json; cat /tmp/arena-api.log; exit 1; fi
+          # Capture the player's wallet before the gateway-manual-review attempt.
+          # A gateway deposit must never be credited by an admin/staff manual approval.
+          GATEWAY_DEPOSIT_ID=$(php <<'PHP'
+          <?php
+          mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
+          $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
+          $select = $db->prepare("SELECT id FROM users WHERE email=?");
+          $email = "smoke@example.com";
+          $select->bind_param("s", $email);
+          $select->execute();
+          $user = $select->get_result()->fetch_assoc();
+          if (!$user) { fwrite(STDERR, "Smoke admin user missing before gateway guard test" . PHP_EOL); exit(1); }
+          $uid = (int)$user["id"];
+          $role = "admin";
+          $promote = $db->prepare("UPDATE users SET role=? WHERE id=?");
+          $promote->bind_param("si", $role, $uid);
+          $promote->execute();
+          $insert = $db->prepare("INSERT INTO deposit_requests (user_id,amount_paise,fee_paise,net_amount_paise,method,status,gateway_provider,gateway_order_id) VALUES (?,500,0,500,'gateway','pending','zapupi','ci-manual-gateway-block')");
+          $insert->bind_param("i", $uid);
+          $insert->execute();
+          $id = (int)$db->insert_id;
+          if ($id < 1) { fwrite(STDERR, "Gateway deposit insert returned no ID" . PHP_EOL); exit(1); }
+          echo $id;
+          PHP
+          )
+          echo "Seeded gateway deposit ID: $GATEWAY_DEPOSIT_ID"
+          test "$GATEWAY_DEPOSIT_ID" -gt 0
+          # Admin user search must apply prefix filtering and stable page offsets without loading the full user table.
+          ADMIN_USERS_PAGE_1=$(curl -fsS 'http://127.0.0.1:8080/api/v1/admin/players?search=s&limit=1&offset=0' -H "Authorization: Bearer $TOKEN")
+          echo "$ADMIN_USERS_PAGE_1" | jq -e '.total_count >= 2 and .limit == 1 and .offset == 0 and (.players | length) == 1 and .players[0].id > 0 and (.players[0].user_email | length) > 0 and .players[0].total_count == .total_count'
+          ADMIN_USERS_PAGE_2=$(curl -fsS 'http://127.0.0.1:8080/api/v1/admin/players?search=s&limit=1&offset=1' -H "Authorization: Bearer $TOKEN")
+          echo "$ADMIN_USERS_PAGE_2" | jq -e '.total_count == 2 and .limit == 1 and .offset == 1 and (.players | length) == 1 and .players[0].id > 0'
+          ADMIN_USER_ID_1=$(echo "$ADMIN_USERS_PAGE_1" | jq -r '.players[0].id')
+          ADMIN_USER_ID_2=$(echo "$ADMIN_USERS_PAGE_2" | jq -r '.players[0].id')
+          test "$ADMIN_USER_ID_1" != "$ADMIN_USER_ID_2"
+          # Legacy player-wallet value paths must all remain fail-closed in the India-default environment.
+          TRANSFER_STATUS=$(curl -sS -o /tmp/arena-transfer-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/wallet/transfers -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-transfer-market-guard' -d '{"amount_paise":1000,"recipient_username":"staffsmoke"}')
+          test "$TRANSFER_STATUS" = "403"
+          STORE_ORDER_STATUS=$(curl -sS -o /tmp/arena-store-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/store/orders -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-store-market-guard' -d '{}')
+          test "$STORE_ORDER_STATUS" = "403"
+          COUPON_ORDER_STATUS=$(curl -sS -o /tmp/arena-coupon-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/coupons/orders -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-coupon-market-guard' -d '{}')
+          test "$COUPON_ORDER_STATUS" = "403"
+          ARENA_PASS_STATUS=$(curl -sS -o /tmp/arena-pass-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/arena-pass/subscribe -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-arena-pass-market-guard' -d '{}')
+          test "$ARENA_PASS_STATUS" = "403"
+          BONUS_STATUS=$(curl -sS -o /tmp/arena-bonus-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/admin/players/999999/bonus -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-bonus-market-guard' -d '{"amount_paise":1000,"note":"CI market policy check"}')
+          test "$BONUS_STATUS" = "403"
+          REFERRAL_REWARD_STATUS=$(curl -sS -o /tmp/arena-referral-market-gate.json -w '%{http_code}' -X POST http://127.0.0.1:8080/api/v1/admin/referrals/close-month -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"month":"2026-01"}')
+          test "$REFERRAL_REWARD_STATUS" = "403"
+          AFFILIATE_SETTINGS=$(curl -fsS http://127.0.0.1:8080/api/v1/admin/affiliate/settings -H "Authorization: Bearer $TOKEN")
+          echo "$AFFILIATE_SETTINGS" | jq -e '.live_payouts_enabled == false'
+          GATEWAY_REVIEW_STATUS=$(curl --silent --show-error --connect-timeout 3 -o /tmp/arena-gateway-review.json -w '%{http_code}' -X POST "http://127.0.0.1:8080/api/v1/admin/wallet/deposits/$GATEWAY_DEPOSIT_ID/review" -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -d '{"status":"approved"}' || true)
+          echo "Gateway manual approval HTTP status on the India-default API: ${GATEWAY_REVIEW_STATUS:-<no-response>}"
+          cat /tmp/arena-gateway-review.json 2>/dev/null || true
+          if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-api.log; exit 1; fi
+          # Gateway-only deposits are rejected before wallet/ledger writes in AdminWallet::reviewDeposit.
+          
+      - name: HTTP health smoke test
+        run: |
+          php -S 127.0.0.1:8080 -t public public/index.php > /tmp/arena-api.log 2>&1 &
+          SERVER_PID=$!
+          trap 'kill "$SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8080/api/v1/health > /tmp/arena-health.json; then
+              break
+            fi
+            sleep 1
+          done
+          cat /tmp/arena-health.json
+          grep -Eq '"status"[[:space:]]*:[[:space:]]*"ok"' /tmp/arena-health.json
+
+      - name: Test atomic wallet-first store checkout (CI-only money flag)
+        env:
+          CI_ENVIRONMENT: development
+        run: |
+          # Seed a verified smoke user, one address, one product and known wallet buckets.
+          php -l tests/seed_store_order_ci.php
+          IDS=$(php tests/seed_store_order_ci.php)
+          read -r ADDRESS_ID PRODUCT_ID <<< "$IDS"
+          test "$ADDRESS_ID" -gt 0 && test "$PRODUCT_ID" -gt 0
+
+          # Override the repository's default-off flag only inside this disposable CI test process.
+          ARENA_MARKET_COUNTRY=US ARENA_LIVE_MONEY_ENABLED=true ARENA_GAMING_MONEY_LEGAL_APPROVED=true ARENA_PAYMENT_PROVIDER_APPROVED=true php -S 127.0.0.1:8081 -t public public/index.php > /tmp/arena-store-api.log 2>&1 &
+          STORE_SERVER_PID=$!
+          trap 'kill "$STORE_SERVER_PID" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8081/api/v1/health >/dev/null; then break; fi
+            sleep 1
+          done
+
+          TOKEN=$(curl -fsS -X POST http://127.0.0.1:8081/api/v1/auth/login -H 'Content-Type: application/json' -d '{"email":"smoke@example.com","password":"ArenaSmoke123!"}' | jq -r '.token')
+          test -n "$TOKEN" && test "$TOKEN" != "null"
+          ORDER_BODY="{\"address_id\":$ADDRESS_ID,\"items\":[{\"product_id\":$PRODUCT_ID,\"quantity\":1}]}"
+          FIRST_ORDER=$(curl -fsS -X POST http://127.0.0.1:8081/api/v1/store/orders -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-store-order-smoke-01' -d "$ORDER_BODY")
+          echo "$FIRST_ORDER" | jq -e '.success == true and .total_amount_paise == 2500'
+          ORDER_ID=$(echo "$FIRST_ORDER" | jq -r '.order_id')
+          SECOND_ORDER=$(curl -fsS -X POST http://127.0.0.1:8081/api/v1/store/orders -H 'Content-Type: application/json' -H "Authorization: Bearer $TOKEN" -H 'Idempotency-Key: ci-store-order-smoke-01' -d "$ORDER_BODY")
+          echo "$SECOND_ORDER" | jq -e --arg id "$ORDER_ID" '.success == true and (.order_id | tostring) == $id'
+          curl -fsS http://127.0.0.1:8081/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN" | jq -e '.deposit_paise == 2500 and .winnings_paise == 3000 and .bonus_paise == 9000'
+          php -l tests/verify_store_order_ci.php
+          php tests/verify_store_order_ci.php "$PRODUCT_ID" "$ORDER_ID"
+
+      - name: Validate production Docker deployment
+        env:
+          MYSQL_DATABASE: arena_league
+          MYSQL_USER: arena_app
+          MYSQL_PASSWORD: arena_test_password
+          MYSQL_ROOT_PASSWORD: root_test_password
+          ARENA_REDIS_PASSWORD: arena_ci_redis_password_change_me
+          ARENA_API_DOMAIN: api.example.test
+        run: |
+          docker compose version
+          docker compose --env-file .env -f docker-compose.production.yml config --quiet
+          docker run --rm -e ARENA_API_DOMAIN="$ARENA_API_DOMAIN" -v "$PWD/docker/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2-alpine caddy validate --config /etc/caddy/Caddyfile
+          docker build --pull -t arena-league-api:ci .
+          # Exercise the actual PHP-FPM + private MySQL + Nginx stack, not only the image build.
+          sed -i 's/database.default.hostname = 127.0.0.1/database.default.hostname = mysql/' .env
+          cleanup() {
+            docker compose --env-file .env -f docker-compose.production.yml down -v --remove-orphans || true
+          }
+          trap cleanup EXIT
+          docker compose --env-file .env -f docker-compose.production.yml up -d --build mysql api nginx
+          docker compose --env-file .env -f docker-compose.production.yml exec -T api php spark migrate --all
+          for attempt in $(seq 1 30); do
+            if docker compose --env-file .env -f docker-compose.production.yml exec -T nginx wget -qO- http://127.0.0.1/api/v1/health > /tmp/arena-container-health.json; then
+              break
+            fi
+            sleep 2
+          done
+          cat /tmp/arena-container-health.json
+          jq -e '.status == "ok" and .service == "arena-league-api" and .database == "connected"' /tmp/arena-container-health.json

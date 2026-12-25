@@ -1,0 +1,389 @@
+name: Arena League Android Migration CI
+
+on:
+  push:
+    branches:
+      - main
+      - migration/codeigniter4-mysql-foundation
+    paths:
+      - 'arena-firebase/**'
+      - '.github/workflows/arena-android-migration-ci.yml'
+  pull_request:
+    branches:
+      - main
+      - migration/codeigniter4-mysql-foundation
+    paths:
+      - 'arena-firebase/**'
+      - '.github/workflows/arena-android-migration-ci.yml'
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: write
+
+jobs:
+  android-debug:
+    name: Build and validate Android debug APK
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: arena-firebase
+    env:
+      VITE_ARENA_API_URL: https://api.arenaleague.in
+      GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+      VITE_GOOGLE_WEB_CLIENT_ID: ${{ secrets.GOOGLE_WEB_CLIENT_ID }}
+      ANDROID_RELEASE_SIGNING_CONFIGURED: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci --no-audit --no-fund
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Commit reproducible dependency lockfile on migration branch
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/migration/codeigniter4-mysql-foundation' }}
+        run: |
+          test -s package-lock.json
+          git -C .. config user.name "github-actions[bot]"
+          git -C .. config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git -C .. add arena-firebase/package-lock.json
+          if git -C .. diff --cached --quiet; then
+            echo "Dependency lockfile already committed."
+          else
+            git -C .. commit -m "chore: lock verified Arena League dependencies [skip ci]"
+            git -C .. push origin HEAD:migration/codeigniter4-mysql-foundation
+          fi
+
+      - name: Dependency security audit (report only)
+        continue-on-error: true
+        run: |
+          npm audit --json > /tmp/arena-npm-audit.json || true
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const report = JSON.parse(fs.readFileSync("/tmp/arena-npm-audit.json", "utf8"));
+            const totals = report.metadata?.vulnerabilities || {};
+            console.log("Dependency audit totals:", JSON.stringify(totals));
+            for (const [name, item] of Object.entries(report.vulnerabilities || {})) {
+              console.log(JSON.stringify({
+                package: name,
+                severity: item.severity,
+                direct: item.isDirect,
+                range: item.range,
+                fixAvailable: item.fixAvailable
+              }));
+            }
+          '
+      - name: Block critical or high npm advisories
+        run: npm audit --audit-level=high
+
+      - name: Preserve dependency lock and audit report for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-dependency-audit-and-lock
+          path: |
+            arena-firebase/package-lock.json
+            /tmp/arena-npm-audit.json
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: TypeScript validation
+        run: npm run typecheck
+
+      - name: Audit legacy action migration coverage
+        run: npm run coverage
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Generate Capacitor Android project
+        run: npx cap add android
+
+      - name: Install Android SDK 35 for Capacitor 6
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort | tail -n1)"
+          fi
+          test -x "$SDKMANAGER"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          LICENSE_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          if [ "$LICENSE_STATUS" -ne 0 ]; then
+            echo "Android SDK license acceptance failed with status $LICENSE_STATUS"
+            exit "$LICENSE_STATUS"
+          fi
+          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+      - name: Pin generated Android compile/target SDK
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          root = Path("android")
+          candidates = list(root.rglob("*.gradle")) + list(root.rglob("*.gradle.kts"))
+          changed = []
+          def pin_sdk(source, name, version):
+              pattern = re.compile(r"(?m)(" + name + r")(\s*=\s*|\s+)(\d+)")
+              return pattern.subn(lambda m: m.group(1) + m.group(2) + str(version), source)
+
+          for path in candidates:
+              source = path.read_text()
+              updated = source
+              updated, compile_count = pin_sdk(updated, r"(?:compileSdkVersion|compileSdk)", 35)
+              updated, target_count = pin_sdk(updated, r"(?:targetSdkVersion|targetSdk)", 35)
+              updated, min_count = pin_sdk(updated, r"(?:minSdkVersion|minSdk)", 23)
+              if updated != source:
+                  path.write_text(updated)
+                  changed.append((str(path), compile_count, target_count, min_count))
+          if not changed or sum(row[1] for row in changed) == 0:
+              raise SystemExit("Could not locate generated Android compileSdk setting.")
+          print("Pinned generated Android SDK configuration:")
+          for row in changed:
+              print(row)
+          PY
+      - name: Pin Android toolchain to Capacitor 6 compatibility
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          android = Path("android")
+          agp_files = [p for p in (android / "build.gradle", android / "settings.gradle") if p.exists()]
+          agp_pattern = re.compile(r"""(com\.android\.tools\.build:gradle:|id\s+['"]com\.android\.(?:application|library)['"]\s+version\s+['"])[0-9.]+""")
+          agp_replacements = 0
+          for path in agp_files:
+              source = path.read_text()
+              source, count = agp_pattern.subn(lambda m: m.group(1) + "8.2.1", source)
+              agp_replacements += count
+              path.write_text(source)
+          if agp_replacements == 0:
+              raise SystemExit("Could not find Android Gradle Plugin version to pin.")
+
+          google_services_pattern = re.compile(r"""(com\.google\.gms:google-services:|id\s+['"]com\.google\.gms\.google-services['"]\s+version\s+['"])[0-9.]+""")
+          google_replacements = 0
+          for path in agp_files:
+              source = path.read_text()
+              source, count = google_services_pattern.subn(lambda m: m.group(1) + "4.4.0", source)
+              google_replacements += count
+              path.write_text(source)
+
+          wrapper = android / "gradle/wrapper/gradle-wrapper.properties"
+          if not wrapper.exists():
+              raise SystemExit("Gradle wrapper properties file is missing.")
+          source = wrapper.read_text()
+          source, count = re.subn(r"gradle-[0-9.]+-(?:all|bin)\.zip", "gradle-8.2.1-all.zip", source)
+          if count != 1:
+              raise SystemExit("Could not safely pin the Gradle wrapper to 8.2.1.")
+          wrapper.write_text(source)
+
+          print(f"Pinned Android Gradle Plugin 8.2.1 in {agp_replacements} location(s).")
+          print(f"Pinned Google Services 4.4.0 in {google_replacements} location(s).")
+          print("Pinned Gradle wrapper 8.2.1 for the Capacitor 6 Android runtime.")
+          PY
+      - name: Sync Capacitor plugins and assets
+        run: npx cap sync android
+
+      - name: Keep Android install version above legacy build 183
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import os, re
+          gradle = Path("android/app/build.gradle")
+          source = gradle.read_text()
+          code = max(184, int(os.environ.get("GITHUB_RUN_NUMBER", "184")))
+          source, code_count = re.subn(r"versionCode\s+\d+", f"versionCode {code}", source, count=1)
+          source, name_count = re.subn(r'versionName\s+"[^"]+"', f'versionName "1.0.{code}"', source, count=1)
+          if code_count != 1 or name_count != 1:
+              raise SystemExit("Could not safely set Android versionCode/versionName")
+          gradle.write_text(source)
+          print(f"Set Android versionCode={code}, versionName=1.0.{code}")
+          PY
+
+      - name: Apply Arena League launcher branding and secure window
+        run: |
+          set -euo pipefail
+          cp -R android-res/. android/app/src/main/res/
+          find android/app/src/main/res -type f -name 'ic_launcher.webp' -delete
+          find android/app/src/main/res -type f -name 'ic_launcher_round.webp' -delete
+          rm -f android/app/src/main/res/mipmap-anydpi/ic_launcher.xml
+          find android/app/src/main/res/mipmap-{mdpi,hdpi,xhdpi,xxhdpi,xxxhdpi} -name 'ic_launcher.xml' -delete
+          python3 -m pip install --quiet --break-system-packages Pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          import re
+          source = Path("android-res/drawable-nodpi/arena_league_launcher.png")
+          if not source.is_file():
+              raise SystemExit("Arena League launcher PNG is missing")
+          icon = Image.open(source).convert("RGBA")
+          sizes = {"mdpi":48,"hdpi":72,"xhdpi":96,"xxhdpi":144,"xxxhdpi":192}
+          for density,size in sizes.items():
+              folder=Path(f"android/app/src/main/res/mipmap-{density}")
+              folder.mkdir(parents=True,exist_ok=True)
+              for name in ("ic_launcher.png","ic_launcher_round.png"):
+                  icon.resize((size,size),Image.Resampling.LANCZOS).save(folder/name,format="PNG",optimize=True)
+          manifest=Path("android/app/src/main/AndroidManifest.xml")
+          source=manifest.read_text()
+          def patch(match):
+              attrs=match.group(1)
+              for name,res in (("icon","ic_launcher"),("roundIcon","ic_launcher_round")):
+                  pattern=rf'android:{name}="[^"]*"'
+                  value=f'android:{name}="@mipmap/{res}"'
+                  attrs=re.sub(pattern,value,attrs) if re.search(pattern,attrs) else attrs+" "+value
+              return "<application"+attrs+">"
+          source,count=re.subn(r"<application\b([^>]*)>",patch,source,count=1)
+          if count!=1 or '@mipmap/ic_launcher' not in source:
+              raise SystemExit("Could not set Arena League launcher icon")
+          manifest.write_text(source)
+          print("Verified Arena League adaptive and density launcher icons.")
+          PY
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          files=list(Path("android/app/src/main").rglob("MainActivity.java"))
+          if len(files) != 1:
+              raise SystemExit(f"Expected one MainActivity.java, found {len(files)}")
+          p=files[0]
+          source=p.read_text()
+          if "FLAG_SECURE" not in source:
+              # Add Android imports immediately after the package declaration.
+              imports=[]
+              if "import android.os.Bundle;" not in source:
+                  imports.append("import android.os.Bundle;")
+              if "import android.view.WindowManager;" not in source:
+                  imports.append("import android.view.WindowManager;")
+              if imports:
+                  package=re.search(r"(?m)^package [^;]+;\s*",source)
+                  if not package:
+                      raise SystemExit("Could not locate Java package declaration in MainActivity.java")
+                  source=source[:package.end()]+"\n"+"\n".join(imports)+"\n"+source[package.end():]
+
+              # Preserve any activity lifecycle code already generated by Capacitor.
+              secure_line="getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);"
+              super_call=re.search(r"super\.onCreate\s*\([^;]*\);",source)
+              if super_call:
+                  source=source[:super_call.end()]+"\n        "+secure_line+source[super_call.end():]
+              else:
+                  class_open=re.search(r"(?m)^\s*(?:public\s+)?class MainActivity extends BridgeActivity\s*\{",source)
+                  if not class_open:
+                      raise SystemExit("Could not find MainActivity BridgeActivity class declaration")
+                  method="""
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE);
+              }
+              """
+                  source=source[:class_open.end()]+method+source[class_open.end():]
+              if "FLAG_SECURE" not in source:
+                  raise SystemExit("Could not enable FLAG_SECURE in MainActivity.java")
+              p.write_text(source)
+          print(f"Verified FLAG_SECURE in {p}.")
+          PY
+
+      - name: Assemble debug APK
+        working-directory: arena-firebase/android
+        run: |
+          set -euo pipefail
+          # Maven Central occasionally rate-limits GitHub-hosted runners (HTTP 429).
+          # Retry transient dependency-resolution failures while retaining Gradle's cache.
+          for attempt in 1 2 3; do
+            echo "Android Gradle build attempt $attempt/3"
+            if ./gradlew --no-daemon --stacktrace assembleDebug; then
+              exit 0
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              delay=$((attempt * 30))
+              echo "Gradle build failed; waiting ${delay}s before retrying transient repository failures."
+              sleep "$delay"
+            fi
+          done
+          echo "Android Gradle build failed after three attempts. See dependency-resolution logs above." >&2
+          exit 1
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-league-migration-debug-apk
+          path: arena-firebase/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Configure permanent release signing
+        if: ${{ env.ANDROID_RELEASE_SIGNING_CONFIGURED == 'true' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/arena-release-key.jks"
+          chmod 600 "$RUNNER_TEMP/arena-release-key.jks"
+          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/arena-release-key.jks" >> "$GITHUB_ENV"
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          path = Path("android/app/build.gradle")
+          source = path.read_text()
+          release_pattern = re.compile(r"(buildTypes\s*\{\s*release\s*\{)")
+          if not release_pattern.search(source):
+              raise SystemExit("Could not locate the Android release build type; refusing to produce an unsigned public build.")
+          if "signingConfigs {" not in source:
+              signing = """
+              signingConfigs {
+                  release {
+                      storeFile file(System.getenv("ANDROID_KEYSTORE_PATH"))
+                      storePassword System.getenv("ANDROID_KEYSTORE_PASSWORD")
+                      keyAlias System.getenv("ANDROID_KEY_ALIAS")
+                      keyPassword System.getenv("ANDROID_KEY_PASSWORD")
+                  }
+              }
+              """
+              source = source.replace("    buildTypes {", signing + "\n    buildTypes {", 1)
+          if "signingConfig signingConfigs.release" not in source:
+              source = release_pattern.sub(r"\1\n            signingConfig signingConfigs.release", source, count=1)
+          path.write_text(source)
+          PY
+          keytool -list -keystore "$ANDROID_KEYSTORE_PATH" -storepass "$ANDROID_KEYSTORE_PASSWORD" -alias "$ANDROID_KEY_ALIAS" >/dev/null
+
+      - name: Assemble signed release APK and Play Store bundle
+        if: ${{ env.ANDROID_RELEASE_SIGNING_CONFIGURED == 'true' }}
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        working-directory: arena-firebase/android
+        run: ./gradlew --no-daemon assembleRelease bundleRelease
+
+      - name: Upload signed release outputs
+        if: ${{ env.ANDROID_RELEASE_SIGNING_CONFIGURED == 'true' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-league-signed-release
+          path: |
+            arena-firebase/android/app/build/outputs/apk/release/app-release.apk
+            arena-firebase/android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 14
+

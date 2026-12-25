@@ -51,10 +51,10 @@ const playerNav = [
 const adminNav: Array<{ to: string; label: string; icon: typeof LayoutDashboard; end?: boolean; permission?: string; adminOnly?: boolean }> = [
   { to: '/admin', label: 'Dashboard', icon: LayoutDashboard, end: true, permission: 'dashboard' },
   { to: '/admin/staff', label: 'Staff Management', icon: UserCog, adminOnly: true },
-  { to: '/admin/games', label: 'Games', icon: Gamepad2, permission: 'games' },
-  { to: '/admin/game-modes', label: 'Game Modes', icon: ListTree, permission: 'games' },
-  { to: '/admin/tournaments', label: 'Tournaments', icon: Swords, permission: 'tournaments' },
-  { to: '/admin/tournament-schedules', label: 'Tournament Schedules', icon: CalendarClock, permission: 'tournament_schedules' },
+  { to: '/admin/games', label: 'Games', icon: Gamepad2, permission: 'game' },
+  { to: '/admin/game-modes', label: 'Game Modes', icon: ListTree, permission: 'game' },
+  { to: '/admin/tournaments', label: 'Tournaments', icon: Swords, permission: 'tournament' },
+  { to: '/admin/tournament-schedules', label: 'Tournament Schedules', icon: CalendarClock, permission: 'tournament_schedule' },
   { to: '/admin/users', label: 'Users', icon: Users, permission: 'users' },
   { to: '/admin/wallet', label: 'Wallet Approvals', icon: Wallet, permission: 'wallet_approvals' },
   { to: '/admin/payment-settings', label: 'Payment Settings', icon: QrCode },
@@ -66,17 +66,17 @@ const adminNav: Array<{ to: string; label: string; icon: typeof LayoutDashboard;
   { to: '/admin/arena-pass', label: 'Arena Pass', icon: Crown },
   { to: '/admin/community', label: 'Community', icon: Megaphone, permission: 'community' },
   { to: '/admin/partners', label: 'Partners & Sponsorship', icon: Handshake },
-  { to: '/admin/social-media', label: 'Social Media & Networks', icon: Share2 },
+  { to: '/admin/social-media', label: 'Social Media & Networks', icon: Share2, permission: 'website_management' },
   { to: '/admin/economy', label: 'Economy & Rewards', icon: SlidersHorizontal },
-  { to: '/admin/affiliate', label: 'Affiliate Videos', icon: Youtube },
-  { to: '/admin/partner-program', label: 'Partner Program', icon: Clapperboard },
-  { to: '/admin/partner-program-terms', label: 'Partner Program Terms', icon: ScrollText },
-  { to: '/admin/platform-terms', label: 'Platform Terms', icon: ScrollText },
-  { to: '/admin/landing', label: 'Website Management', icon: Settings },
-  { to: '/admin/giveaways', label: 'Giveaways', icon: Gift },
-  { to: '/admin/content', label: 'Content', icon: Settings },
-  { to: '/admin/app-updates', label: 'App Updates', icon: Rocket },
-  { to: '/admin/support', label: 'Support Inbox', icon: Headset },
+  { to: '/admin/affiliate', label: 'Affiliate Videos', icon: Youtube, permission: 'video_hub' },
+  { to: '/admin/partner-program', label: 'Partner Program', icon: Clapperboard, permission: 'partner_program' },
+  { to: '/admin/partner-program-terms', label: 'Partner Program Terms', icon: ScrollText, permission: 'partner_program' },
+  { to: '/admin/platform-terms', label: 'Platform Terms', icon: ScrollText, permission: 'website_management' },
+  { to: '/admin/landing', label: 'Website Management', icon: Settings, permission: 'website_management' },
+  { to: '/admin/giveaways', label: 'Giveaways', icon: Gift, permission: 'community' },
+  { to: '/admin/content', label: 'Content', icon: Settings, permission: 'website_management' },
+  { to: '/admin/app-updates', label: 'App Updates', icon: Rocket, permission: 'website_management' },
+  { to: '/admin/support', label: 'Support Inbox', icon: Headset, permission: 'support' },
 ];
 
 const primaryMobileNav = playerNav.slice(0, 4);
@@ -86,8 +86,7 @@ export default function AppLayout() {
   const user = useUser();
   const navigate = useNavigate();
   const isAdmin = !!user && (
-    (user.emailVerified && user.roles?.some(r => ['admin', 'moderator'].includes(r.toLowerCase())))
-    || (user.email?.trim().toLowerCase() === 'akashvardhan2006@gmail.com' && user.emailVerified)
+    (user.emailVerified && user.roles?.some(r => r.toLowerCase() === 'admin'))
   );
   const staffPermissions = user?.staffPermissions ?? [];
   const isStaff = !isAdmin && !!user?.emailVerified && staffPermissions.length > 0;

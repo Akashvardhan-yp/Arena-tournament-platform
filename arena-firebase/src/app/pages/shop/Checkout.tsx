@@ -1,14 +1,10 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
-import { QRCodeSVG } from 'qrcode.react';
 import loadMyAddresses from '@/actions/loadMyAddresses';
 import createAddress from '@/actions/createAddress';
-import loadDepositModeSetting from '@/actions/loadDepositModeSetting';
-import reserveDepositUpi from '@/actions/reserveDepositUpi';
-import reserveDepositGateway from '@/actions/reserveDepositGateway';
-import createStoreOrderWithPayment from '@/actions/createStoreOrderWithPayment';
-import addStoreOrderItem from '@/actions/addStoreOrderItem';
+import loadWalletBalance from '@/actions/loadWalletBalance';
+import createStoreOrder from '@/actions/createStoreOrder';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';
 import { useCart } from '@/app/lib/CartContext';
 import PageHeader from '@/app/components/PageHeader';
@@ -18,11 +14,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/app/lib/format';
-import { ArrowLeft, CheckCircle2, Clock3, Loader2, MapPin, Plus, Wallet as WalletIcon } from 'lucide-react';
+import { ArrowLeft, CheckCircle2, Loader2, MapPin, Plus, Wallet as WalletIcon, ShieldCheck } from 'lucide-react';
 import { toast } from 'sonner';
-import type { DepositModeSetting, StoreAddress } from '@/app/lib/types';
-
-type Step = 'form' | 'pay' | 'done';
+import type { StoreAddress } from '@/app/lib/types';
 
 const emptyAddress = { fullName: '', phone: '', line1: '', line2: '', city: '', state: '', pincode: '' };
 
@@ -32,40 +26,35 @@ export default function Checkout() {
   const [profile] = useCurrentPlayer(user?.email ?? '', user?.name ?? '');
   const { items, subtotal, clear } = useCart();
 
-  const [addresses, , , refreshAddresses]: [StoreAddress[], boolean, Error | null, () => Promise<void>] = useLoadAction(
+  const [addresses, addressLoading, , refreshAddresses]: [StoreAddress[], boolean, Error | null, () => Promise<void>] = useLoadAction(
     loadMyAddresses,
     [],
     { playerId: profile?.id ?? null },
     { enabled: !!profile },
   );
+  const [walletRows, walletLoading, walletError, refreshWallet] = useLoadAction(
+    loadWalletBalance,
+    [],
+    { playerId: profile?.id ?? null },
+    { enabled: !!profile },
+  );
   const [createAddr, creatingAddr] = useMutateAction(createAddress);
-
-  const [modeRows] = useLoadAction(loadDepositModeSetting, [], {});
-  const depositMode = ((modeRows as DepositModeSetting[] | undefined)?.[0]?.deposit_mode) ?? 'gateway';
-  const isManualUpi = depositMode === 'manual_upi';
+  const [placeOrder, placingOrder, orderError] = useMutateAction(createStoreOrder);
 
   const [addressId, setAddressId] = useState<number | null>(null);
   const [showNewAddress, setShowNewAddress] = useState(false);
   const [addrForm, setAddrForm] = useState(emptyAddress);
-  const [step, setStep] = useState<Step>('form');
-  const [payerUpiId, setPayerUpiId] = useState('');
-  const [assignedUpi, setAssignedUpi] = useState('');
-  const [gatewayId, setGatewayId] = useState<number | null>(null);
-  const [clientRef, setClientRef] = useState('');
-  const [reserving, setReserving] = useState(false);
-  const [resultStatus, setResultStatus] = useState<'processing' | 'pending'>('processing');
-
-  const [reserveUpi] = useMutateAction(reserveDepositUpi);
-  const [reserveGateway] = useMutateAction(reserveDepositGateway);
-  const [payWithPayment, payingPayment] = useMutateAction(createStoreOrderWithPayment);
-  const [addOrderItem] = useMutateAction(addStoreOrderItem);
+  const [orderId, setOrderId] = useState<number | null>(null);
 
   const selectedAddress = (addresses ?? []).find(a => a.id === addressId) ?? (addresses ?? []).find(a => a.is_default) ?? null;
   const effectiveAddressId = addressId ?? selectedAddress?.id ?? null;
-  const total = subtotal;
-  const missingPayerUpi = isManualUpi && !payerUpiId.trim();
+  const wallet = (walletRows as any[] | undefined)?.[0];
+  const spendableBalance = Number(wallet?.spendable_balance ?? ((wallet?.deposit_balance ?? 0) + (wallet?.winnings_balance ?? 0)));
+  const walletEnabled = wallet?.live_money_enabled === true;
+  const canAfford = spendableBalance >= subtotal && subtotal > 0;
+  const canSubmit = !!profile && !!effectiveAddressId && walletEnabled && canAfford && !walletLoading && !placingOrder;
 
-  if (items.length === 0 && step !== 'done') {
+  if (items.length === 0 && orderId === null) {
     return (
       <div className="mx-auto max-w-lg p-4 md:p-8 text-center text-muted-foreground">
         <p className="text-sm">Your cart is empty.</p>
@@ -81,7 +70,7 @@ export default function Checkout() {
       return;
     }
     try {
-      const rows = await createAddr({
+      const result: any = await createAddr({
         playerId: profile.id,
         fullName: addrForm.fullName.trim(),
         phone: addrForm.phone.trim(),
@@ -92,131 +81,58 @@ export default function Checkout() {
         pincode: addrForm.pincode.trim(),
         isDefault: (addresses ?? []).length === 0,
       });
-      const row = Array.isArray(rows) ? rows[0] : null;
       await refreshAddresses();
-      if (row?.id) setAddressId(row.id);
+      if (result?.id) setAddressId(Number(result.id));
       setShowNewAddress(false);
       setAddrForm(emptyAddress);
       toast.success('Address saved.');
-    } catch {
-      toast.error('Failed to save address.');
+    } catch (error: any) {
+      toast.error(error?.message || 'Failed to save address.');
     }
   };
 
-  const placeItems = async (orderId: number) => {
-    for (const item of items) {
-      await addOrderItem({
-        orderId,
-        productId: item.productId,
-        productName: item.name,
-        productImageUrl: item.imageUrl,
-        unitPrice: item.price,
-        quantity: item.quantity,
-        lineTotal: item.price * item.quantity,
-        variantId: item.variantId,
-        variantName: item.variantName,
-        variantOptions: item.variantOptions,
-      });
-    }
-  };
-
-  const shippingFields = (addr: StoreAddress | null) => ({
-    shippingFullName: addr?.full_name ?? null,
-    shippingPhone: addr?.phone ?? null,
-    shippingLine1: addr?.line1 ?? null,
-    shippingLine2: addr?.line2 ?? null,
-    shippingCity: addr?.city ?? null,
-    shippingState: addr?.state ?? null,
-    shippingPincode: addr?.pincode ?? null,
-  });
-
-  const startCheckout = async () => {
-    if (!profile) return;
-    if (!effectiveAddressId) {
+  const confirmOrder = async () => {
+    if (!profile || !effectiveAddressId) {
       toast.error('Please select or add a shipping address.');
       return;
     }
-
-    setReserving(true);
-    try {
-      if (isManualUpi) {
-        const rows = await reserveUpi({});
-        const row = Array.isArray(rows) ? rows[0] : null;
-        if (!row?.upi_id) {
-          toast.error('No UPI ID is available right now. Please try again shortly.');
-          return;
-        }
-        setAssignedUpi(row.upi_id);
-        setGatewayId(null);
-      } else {
-        const gatewayRows = await reserveGateway({});
-        const gatewayRow = Array.isArray(gatewayRows) ? gatewayRows[0] : null;
-        setGatewayId(gatewayRow?.id ?? null);
-        setAssignedUpi('');
-      }
-      setClientRef(`ord_${profile.id}_${Date.now()}`);
-      setStep('pay');
-    } catch {
-      toast.error('Failed to prepare payment.');
-    } finally {
-      setReserving(false);
+    if (!walletEnabled) {
+      toast.error('Wallet checkout is temporarily unavailable pending payment authorization.');
+      return;
     }
-  };
-
-  const confirmPayment = async () => {
-    if (!profile || !effectiveAddressId) return;
-    if (missingPayerUpi) {
-      toast.error('Enter the UPI ID you paid from.');
+    if (!canAfford) {
+      toast.error('Your spendable wallet balance is insufficient. Add funds to your wallet first.');
       return;
     }
     try {
-      const rows = await payWithPayment({
-        playerId: profile.id,
+      const result: any = await placeOrder({
         addressId: effectiveAddressId,
-        subtotal,
-        totalAmount: total,
-        productIds: items.map(i => i.productId),
-        variantIds: items.map(i => i.variantId ?? 0),
-        quantities: items.map(i => i.quantity),
-        clientRef,
-        upiId: isManualUpi ? assignedUpi : null,
-        paymentGatewayId: gatewayId,
-        isManualUpi,
-        payerUpiId: isManualUpi ? payerUpiId.trim() : null,
-        ...shippingFields(selectedAddress),
+        items: items.map(item => ({
+          productId: item.productId,
+          variantId: item.variantId,
+          quantity: item.quantity,
+        })),
       });
-      const row = Array.isArray(rows) ? rows[0] : null;
-      if (!row?.success) {
-        toast.error('Payment failed. Please try again.');
-        return;
+      if (!result?.success || !result?.order_id) {
+        throw new Error('The server did not confirm your store order.');
       }
-      await placeItems(row.id);
+      setOrderId(Number(result.order_id));
       clear();
-      setResultStatus(row.payment_status === 'pending' ? 'pending' : 'processing');
-      setStep('done');
-    } catch {
-      toast.error('Failed to submit payment.');
+      await refreshWallet();
+      toast.success('Order placed using your wallet.');
+    } catch (error: any) {
+      toast.error(error?.message || orderError?.message || 'Could not place your order. Your wallet was not charged unless the server confirmed the order.');
     }
   };
 
-  if (step === 'done') {
+  if (orderId !== null) {
     return (
       <div className="mx-auto max-w-lg p-4 md:p-8">
-        <Card>
+        <Card className="rounded-2xl">
           <CardContent className="flex flex-col items-center gap-3 p-8 text-center">
-            {resultStatus === 'pending' ? (
-              <>
-                <Clock3 className="h-12 w-12 text-amber-500" />
-                <p className="text-lg font-semibold">Payment submitted</p>
-                <p className="text-sm text-muted-foreground">Awaiting admin approval. Your order will ship once approved.</p>
-              </>
-            ) : (
-              <>
-                <CheckCircle2 className="h-12 w-12 text-emerald-500" />
-                <p className="text-lg font-semibold">Order placed!</p>
-                <p className="text-sm text-muted-foreground">We'll notify you as your order progresses.</p>
-              </>
-            )}
+            <CheckCircle2 className="h-12 w-12 text-emerald-500" />
+            <p className="text-lg font-semibold">Order placed!</p>
+            <p className="text-sm text-muted-foreground">Order #{orderId} has been created. The order total was charged atomically from your spendable wallet balance.</p>
             <div className="mt-4 flex w-full gap-2">
               <Button variant="outline" className="flex-1" onClick={() => navigate('/shop/store')}>Continue Shopping</Button>
               <Button className="flex-1" onClick={() => navigate('/shop/orders')}>View Orders</Button>
@@ -227,56 +143,14 @@ export default function Checkout() {
     );
   }
 
-  if (step === 'pay') {
-    return (
-      <div className="mx-auto max-w-lg p-4 md:p-8">
-        {isManualUpi ? (
-          <Card>
-            <CardContent className="flex flex-col items-center gap-4 p-6">
-              <h2 className="text-lg font-semibold">Scan & Pay</h2>
-              <div className="rounded-xl border border-border bg-white p-4">
-                <QRCodeSVG value={`upi://pay?pa=${encodeURIComponent(assignedUpi)}&am=${total}&cu=INR`} size={180} />
-              </div>
-              <p className="text-sm font-medium">{assignedUpi}</p>
-              <p className="text-center text-sm text-muted-foreground">
-                Pay <span className="font-semibold">{formatCurrency(total)}</span> then enter the UPI ID you paid from.
-              </p>
-              <div className="w-full space-y-1.5 text-left">
-                <Label>UPI ID you paid from *</Label>
-                <Input value={payerUpiId} onChange={e => setPayerUpiId(e.target.value)} placeholder="e.g. yourname@upi" />
-              </div>
-              <Button className="w-full" onClick={confirmPayment} disabled={payingPayment || missingPayerUpi}>
-                {payingPayment ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Submitting...</>) : "I've completed the payment"}
-              </Button>
-              <Button variant="ghost" className="w-full" onClick={() => setStep('form')} disabled={payingPayment}>Back</Button>
-            </CardContent>
-          </Card>
-        ) : (
-          <Card>
-            <CardContent className="flex flex-col items-center gap-4 p-6 text-center">
-              <h2 className="text-lg font-semibold">Checkout</h2>
-              <p className="text-sm text-muted-foreground">
-                Confirm to pay <span className="font-semibold">{formatCurrency(total)}</span> through the payment gateway.
-              </p>
-              <Button className="w-full" onClick={confirmPayment} disabled={payingPayment}>
-                {payingPayment ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Confirming...</>) : "I've completed the payment"}
-              </Button>
-              <Button variant="ghost" className="w-full" onClick={() => setStep('form')} disabled={payingPayment}>Back</Button>
-            </CardContent>
-          </Card>
-        )}
-      </div>
-    );
-  }
-
   return (
     <div className="mx-auto max-w-2xl p-4 md:p-8">
       <Button variant="ghost" onClick={() => navigate('/shop/cart')} className="mb-4">
         <ArrowLeft className="mr-2 h-4 w-4" /> Back to Cart
       </Button>
-      <PageHeader title="Checkout" />
+      <PageHeader title="Secure wallet checkout" description="Your shipping address, stock, prices and wallet debit are checked together by the Arena League server." />
 
-      <Card className="mb-4">
+      <Card className="mb-4 rounded-2xl">
         <CardContent className="space-y-3 p-5">
           <div className="flex items-center justify-between">
             <Label>Shipping Address</Label>
@@ -284,6 +158,7 @@ export default function Checkout() {
               <Plus className="mr-1 h-3 w-3" /> New
             </Button>
           </div>
+          {addressLoading ? <p className="text-sm text-muted-foreground">Loading saved addresses…</p> : null}
           {(addresses ?? []).map(a => (
             <button
               key={a.id}
@@ -301,6 +176,9 @@ export default function Checkout() {
               </div>
             </button>
           ))}
+          {!addressLoading && (addresses ?? []).length === 0 && !showNewAddress
+            ? <p className="text-sm text-muted-foreground">Add a shipping address to continue.</p>
+            : null}
           {showNewAddress && (
             <div className="space-y-2 rounded-xl border border-border p-3">
               <div className="grid grid-cols-2 gap-2">
@@ -320,28 +198,45 @@ export default function Checkout() {
         </CardContent>
       </Card>
 
-      <Card className="mb-4">
-        <CardContent className="space-y-2 p-5">
-          <Label>Payment Method</Label>
-          <div className="rounded-xl border border-primary bg-primary/5 p-3 text-left">
-            <div className="flex items-center gap-2 text-sm font-medium">
-              <WalletIcon className="h-4 w-4 text-primary" /> UPI / Payment
-            </div>
-            <p className="mt-1 text-xs text-muted-foreground">Pay {formatCurrency(total)}</p>
+      <Card className="mb-4 rounded-2xl">
+        <CardContent className="space-y-3 p-5">
+          <div className="flex items-center gap-2">
+            <WalletIcon className="h-4 w-4 text-primary" />
+            <Label>Pay from Arena League wallet</Label>
           </div>
+          <div className="flex items-center justify-between rounded-xl border p-3">
+            <div>
+              <p className="text-xs text-muted-foreground">Spendable funds (deposit + winnings)</p>
+              <p className="text-lg font-semibold">{walletLoading ? 'Loading…' : formatCurrency(spendableBalance)}</p>
+            </div>
+            <ShieldCheck className="h-5 w-5 text-emerald-500" />
+          </div>
+          <p className="text-xs text-muted-foreground">Bonuses are not used for shop orders. The server confirms stock and price, then creates the order and debits the wallet in one database transaction.</p>
+          {!walletEnabled && !walletLoading && (
+            <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+              Wallet purchases are currently unavailable while payment authorization is pending. Free app features remain available.
+            </p>
+          )}
+          {walletEnabled && !canAfford && !walletLoading && (
+            <p role="status" className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800">
+              Add funds to your wallet first. No payment is taken directly from this checkout page.
+            </p>
+          )}
+          {walletError ? <p role="alert" className="text-xs text-red-600">{walletError.message}</p> : null}
         </CardContent>
       </Card>
 
-      <Card className="mb-4">
+      <Card className="mb-4 rounded-2xl">
         <CardContent className="flex items-center justify-between p-4">
-          <p className="text-sm text-muted-foreground">Total</p>
-          <p className="text-lg font-bold">{formatCurrency(total)}</p>
+          <p className="text-sm text-muted-foreground">Order total</p>
+          <p className="text-lg font-bold">{formatCurrency(subtotal)}</p>
         </CardContent>
       </Card>
 
-      <Button className="w-full" onClick={startCheckout} disabled={reserving}>
-        {reserving ? (<><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Processing...</>) : 'Place Order'}
+      <Button className="w-full" onClick={confirmOrder} disabled={!canSubmit || creatingAddr}>
+        {placingOrder ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Placing securely…</> : 'Place order using wallet'}
       </Button>
+      <p className="mt-3 text-center text-xs text-muted-foreground">No direct UPI or gateway charge is initiated from this screen.</p>
     </div>
   );
 }

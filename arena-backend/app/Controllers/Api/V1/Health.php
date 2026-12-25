@@ -29,7 +29,7 @@ final class Health extends ResourceController
             'api_version'=>'v1',
             'database'=>'connected',
             'timestamp'=>gmdate(DATE_ATOM),
-            'live_money_enabled'=>filter_var(getenv('ARENA_LIVE_MONEY_ENABLED')?:'false',FILTER_VALIDATE_BOOLEAN),
+            'live_money_enabled'=>\App\Libraries\MoneyFeaturePolicy::isEnabled(),
         ]);
     }
 }

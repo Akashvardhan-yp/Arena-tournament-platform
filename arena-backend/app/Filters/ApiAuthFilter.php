@@ -13,7 +13,9 @@ class ApiAuthFilter implements FilterInterface
         $hash=hash('sha256',$matches[1]); $db=db_connect();
         $row=$db->table('api_tokens')->select('api_tokens.user_id,users.role,users.status,users.email_verified_at')->join('users','users.id=api_tokens.user_id')->where('api_tokens.token_hash',$hash)->where('api_tokens.expires_at >',date('Y-m-d H:i:s'))->get()->getRowArray();
         if(!$row || $row['status']!=='active') return service('response')->setStatusCode(401)->setJSON(['error'=>'invalid_or_expired_token']);
-        $db->table('api_tokens')->where('token_hash',$hash)->update(['last_used_at'=>date('Y-m-d H:i:s')]);
+        // Activity timestamps are for operational visibility, not per-request accounting.
+        // Throttle writes to avoid turning every API call into an additional database write.
+        $db->query('UPDATE api_tokens SET last_used_at=NOW() WHERE token_hash=? AND (last_used_at IS NULL OR last_used_at < DATE_SUB(NOW(), INTERVAL 5 MINUTE))',[$hash]);
         $request->setHeader('X-Arena-Authenticated-User',(string)$row['user_id']);
         $request->setHeader('X-Arena-Authenticated-Role',(string)$row['role']);
         $request->setHeader('X-Arena-Email-Verified',$row['email_verified_at']?'true':'false');

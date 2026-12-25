@@ -80,6 +80,13 @@ class Tournaments extends ResourceController
             ->select('t.id,t.game_id,t.mode_id,t.title,t.status,t.entry_fee_paise,t.prize_pool_paise,t.max_participants,t.registered_count,t.rules,t.banner_url,t.start_time,t.end_time,t.is_featured,t.is_igl,t.category,t.is_sunday_special,t.entry_coins,t.arena_pass_eligible,t.arena_pass_early_access,t.per_kill_amount_paise,t.team_size_override,g.name AS game_name,g.slug AS game_slug,g.icon_url AS game_icon_url,m.name AS mode_name,m.team_size,m.mode_type')
             ->join('games g','g.id=t.game_id')->join('game_modes m','m.id=t.mode_id','left')
             ->whereIn('t.status',['upcoming','registration_open','full','live','completed','cancelled']);
+        if (!\\App\\Libraries\\MoneyFeaturePolicy::isEnabled()) {
+            $builder->where('t.entry_fee_paise',0)
+                ->where('t.prize_pool_paise',0)
+                ->where('t.per_kill_amount_paise',0)
+                ->where('t.is_sunday_special',0)
+                ->where('t.entry_coins',0);
+        }
         $gameId=(int)$this->request->getGet('game_id');
         $modeId=(int)$this->request->getGet('mode_id');
         $status=trim((string)$this->request->getGet('status'));
@@ -100,11 +107,19 @@ class Tournaments extends ResourceController
             ->join('games g','g.id=t.game_id')->join('game_modes m','m.id=t.mode_id','left')
             ->where('t.id',(int)$id)->get()->getRowArray();
         if(!$t) return $this->failNotFound('Tournament not found.');
+        $admin=$this->canManageTournament();
+        $hasGamingMoney=(int)$t['entry_fee_paise']>0
+            || (int)$t['prize_pool_paise']>0
+            || (int)$t['per_kill_amount_paise']>0
+            || (int)$t['is_sunday_special']===1
+            || (int)($t['entry_coins']??0)>0;
+        if(!\\App\\Libraries\\MoneyFeaturePolicy::isEnabled() && !$admin && $hasGamingMoney) {
+            return $this->failNotFound('This tournament is unavailable in your market.');
+        }
         $registration=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
         $checkInOpens=$t['check_in_opens_at']?strtotime($t['check_in_opens_at']):($t['start_time']?strtotime($t['start_time'])-15*60:0);
         $checkInCloses=$t['check_in_closes_at']?strtotime($t['check_in_closes_at']):($t['start_time']?strtotime($t['start_time'])+5*60:0);
         $t['check_in_available']=(bool)(in_array($t['status'],['upcoming','registration_open','live','full'],true) && $checkInOpens && $checkInCloses && time()>=$checkInOpens && time()<=$checkInCloses);
-        $admin=$this->canManageTournament();
         $reveal=$t['room_reveal_at'] ?: ($t['start_time'] ? date('Y-m-d H:i:s',strtotime($t['start_time'])-15*60) : null);
         $roomVisible=$admin || ($registration && $reveal && $reveal<=date('Y-m-d H:i:s'));
         $roomId=$t['room_id']??null; $roomPassword=$t['room_password']??null;
@@ -252,6 +267,13 @@ class Tournaments extends ResourceController
             $totalFee=$feePerSlot*count($slots); $originalFee=$totalFee; $discount=0; $coupon=null;
             $coinPerSlot=$isSundaySpecial?(int)($t['entry_coins']??0):0;
             $totalCoins=$coinPerSlot*count($slots);
+            $hasGamingMoney=$originalFee>0 || $totalCoins>0
+                || (int)$t['prize_pool_paise']>0
+                || (int)$t['per_kill_amount_paise']>0;
+            if(!\\App\\Libraries\\MoneyFeaturePolicy::isEnabled() && $hasGamingMoney) {
+                $db->transRollback();
+                return $this->fail('Money-entry, coin-stake and cash-prize tournaments are unavailable in this market.',403);
+            }
             if($isSundaySpecial && $totalCoins<1) { $db->transRollback(); return $this->fail('Sunday Special coin entry cost is not configured.',409); }
             if(!empty($data['coupon_code'])) {
                 if($isSundaySpecial) { $db->transRollback(); return $this->failValidationErrors('Arena Pass coupons cannot be used for Sunday Special entries.'); }

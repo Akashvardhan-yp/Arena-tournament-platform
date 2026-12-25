@@ -123,7 +123,7 @@ class Affiliate extends ResourceController
         ];
         db_connect()->table('affiliate_settings')->where('id',1)->update($row);
         db_connect()->table('audit_logs')->insert(['actor_user_id'=>$actor,'action'=>'affiliate.settings.update','entity_type'=>'affiliate_settings','entity_id'=>1]);
-        return $this->respond(['success'=>true,'settings'=>$row,'live_payouts_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
+        return $this->respond(['success'=>true,'settings'=>$row,'live_payouts_enabled'=>\\App\\Libraries\\MoneyFeaturePolicy::isEnabled()]);
     }
 
     public function youtubeKeyStatus()
@@ -166,7 +166,7 @@ class Affiliate extends ResourceController
                     $target=min((int)$settings['maximum_payout_per_video_paise'],(int)floor($views/1000)*(int)$settings['rate_per_1000_views_paise']);
                 }
                 $delta=0;
-                if(getenv('ARENA_LIVE_MONEY_ENABLED')==='true' && $target>$newPayout) {
+                if(\\App\\Libraries\\MoneyFeaturePolicy::isEnabled() && $target>$newPayout) {
                     $delta=$target-$newPayout;
                     $player=$db->table('player_profiles')->where('id',(int)$locked['player_id'])->get()->getRowArray();
                     $wallet=$db->query('SELECT * FROM wallet_accounts WHERE user_id=? FOR UPDATE',[(int)$player['user_id']])->getRowArray();

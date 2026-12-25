@@ -38,6 +38,12 @@ class Wallet extends ResourceController
      */
     private function completeDueTransferRows(): int
     {
+        // A pending transfer must never settle automatically while game-linked
+        // wallet movement is disabled for this market.
+        if (!\\App\\Libraries\\MoneyFeaturePolicy::isEnabled()) {
+            return 0;
+        }
+
         $db = db_connect();
         $db->transBegin();
         try {

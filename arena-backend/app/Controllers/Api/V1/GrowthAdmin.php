@@ -13,7 +13,7 @@ class GrowthAdmin extends ResourceController
         if ($this->request->getHeaderLine('X-Arena-Authenticated-Role') !== 'admin' || $admin < 1) {
             return $this->failForbidden('Owner administrator access required.');
         }
-        if (!\\App\\Libraries\\MoneyFeaturePolicy::isEnabled()) {
+        if (!\App\Libraries\MoneyFeaturePolicy::isEnabled()) {
             return $this->fail('Referral cash rewards are disabled until legal and provider approval.', 403);
         }
         $month = trim((string)(($this->request->getJSON(true) ?? [])['month'] ?? ''));

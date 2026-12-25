@@ -27,8 +27,9 @@ Arena League already has foundations for many of these product areas: games and 
 2. Verified player profiles, in-game identity, tournament history and transparent match results.
 3. Reliable registration, duplicate protection, slot holds, check-in windows, room-detail access controls and organiser cancellation notices.
 4. Reports, dispute/support tickets, moderation queues, staff permission audit trails and appeal status.
-5. Account recovery, email verification, Google sign-in verification, privacy controls and account deletion request workflow.
-6. Public website with tournament discovery, policies, support contact and a direct Android download path.
+5. Risk-based age verification/age-gating, user-controlled time limits, parental controls where applicable, counselling/support signposting, fair-play and integrity monitoring, and a transparent grievance route.
+6. Account recovery, email verification, Google sign-in verification, privacy controls and account deletion request workflow.
+7. Public website with tournament discovery, policies, support contact and a direct Android download path.
 
 ### P1 — retention and community
 1. Player/team pages with match history and non-cash achievement badges.
@@ -66,7 +67,8 @@ The current CI job proves migrations and API smoke behaviour, not 5,000 concurre
 - Dentsu India, “Dentsu India and IWMBuzz Media Launch the Third Edition of the India Gaming Report”, 29 October 2026: https://www.dentsu.com/in/en/our-news/dentsu-india-and-iwmbuzz-media-launch-the-third-edition-of-the-india-gaming-report
 - Government of India / PIB, Promotion and Regulation of Online Gaming Rules, 2026: https://www.pib.gov.in/PressReleasePage.aspx?PRID=2254606
 - Government of India / PIB, Act 2025 announcement: https://www.pib.gov.in/PressReleasePage.aspx?PRID=2241804
-- India Code, Promotion and Regulation of Online Gaming Act, 2025: https://www.indiacode.nic.in/
+- India Code, Promotion and Regulation of Online Gaming Act, 2025 (official Act text): https://www.indiacode.nic.in/bitstream/123456789/22148/1/a2025-32.pdf
+- MeitY, Promotion and Regulation of Online Gaming Rules, 2026 (Gazette PDF): https://www.meity.gov.in/static/uploads/2026/04/7e0b02d37fd07f81fa48578a9996aa85.pdf
 - Gamerji public listing: https://play.google.com/store/apps/details?id=com.gamerji.sportsdraft
 - Gamerji public product site: https://www.gamerji.com/
 - Google Play policy centre: https://support.google.com/googleplay/android-developer/answer/9877032

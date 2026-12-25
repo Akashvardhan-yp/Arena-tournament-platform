@@ -79,7 +79,7 @@ class ArenaPass extends ResourceController
 
     public function subscribe()
     {
-        if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true' || getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Verified email and live-money approval are required for Arena Pass purchase.',403);
+        if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true' || !\App\Libraries\MoneyFeaturePolicy::isEnabled()) return $this->fail('Verified email and live-money approval are required for Arena Pass purchase.',403);
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);
         $d=$this->request->getJSON(true)??[]; $planId=(int)($d['plan_id']??0); $months=max(1,min(12,(int)($d['duration_months']??1)));
         $key=trim($this->request->getHeaderLine('Idempotency-Key'));
@@ -131,7 +131,7 @@ class ArenaPass extends ResourceController
     }
     public function useDiscountedEntry()
     {
-        if ($this->request->getHeaderLine('X-Arena-Email-Verified') !== 'true' || getenv('ARENA_LIVE_MONEY_ENABLED') !== 'true') {
+        if ($this->request->getHeaderLine('X-Arena-Email-Verified') !== 'true' || !\App\Libraries\MoneyFeaturePolicy::isEnabled()) {
             return $this->fail('Arena Pass entry discounts are disabled until the live-money release gate is approved.', 403);
         }
         $uid = (int)$this->request->getHeaderLine('X-Arena-Authenticated-User');

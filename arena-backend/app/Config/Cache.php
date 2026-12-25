@@ -153,6 +153,26 @@ class Cache extends BaseConfig
         'wincache'  => WincacheHandler::class,
     ];
 
+    public function __construct()
+    {
+        parent::__construct();
+
+        $handler = strtolower(trim((string) (getenv('ARENA_CACHE_HANDLER') ?: 'file')));
+        if (isset($this->validHandlers[$handler])) {
+            $this->handler = $handler;
+        }
+
+        if ($this->handler === 'redis') {
+            $this->redis['host'] = trim((string) (getenv('ARENA_REDIS_HOST') ?: '127.0.0.1'));
+            $this->redis['port'] = max(1, (int) (getenv('ARENA_REDIS_PORT') ?: 6379));
+            $password = trim((string) (getenv('ARENA_REDIS_PASSWORD') ?: ''));
+            $this->redis['password'] = $password !== '' ? $password : null;
+            $this->redis['timeout'] = 2;
+            $this->redis['persistent'] = true;
+            $this->prefix = trim((string) (getenv('ARENA_CACHE_PREFIX') ?: 'arena_league:'));
+        }
+    }
+
     /**
      * --------------------------------------------------------------------------
      * Web Page Caching: Cache Include Query String

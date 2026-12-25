@@ -363,7 +363,7 @@ class Wallet extends ResourceController
     public function paymentMethods()
     {
         $db=db_connect();
-        $moneyEnabled=\\App\\Libraries\\MoneyFeaturePolicy::isEnabled();
+        $moneyEnabled=\App\Libraries\MoneyFeaturePolicy::isEnabled();
         $rows=$moneyEnabled
             ? $db->table('payment_gateway_settings')->select('id,provider,gateway_name,mode,upi_id,qr_image_url,supports_deposits,is_primary')->where('is_active',1)->where('supports_deposits',1)->orderBy('is_primary','DESC')->get()->getResultArray()
             : [];

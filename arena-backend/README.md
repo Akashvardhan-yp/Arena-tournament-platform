@@ -51,6 +51,12 @@ Never commit `.env`, database passwords, OAuth secrets, payment-provider keys, s
 - Admin: tournament CRUD/cancel, staff lifecycle, wallet approvals, Arena Pass settings, partner moderation and other protected routes under `/api/v1/admin`.
 
 
+## India market policy and launch legality
+
+The Promotion and Regulation of Online Gaming Act, 2025 broadly prohibits online money games and related offering, facilitation and payment-processing activity. It expressly excludes a statutory qualifying "e-sport" from the online-money-game category. That exception is narrow: the competition must meet the Act's definition, including required sports recognition and registration, skill-determined outcomes and predefined rules, and no bets, wagers or other stakes. A qualifying e-sport may charge a registration or participation fee solely for entry or administrative costs and may award performance-based prize money. A normal skill-based tournament is not automatically a qualifying e-sport.
+
+For the India deployment, all game-linked payment endpoints are conservatively disabled until Arena League's exact competition structure has been reviewed by qualified Indian counsel and any required recognition/registration and payment-provider requirements have been verified. The server policy cannot be bypassed by setting the legacy live-money environment variable. This is a technical release gate, not a claim that all qualifying esports entry fees or performance prizes are prohibited. A future legally approved implementation would require a deliberate compliance design and event-level eligibility controls; changing an environment flag alone is not sufficient. Ordinary retail checkout must be a separately reviewed product and must not be used to disguise stakes or wagers.
+
 ## Scaling and performance
 
 - Tournament registration slots and match results are loaded with batched queries rather than one query per registration/match.

@@ -92,7 +92,7 @@ class AdminPlayers extends ResourceController
         $actor=$this->request->getHeaderLine('X-Arena-Authenticated-Role')==='admin'
             ? (int)$this->request->getHeaderLine('X-Arena-Authenticated-User') : 0;
         if(!$actor) return $this->failForbidden('Only the owner administrator can grant wallet bonuses.');
-        if(!\\App\\Libraries\\MoneyFeaturePolicy::isEnabled()) return $this->fail('Bonus wallet credits are disabled until legal eligibility and merchant approval are confirmed.',403);
+        if(!\App\Libraries\MoneyFeaturePolicy::isEnabled()) return $this->fail('Bonus wallet credits are disabled until legal eligibility and merchant approval are confirmed.',403);
         $d=$this->request->getJSON(true)??[];
         $amount=(int)($d['amount_paise']??round((float)($d['amount']??0)*100));
         $note=trim((string)($d['note']??''));

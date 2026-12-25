@@ -303,6 +303,7 @@ jobs:
           MYSQL_USER: arena_app
           MYSQL_PASSWORD: arena_test_password
           MYSQL_ROOT_PASSWORD: root_test_password
+          ARENA_REDIS_PASSWORD: arena_ci_redis_password_change_me
           ARENA_API_DOMAIN: api.example.test
         run: |
           docker compose version

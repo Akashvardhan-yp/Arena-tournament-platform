@@ -41,7 +41,7 @@ class AdminWallet extends ResourceController
     {
         $admin=$this->permissionActor('wallet_approvals');
         if(!$admin) return $this->failForbidden('Administrator access required.');
-        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Deposit settlement is disabled until legal and merchant approval.',403);
+        if(!\App\Libraries\MoneyFeaturePolicy::isEnabled()) return $this->fail('Deposit settlement is disabled until legal and merchant approval.',403);
         $data=$this->request->getJSON(true)??[];
         $approve=($data['status']??'')==='approved';
         if(!$approve && ($data['status']??'')!=='rejected') return $this->failValidationErrors('Status must be approved or rejected.');
@@ -85,7 +85,7 @@ class AdminWallet extends ResourceController
     {
         $admin=$this->permissionActor('wallet_approvals');
         if(!$admin) return $this->failForbidden('Administrator access required.');
-        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Withdrawal processing is disabled until legal and merchant approval.',403);
+        if(!\App\Libraries\MoneyFeaturePolicy::isEnabled()) return $this->fail('Withdrawal processing is disabled until legal and merchant approval.',403);
         $data=$this->request->getJSON(true)??[];
         $approve=($data['status']??'')==='approved';
         if(!$approve && ($data['status']??'')!=='rejected') return $this->failValidationErrors('Status must be approved or rejected.');
@@ -132,7 +132,7 @@ class AdminWallet extends ResourceController
     {
         if(!$this->adminId()) return $this->failForbidden('Administrator access required.');
         $rows=db_connect()->table('payment_gateway_settings')->select('id,provider,gateway_name,mode,is_active,is_primary,supports_deposits,supports_payouts,upi_id,qr_image_url,usage_count,last_used_at')->orderBy('id','DESC')->get()->getResultArray();
-        return $this->respond(['settings'=>$rows,'live_money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
+        return $this->respond(['settings'=>$rows,'live_money_enabled'=>\App\Libraries\MoneyFeaturePolicy::isEnabled()]);
     }
 
     public function savePaymentSetting()
@@ -148,7 +148,7 @@ class AdminWallet extends ResourceController
         if(!in_array($provider,['zapupi','manual_upi','razorpay','custom'],true) || $name==='') return $this->failValidationErrors('Provide a supported payment provider and display name.');
         if($upi!=='' && !preg_match('/^[\w.\-]{2,256}@[\w]{2,64}$/',$upi)) return $this->failValidationErrors('Enter a valid UPI ID.');
         if($qr!=='' && (!filter_var($qr,FILTER_VALIDATE_URL) || !str_starts_with($qr,'https://'))) return $this->failValidationErrors('QR image URL must be HTTPS.');
-        $active=(getenv('ARENA_LIVE_MONEY_ENABLED')==='true') && !empty($data['is_active']);
+        $active=(\App\Libraries\MoneyFeaturePolicy::isEnabled()) && !empty($data['is_active']);
         $row=['provider'=>$provider,'gateway_name'=>$name,'mode'=>$mode,'is_active'=>$active?1:0,'is_primary'=>$active && !empty($data['is_primary'])?1:0,'supports_deposits'=>1,'supports_payouts'=>0,'upi_id'=>$upi?:null,'qr_image_url'=>$qr?:null,'updated_at'=>date('Y-m-d H:i:s')];
         if(!empty($data['api_key']) || !empty($data['api_secret'])) {
             $key=getenv('ARENA_CREDENTIAL_ENCRYPTION_KEY');
@@ -169,7 +169,7 @@ class AdminWallet extends ResourceController
         else { $row['created_at']=date('Y-m-d H:i:s'); $db->table('payment_gateway_settings')->insert($row); }
         $id=(int)($data['id']??$db->insertID());
         $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'payment.gateway.save','entity_type'=>'payment_gateway_setting','entity_id'=>$id]);
-        return $this->respond(['success'=>true,'id'=>$id,'is_active'=>$active,'live_money_enabled'=>getenv('ARENA_LIVE_MONEY_ENABLED')==='true']);
+        return $this->respond(['success'=>true,'id'=>$id,'is_active'=>$active,'live_money_enabled'=>\App\Libraries\MoneyFeaturePolicy::isEnabled()]);
     }
     public function deposits()
     {
@@ -215,7 +215,7 @@ class AdminWallet extends ResourceController
         if(!preg_match('/^[\w.\-]{2,256}@[\w]{2,64}$/',$upi)) return $this->failValidationErrors('Enter a valid UPI ID.');
         $qr=trim((string)($d['qr_image_url']??''));
         if($qr!=='' && (!filter_var($qr,FILTER_VALIDATE_URL) || !str_starts_with($qr,'https://'))) return $this->failValidationErrors('QR image URL must use HTTPS.');
-        $row=['upi_id'=>$upi,'label'=>substr($label,0,120),'qr_image_url'=>$qr?:null,'is_active'=>(!empty($d['is_active']) && getenv('ARENA_LIVE_MONEY_ENABLED')==='true')?1:0,'is_primary'=>(!empty($d['is_primary']) && !empty($d['is_active']) && getenv('ARENA_LIVE_MONEY_ENABLED')==='true')?1:0];
+        $row=['upi_id'=>$upi,'label'=>substr($label,0,120),'qr_image_url'=>$qr?:null,'is_active'=>(!empty($d['is_active']) && \App\Libraries\MoneyFeaturePolicy::isEnabled())?1:0,'is_primary'=>(!empty($d['is_primary']) && !empty($d['is_active']) && \App\Libraries\MoneyFeaturePolicy::isEnabled())?1:0];
         $db=db_connect(); $db->transBegin();
         if(!empty($row['is_primary'])) $db->table('upi_payment_settings')->update(['is_primary'=>0]);
         if($id) $db->table('upi_payment_settings')->where('id',(int)$id)->update($row);
@@ -245,7 +245,7 @@ class AdminWallet extends ResourceController
         $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[]; $mode=(string)($d['deposit_mode']??'disabled');
         if(!in_array($mode,['disabled','manual_upi','zapupi'],true)) return $this->failValidationErrors('Unsupported deposit mode.');
-        $enabled=$mode!=='disabled' && getenv('ARENA_LIVE_MONEY_ENABLED')==='true';
+        $enabled=$mode!=='disabled' && \App\Libraries\MoneyFeaturePolicy::isEnabled();
         $db=db_connect();
         $db->query('INSERT INTO deposit_mode_settings (mode_key,is_enabled,config) VALUES (?,?,?) ON DUPLICATE KEY UPDATE is_enabled=VALUES(is_enabled),config=VALUES(config)', ['deposit',$enabled?1:0,json_encode(['mode'=>$mode])]);
         return $this->respond(['success'=>true,'mode'=>$mode,'is_enabled'=>$enabled]);
@@ -286,7 +286,7 @@ class AdminWallet extends ResourceController
     public function setGatewayActive($id)
     {
         $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
-        $d=$this->request->getJSON(true)??[]; $active=!empty($d['is_active']) && getenv('ARENA_LIVE_MONEY_ENABLED')==='true';
+        $d=$this->request->getJSON(true)??[]; $active=!empty($d['is_active']) && \App\Libraries\MoneyFeaturePolicy::isEnabled();
         db_connect()->table('payment_gateway_settings')->where('id',(int)$id)->update(['is_active'=>$active?1:0]);
         return $this->respond(['success'=>true,'is_active'=>$active]);
     }
@@ -294,7 +294,7 @@ class AdminWallet extends ResourceController
     public function setGatewayPrimary($id)
     {
         $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
-        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Live payment provider selection is locked until approval.',403);
+        if(!\App\Libraries\MoneyFeaturePolicy::isEnabled()) return $this->fail('Live payment provider selection is locked until approval.',403);
         $db=db_connect(); $db->transBegin();
         $gateway=$db->table('payment_gateway_settings')->where('id',(int)$id)->where('is_active',1)->get()->getRowArray();
         if(!$gateway) { $db->transRollback(); return $this->failNotFound('Active gateway not found.'); }
@@ -318,7 +318,7 @@ class AdminWallet extends ResourceController
     public function setGatewayPrimaryPayout($id)
     {
         $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
-        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Live payout gateway selection is locked until legal and provider approval.',403);
+        if(!\App\Libraries\MoneyFeaturePolicy::isEnabled()) return $this->fail('Live payout gateway selection is locked until legal and provider approval.',403);
         $db=db_connect(); $db->transBegin();
         try {
             $gateway=$db->query('SELECT * FROM payment_gateway_settings WHERE id=? AND is_active=1 AND supports_payouts=1 FOR UPDATE',[(int)$id])->getRowArray();
@@ -339,7 +339,7 @@ class AdminWallet extends ResourceController
     {
         $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
         $d=$this->request->getJSON(true)??[];
-        $active=!empty($d['is_active']) && getenv('ARENA_LIVE_MONEY_ENABLED')==='true';
+        $active=!empty($d['is_active']) && \App\Libraries\MoneyFeaturePolicy::isEnabled();
         $db=db_connect();
         $db->table('upi_payment_settings')->where('id',(int)$id)->update(['is_active'=>$active?1:0,'updated_by'=>$admin]);
         $db->table('audit_logs')->insert(['actor_user_id'=>$admin,'action'=>'payment.upi.active','entity_type'=>'upi_setting','entity_id'=>(int)$id]);
@@ -349,7 +349,7 @@ class AdminWallet extends ResourceController
     public function setUpiSettingPrimary($id)
     {
         $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
-        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Live UPI selection is locked until approval.',403);
+        if(!\App\Libraries\MoneyFeaturePolicy::isEnabled()) return $this->fail('Live UPI selection is locked until approval.',403);
         $db=db_connect(); $db->transBegin();
         $row=$db->table('upi_payment_settings')->where('id',(int)$id)->where('is_active',1)->get()->getRowArray();
         if(!$row) { $db->transRollback(); return $this->failNotFound('Active UPI setting not found.'); }
@@ -443,7 +443,7 @@ class AdminWallet extends ResourceController
     public function recordCashDeposit()
     {
         $admin=$this->adminId(); if(!$admin) return $this->failForbidden('Administrator access required.');
-        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Manual cash wallet credit is disabled until legal and operational approval.',403);
+        if(!\App\Libraries\MoneyFeaturePolicy::isEnabled()) return $this->fail('Manual cash wallet credit is disabled until legal and operational approval.',403);
         $d=$this->request->getJSON(true)??[];
         $userId=(int)($d['user_id']??$d['userId']??0);
         $playerEmail=strtolower(trim((string)($d['player_email']??$d['playerEmail']??'')));

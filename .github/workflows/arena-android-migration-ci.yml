@@ -67,6 +67,16 @@ jobs:
               }));
             }
           '
+      - name: Preserve dependency lock and audit report for review
+        uses: actions/upload-artifact@v4
+        with:
+          name: arena-dependency-audit-and-lock
+          path: |
+            package-lock.json
+            /tmp/arena-npm-audit.json
+          if-no-files-found: warn
+          retention-days: 14
+
       - name: TypeScript validation
         run: npm run typecheck
 

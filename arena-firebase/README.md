@@ -44,7 +44,7 @@ The Android debug artifact is for QA and installation testing. It is not a Play 
 
 ## India market policy and product direction
 
-See ARENA_LEAGUE_MARKET_AND_LAUNCH.md in the repository root for the market evidence, product priorities, competitor observations and launch checklist. In the India deployment, keep game-linked money-game features disabled; focus on free-entry esports, non-cash achievements, fair-play controls, community and sponsor-supported leagues.
+See ARENA_LEAGUE_MARKET_AND_LAUNCH.md in the repository root for the market evidence, product priorities, competitor observations and launch checklist. Indian law has a narrow exception for qualifying recognised and registered esports, which may charge entry/administrative fees and award performance-based prizes without bets, wagers or other stakes. Ordinary tournaments do not automatically qualify. The India deployment keeps game-linked money features disabled until the exact model and recognition/registration requirements are verified by qualified counsel and the competent authority.
 
 ## Staging performance checks
 

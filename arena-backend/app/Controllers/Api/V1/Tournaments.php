@@ -140,6 +140,23 @@ class Tournaments extends ResourceController
         $registration=$db->table('tournament_registrations')->where('tournament_id',(int)$id)->where('user_id',$uid)->get()->getRowArray();
         if(!$admin && !$registration) return $this->failForbidden('Tournament match details are available to registered players.');
         $rows=$db->table('matches')->where('tournament_id',(int)$id)->orderBy('round_number','ASC')->orderBy('match_number','ASC')->limit(200)->get()->getResultArray();
+
+        $matchIds=array_map('intval',array_column($rows,'id'));
+        $resultsByMatch=[];
+        if($matchIds) {
+            $resultRows=$db->table('match_results r')
+                ->select('r.match_id,r.user_id,p.username,r.rank_position,r.kills,r.points')
+                ->join('player_profiles p','p.user_id=r.user_id','left')
+                ->whereIn('r.match_id',$matchIds)
+                ->orderBy('r.rank_position','ASC')
+                ->get()->getResultArray();
+            foreach($resultRows as $result) {
+                $matchId=(int)$result['match_id'];
+                unset($result['match_id']);
+                $resultsByMatch[$matchId][]=$result;
+            }
+        }
+
         foreach($rows as &$match) {
             $roomId=$match['room_id']??null;
             $roomPassword=$match['room_password']??null;
@@ -151,12 +168,7 @@ class Tournaments extends ResourceController
                 $match['room_password']=$roomPassword;
             }
             $match['room_visible']=(bool)$visible;
-            $match['results']=$db->table('match_results r')
-                ->select('r.user_id,p.username,r.rank_position,r.kills,r.points')
-                ->join('player_profiles p','p.user_id=r.user_id','left')
-                ->where('r.match_id',(int)$match['id'])
-                ->orderBy('r.rank_position','ASC')
-                ->get()->getResultArray();
+            $match['results']=$resultsByMatch[(int)$match['id']]??[];
         }
         unset($match);
         return $this->respond(['matches'=>$rows]);
@@ -382,7 +394,20 @@ class Tournaments extends ResourceController
             ->orderBy('r.registered_at','ASC');
         if($canSeeEmail) $builder->select('u.email')->join('users u','u.id=r.user_id');
         $rows=$builder->get()->getResultArray();
-        foreach($rows as &$row) $row['slots']=$db->table('tournament_registration_slots')->where('registration_id',$row['id'])->orderBy('slot_number')->get()->getResultArray();
+
+        $registrationIds=array_map('intval',array_column($rows,'id'));
+        $slotsByRegistration=[];
+        if($registrationIds) {
+            $slotRows=$db->table('tournament_registration_slots')
+                ->whereIn('registration_id',$registrationIds)
+                ->orderBy('slot_number','ASC')
+                ->get()->getResultArray();
+            foreach($slotRows as $slot) {
+                $slotsByRegistration[(int)$slot['registration_id']][]=$slot;
+            }
+        }
+        foreach($rows as &$row) $row['slots']=$slotsByRegistration[(int)$row['id']]??[];
+        unset($row);
         return $this->respond(['registrations'=>$rows]);
     }
 
@@ -393,7 +418,20 @@ class Tournaments extends ResourceController
         $rows=$db->table('tournament_registrations r')->select('r.*,u.email,p.id AS player_id,p.username,p.avatar_url')
             ->join('users u','u.id=r.user_id')->join('player_profiles p','p.user_id=u.id','left')
             ->where('r.tournament_id',(int)$id)->orderBy('r.registered_at','ASC')->get()->getResultArray();
-        foreach($rows as &$row) $row['slots']=$db->table('tournament_registration_slots')->where('registration_id',$row['id'])->orderBy('slot_number')->get()->getResultArray();
+
+        $registrationIds=array_map('intval',array_column($rows,'id'));
+        $slotsByRegistration=[];
+        if($registrationIds) {
+            $slotRows=$db->table('tournament_registration_slots')
+                ->whereIn('registration_id',$registrationIds)
+                ->orderBy('slot_number','ASC')
+                ->get()->getResultArray();
+            foreach($slotRows as $slot) {
+                $slotsByRegistration[(int)$slot['registration_id']][]=$slot;
+            }
+        }
+        foreach($rows as &$row) $row['slots']=$slotsByRegistration[(int)$row['id']]??[];
+        unset($row);
         return $this->respond(['registrations'=>$rows]);
     }
 

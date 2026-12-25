@@ -108,7 +108,7 @@ class Store extends ResourceController
     public function createOrder()
     {
         if($this->request->getHeaderLine('X-Arena-Email-Verified')!=='true') return $this->fail('Verify your email before using wallet purchases.',403);
-        if(getenv('ARENA_LIVE_MONEY_ENABLED')!=='true') return $this->fail('Wallet purchases are disabled until the live-money release gate is approved.',403);
+        if(!\App\Libraries\MoneyFeaturePolicy::isEnabled()) return $this->fail('Wallet purchases are disabled until the live-money release gate is approved.',403);
         $uid=(int)$this->request->getHeaderLine('X-Arena-Authenticated-User'); $pid=$this->playerId($uid);
         $d=$this->request->getJSON(true)??[]; $items=$d['items']??[]; $key=trim($this->request->getHeaderLine('Idempotency-Key'));
         if(!is_array($items) || !$items || count($items)>20 || strlen($key)<8 || strlen($key)>100) return $this->failValidationErrors('Provide 1-20 order items and an Idempotency-Key header.');

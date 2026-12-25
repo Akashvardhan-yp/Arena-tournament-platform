@@ -277,7 +277,7 @@ jobs:
           echo "Staff without admin-only grant received HTTP $UNCLASSIFIED_ADMIN_STATUS on Arena Pass admin API"
           if [ "$UNCLASSIFIED_ADMIN_STATUS" != "403" ]; then cat /tmp/arena-staff-admin.json; cat /tmp/arena-api.log; exit 1; fi
           # Capture the player's wallet before the gateway-manual-review attempt.
-          GATEWAY_WALLET_BEFORE=$(curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")
+          GATEWAY_WALLET_BEFORE=$(php -r '$db=new mysqli("127.0.0.1","arena_app","arena_test_password","arena_league",3306); $u=$db->query("SELECT id FROM users WHERE email='\''smoke@example.com'\''")->fetch_assoc(); if(!$u){fwrite(STDERR,"Gateway wallet owner missing".PHP_EOL);exit(1);} $uid=(int)$u["id"]; $w=$db->query("SELECT deposit_paise,winnings_paise,bonus_paise FROM wallet_accounts WHERE user_id={$uid}")->fetch_assoc(); $ledger=$db->query("SELECT COUNT(*) AS n FROM wallet_ledger WHERE user_id={$uid}")->fetch_assoc(); echo (int)$w["deposit_paise"]."|".(int)$w["winnings_paise"]."|".(int)$w["bonus_paise"]."|".(int)$ledger["n"];')
           # A gateway deposit must never be credited by an admin/staff manual approval.
           GATEWAY_DEPOSIT_ID=$(php <<'PHP'
           <?php
@@ -309,10 +309,10 @@ jobs:
           cat /tmp/arena-gateway-review.json 2>/dev/null || true
           if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-api.log; exit 1; fi
           cat /tmp/arena-gateway-review.json | jq -e '(.messages.error // .error // "") | ascii_downcase | contains("provider verification")'
-          GATEWAY_WALLET_AFTER=$(curl -fsS http://127.0.0.1:8080/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")
-          echo "Gateway wallet before manual review: $GATEWAY_WALLET_BEFORE"
-          echo "Gateway wallet after manual review:  $GATEWAY_WALLET_AFTER"
-          echo "$GATEWAY_WALLET_AFTER" | jq -e --argjson before "$GATEWAY_WALLET_BEFORE" '.balance_paise == $before.balance_paise and .deposit_paise == $before.deposit_paise and .winnings_paise == $before.winnings_paise and .bonus_paise == $before.bonus_paise'
+          GATEWAY_WALLET_AFTER=$(php -r '$db=new mysqli("127.0.0.1","arena_app","arena_test_password","arena_league",3306); $u=$db->query("SELECT id FROM users WHERE email='\''smoke@example.com'\''")->fetch_assoc(); if(!$u){fwrite(STDERR,"Gateway wallet owner missing after review".PHP_EOL);exit(1);} $uid=(int)$u["id"]; $w=$db->query("SELECT deposit_paise,winnings_paise,bonus_paise FROM wallet_accounts WHERE user_id={$uid}")->fetch_assoc(); $ledger=$db->query("SELECT COUNT(*) AS n FROM wallet_ledger WHERE user_id={$uid}")->fetch_assoc(); echo (int)$w["deposit_paise"]."|".(int)$w["winnings_paise"]."|".(int)$w["bonus_paise"]."|".(int)$ledger["n"];')
+          echo "Gateway wallet/ledger before manual review: $GATEWAY_WALLET_BEFORE"
+          echo "Gateway wallet/ledger after manual review:  $GATEWAY_WALLET_AFTER"
+          test "$GATEWAY_WALLET_AFTER" = "$GATEWAY_WALLET_BEFORE"
           
       - name: HTTP health smoke test
         run: |

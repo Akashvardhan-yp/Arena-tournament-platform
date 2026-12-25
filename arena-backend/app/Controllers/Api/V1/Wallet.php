@@ -363,10 +363,18 @@ class Wallet extends ResourceController
     public function paymentMethods()
     {
         $db=db_connect();
-        $rows=$db->table('payment_gateway_settings')->select('id,provider,gateway_name,mode,upi_id,qr_image_url,supports_deposits,is_primary')->where('is_active',1)->where('supports_deposits',1)->orderBy('is_primary','DESC')->get()->getResultArray();
+        $moneyEnabled=\\App\\Libraries\\MoneyFeaturePolicy::isEnabled();
+        $rows=$moneyEnabled
+            ? $db->table('payment_gateway_settings')->select('id,provider,gateway_name,mode,upi_id,qr_image_url,supports_deposits,is_primary')->where('is_active',1)->where('supports_deposits',1)->orderBy('is_primary','DESC')->get()->getResultArray()
+            : [];
         $mode=$db->table('deposit_mode_settings')->where('mode_key','deposit')->get()->getRowArray();
-        $upiMethods=$db->table('upi_payment_settings')->select('id,label,upi_id,qr_image_url,is_primary')->where('is_active',1)->orderBy('is_primary','DESC')->get()->getResultArray();
-        return $this->respond(['methods'=>$rows,'upi_methods'=>$upiMethods,'deposit_mode'=>($mode && !empty($mode['config']))?json_decode($mode['config'],true):['mode'=>'disabled'],'money_enabled'=>\App\Libraries\MoneyFeaturePolicy::isEnabled()]);
+        $upiMethods=$moneyEnabled
+            ? $db->table('upi_payment_settings')->select('id,label,upi_id,qr_image_url,is_primary')->where('is_active',1)->orderBy('is_primary','DESC')->get()->getResultArray()
+            : [];
+        $depositMode=$moneyEnabled && $mode && !empty($mode['config'])
+            ? json_decode($mode['config'],true)
+            : ['mode'=>'disabled'];
+        return $this->respond(['methods'=>$rows,'upi_methods'=>$upiMethods,'deposit_mode'=>$depositMode,'money_enabled'=>$moneyEnabled]);
     }
 
     public function createDeposit()

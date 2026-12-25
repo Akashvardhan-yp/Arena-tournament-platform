@@ -1,4 +1,25 @@
 services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${ARENA_REDIS_PASSWORD:?Set ARENA_REDIS_PASSWORD in .env}
+    environment:
+      ARENA_REDIS_PASSWORD: ${ARENA_REDIS_PASSWORD:?Set ARENA_REDIS_PASSWORD in .env}
+    volumes:
+      - arena_redis_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$ARENA_REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks:
+      - arena_private
+
   mysql:
     image: mysql:8.4
     restart: unless-stopped
@@ -29,8 +50,16 @@ services:
     restart: unless-stopped
     env_file:
       - ./.env
+    environment:
+      ARENA_CACHE_HANDLER: redis
+      ARENA_REDIS_HOST: redis
+      ARENA_REDIS_PORT: 6379
+      ARENA_REDIS_PASSWORD: ${ARENA_REDIS_PASSWORD:?Set ARENA_REDIS_PASSWORD in .env}
+      ARENA_CACHE_PREFIX: arena_league:
     depends_on:
       mysql:
+        condition: service_healthy
+      redis:
         condition: service_healthy
     volumes:
       - arena_writable:/var/www/arena/writable
@@ -71,6 +100,7 @@ services:
       - arena_private
 
 volumes:
+  arena_redis_data:
   arena_mysql_data:
   arena_writable:
   arena_caddy_data:

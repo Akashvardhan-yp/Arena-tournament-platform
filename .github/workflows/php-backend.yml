@@ -223,19 +223,28 @@ jobs:
           echo "Staff without admin-only grant received HTTP $UNCLASSIFIED_ADMIN_STATUS on Arena Pass admin API"
           if [ "$UNCLASSIFIED_ADMIN_STATUS" != "403" ]; then cat /tmp/arena-staff-admin.json; cat /tmp/arena-api.log; exit 1; fi
           # A gateway deposit must never be credited by an admin/staff manual approval.
-          GATEWAY_DEPOSIT_ID=$(php -r '
+          GATEWAY_DEPOSIT_ID=$(php <<'PHP'
           mysqli_report(MYSQLI_REPORT_ERROR | MYSQLI_REPORT_STRICT);
           $db = new mysqli("127.0.0.1", "arena_app", "arena_test_password", "arena_league", 3306);
-          $user = $db->query("SELECT id FROM users WHERE email=\'smoke@example.com\'")->fetch_assoc();
+          $select = $db->prepare("SELECT id FROM users WHERE email=?");
+          $email = "smoke@example.com";
+          $select->bind_param("s", $email);
+          $select->execute();
+          $user = $select->get_result()->fetch_assoc();
           if (!$user) { fwrite(STDERR, "Smoke admin user missing before gateway guard test" . PHP_EOL); exit(1); }
           $uid = (int)$user["id"];
-          if (!$db->query("UPDATE users SET role=\'admin\' WHERE id=".$uid)) { fwrite(STDERR, $db->error . PHP_EOL); exit(1); }
-          $sql = "INSERT INTO deposit_requests (user_id,amount_paise,fee_paise,net_amount_paise,method,status,gateway_provider,gateway_order_id) VALUES (".$uid.",500,0,500,\'gateway\',\'pending\',\'zapupi\',\'ci-manual-gateway-block\')";
-          if (!$db->query($sql)) { fwrite(STDERR, "Could not seed gateway deposit: ".$db->error . PHP_EOL); exit(1); }
+          $role = "admin";
+          $promote = $db->prepare("UPDATE users SET role=? WHERE id=?");
+          $promote->bind_param("si", $role, $uid);
+          $promote->execute();
+          $insert = $db->prepare("INSERT INTO deposit_requests (user_id,amount_paise,fee_paise,net_amount_paise,method,status,gateway_provider,gateway_order_id) VALUES (?,500,0,500,'gateway','pending','zapupi','ci-manual-gateway-block')");
+          $insert->bind_param("i", $uid);
+          $insert->execute();
           $id = (int)$db->insert_id;
           if ($id < 1) { fwrite(STDERR, "Gateway deposit insert returned no ID" . PHP_EOL); exit(1); }
           echo $id;
-          ')
+          PHP
+          )
           echo "Seeded gateway deposit ID: $GATEWAY_DEPOSIT_ID"
           test "$GATEWAY_DEPOSIT_ID" -gt 0
           ARENA_MARKET_COUNTRY=US ARENA_LIVE_MONEY_ENABLED=true ARENA_GAMING_MONEY_LEGAL_APPROVED=true ARENA_PAYMENT_PROVIDER_APPROVED=true php -S 127.0.0.1:8082 -t public public/index.php > /tmp/arena-gateway-guard.log 2>&1 &

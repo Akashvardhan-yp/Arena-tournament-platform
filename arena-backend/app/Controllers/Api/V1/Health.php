@@ -30,11 +30,11 @@ final class Health extends ResourceController
             try {
                 $cache = service('cache');
                 if (!$cache->save($probeKey, 'ok', 5) || $cache->get($probeKey) !== 'ok') {
-                    throw new \\RuntimeException('Redis cache probe did not round-trip.');
+                    throw new \RuntimeException('Redis cache probe did not round-trip.');
                 }
                 $cache->delete($probeKey);
                 $cacheStatus = 'connected';
-            } catch (\\Throwable $e) {
+            } catch (\Throwable $e) {
                 log_message('error', 'Arena League Redis health check failed: '.$e->getMessage());
                 return $this->respond([
                     'service'=>'arena-league-api',
@@ -54,7 +54,7 @@ final class Health extends ResourceController
             'database'=>'connected',
             'cache'=>$cacheStatus,
             'timestamp'=>gmdate(DATE_ATOM),
-            'live_money_enabled'=>\\App\\Libraries\\MoneyFeaturePolicy::isEnabled(),
+            'live_money_enabled'=>\App\\Libraries\\MoneyFeaturePolicy::isEnabled(),
         ]);
     }
 }

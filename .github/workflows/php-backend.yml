@@ -312,7 +312,8 @@ jobs:
           if [ "$GATEWAY_REVIEW_STATUS" != "409" ]; then echo "Expected gateway manual-approval rejection HTTP 409, got $GATEWAY_REVIEW_STATUS"; cat /tmp/arena-gateway-review.json; cat /tmp/arena-gateway-guard.log; exit 1; fi
           cat /tmp/arena-gateway-review.json | jq -e '(.messages.error // .error // "") | ascii_downcase | contains("provider verification")'
           GATEWAY_WALLET_SUMMARY=$(curl -fsS http://127.0.0.1:8082/api/v1/wallet/summary -H "Authorization: Bearer $TOKEN")
-          echo "$GATEWAY_WALLET_SUMMARY" | jq -e '.deposit_paise == 5000'
+          # The sender fixture was zeroed for the pending-transfer gate test; gateway review must add nothing.
+          echo "$GATEWAY_WALLET_SUMMARY" | jq -e '.deposit_paise == 0'
           kill "$GATEWAY_SERVER_PID" 2>/dev/null || true
           
       - name: HTTP health smoke test

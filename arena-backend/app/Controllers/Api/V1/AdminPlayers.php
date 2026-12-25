@@ -15,9 +15,43 @@ class AdminPlayers extends ResourceController
     public function index()
     {
         if(!$this->actor()) return $this->failForbidden('User management permission required.');
-        $rows=db_connect()->table('users u')->select('u.id AS user_id,u.email,u.role,u.status,u.email_verified_at,u.created_at,p.id AS player_id,p.username,p.avatar_url,p.total_wins,p.total_matches,p.points,p.referral_code,w.deposit_paise,w.winnings_paise,w.bonus_paise,w.balance_paise')
-            ->join('player_profiles p','p.user_id=u.id','left')->join('wallet_accounts w','w.user_id=u.id','left')->orderBy('u.created_at','DESC')->limit(1000)->get()->getResultArray();
-        return $this->respond(['players'=>$rows]);
+
+        $limit=max(1,min(100,(int)($this->request->getGet('limit')?:15)));
+        $offset=max(0,min(1000000,(int)($this->request->getGet('offset')??0)));
+        $search=trim((string)($this->request->getGet('search')??''));
+        if(strlen($search)>80) $search=substr($search,0,80);
+
+        $db=db_connect();
+        $countBuilder=$db->table('users u')->join('player_profiles p','p.user_id=u.id','left');
+        if($search!=='') {
+            $countBuilder->groupStart()
+                ->like('p.username',$search,'after')
+                ->orLike('u.email',$search,'after')
+                ->groupEnd();
+        }
+        $totalCount=(int)$countBuilder->countAllResults();
+
+        $builder=$db->table('users u')
+            ->select('u.id AS id,u.id AS user_id,u.email AS user_email,u.role,u.status,u.email_verified_at,u.created_at,p.id AS player_id,p.username,p.avatar_url,p.total_wins,p.total_matches,p.points,p.referral_code,w.deposit_paise,w.winnings_paise,w.bonus_paise,w.balance_paise')
+            ->join('player_profiles p','p.user_id=u.id','left')
+            ->join('wallet_accounts w','w.user_id=u.id','left');
+        if($search!=='') {
+            $builder->groupStart()
+                ->like('p.username',$search,'after')
+                ->orLike('u.email',$search,'after')
+                ->groupEnd();
+        }
+        $rows=$builder->orderBy('u.created_at','DESC')->orderBy('u.id','DESC')
+            ->limit($limit,$offset)->get()->getResultArray();
+        foreach($rows as &$row) $row['total_count']=$totalCount;
+        unset($row);
+
+        return $this->respond([
+            'players'=>$rows,
+            'total_count'=>$totalCount,
+            'limit'=>$limit,
+            'offset'=>$offset,
+        ]);
     }
     public function updateStatus($userId)
     {

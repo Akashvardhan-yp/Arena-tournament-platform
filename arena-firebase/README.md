@@ -41,13 +41,26 @@ Do not commit `.env`, database passwords, API keys, OAuth client secrets, paymen
 
 The Android debug artifact is for QA and installation testing. It is not a Play Store release. A release build needs a protected Android signing keystore and matching signing configuration.
 
+
+## India market policy and product direction
+
+See ARENA_LEAGUE_MARKET_AND_LAUNCH.md in the repository root for the market evidence, product priorities, competitor observations and launch checklist. In the India deployment, keep game-linked money-game features disabled; focus on free-entry esports, non-cash achievements, fair-play controls, community and sponsor-supported leagues.
+
+## Staging performance checks
+
+The API CI workflow contains functional smoke tests only; it does not prove 5,000 concurrent users. A staging-only k6 profile is available at arena-backend/tests/load/k6-public-read.js. Install k6 and run it only against a separate staging host:
+
+    STAGING_CONFIRMATION=YES BASE_URL=https://staging-api.example/api/v1 TARGET_VUS=50 k6 run arena-backend/tests/load/k6-public-read.js
+
+Do not point this script at production. Before claiming support for 5,000 simultaneous users, run distributed ramp, sustained, spike and recovery tests with production-like data and observe PHP-FPM queueing, database CPU/IOPS, lock waits, connection counts, cache hit rate, p95/p99 latency and errors.
+
 ## Required configuration before public launch
 
 1. **Backend hosting:** deploy the PHP/MySQL Docker stack to a supported PHP 8.3/MySQL host or VPS. Firebase Spark Hosting does not host a CodeIgniter/MySQL server.
 2. **Domain and CORS:** point the API hostname to the backend and configure the exact existing website domain in `ARENA_ALLOWED_ORIGINS`. The old website domain must be confirmed before changing production DNS or CORS.
 3. **Google Sign-In and native messaging:** add the GitHub Actions secrets `GOOGLE_WEB_CLIENT_ID` and `GOOGLE_SERVICES_JSON_BASE64`; register the Android package and the SHA-1/SHA-256 fingerprints for the signing certificates in the appropriate Google/Firebase project. If these secrets are absent, CI can still produce a debug APK, but Google Sign-In and native Firebase messaging are not configured.
 4. **Release signing:** configure a private release keystore and GitHub Actions secrets before distributing a signed release.
-5. **Payments:** live-money operations remain disabled by default with `ARENA_LIVE_MONEY_ENABLED=false`. Enable them only after the merchant/provider account, credentials, webhook verification, settlement and applicable compliance approvals are confirmed. Manual deposits, gateway deposits, wallet entry deductions, refunds, and withdrawals must be tested against the live provider before accepting real money.
+5. **Gaming-money policy:** India is the default market (`ARENA_MARKET_COUNTRY=IN`). A central server-side policy blocks game-linked deposits, withdrawals, paid entries, coin stakes and cash-prize features in India even if `ARENA_LIVE_MONEY_ENABLED=true` is accidentally set. Do not change this to bypass Indian law. Other countries require a separately reviewed deployment plus explicit legal and payment-provider approval flags. Ordinary retail commerce requires its own separately reviewed payment design.
 6. **Operations:** configure production backups, logs, monitoring, HTTPS, database access restrictions, and a tested restore procedure.
 
 A green CI run proves only the workflows and tests that ran. It does not prove the backend is deployed, a payment provider is approved, Google Sign-In works on a physical device, or the app is ready for public launch.

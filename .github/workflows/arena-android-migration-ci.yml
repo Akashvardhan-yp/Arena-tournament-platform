@@ -134,18 +134,18 @@ jobs:
               source = path.read_text()
               updated = source
               updated, compile_count = re.subn(
-                  r"(?m)(compileSdkVersion|compileSdk)\\s*(?:=\\s*)?\\d+",
-                  r"\\g<1> 35",
+                  r"(?m)(compileSdkVersion|compileSdk)\s*(?:=\s*)?\d+",
+                  r"\g<1> 35",
                   updated
               )
               updated, target_count = re.subn(
-                  r"(?m)(targetSdkVersion|targetSdk)\\s*(?:=\\s*)?\\d+",
-                  r"\\g<1> 35",
+                  r"(?m)(targetSdkVersion|targetSdk)\s*(?:=\s*)?\d+",
+                  r"\g<1> 35",
                   updated
               )
               updated, min_count = re.subn(
-                  r"(?m)(minSdkVersion|minSdk)\\s*(?:=\\s*)?\\d+",
-                  r"\\g<1> 23",
+                  r"(?m)(minSdkVersion|minSdk)\s*(?:=\s*)?\d+",
+                  r"\g<1> 23",
                   updated
               )
               if updated != source:

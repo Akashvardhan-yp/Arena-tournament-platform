@@ -9,7 +9,19 @@ type TournamentScheduleSectionProps = {
 };
 
 function TournamentScheduleSection({ categories }: TournamentScheduleSectionProps) {
-  if (categories.length === 0) return null;
+  if (categories.length === 0) {
+    return (
+      <section id="tournaments" className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
+        <div className="mx-auto max-w-2xl rounded-2xl border border-border/60 bg-neutral-50 p-8 text-center">
+          <h2 className="text-2xl font-extrabold tracking-tight text-neutral-900">Tournament listings</h2>
+          <p className="mt-3 text-sm leading-6 text-neutral-600">
+            Event listings will appear here when they are published. Check the Arena League app for current availability,
+            eligibility, event rules and schedules before participating.
+          </p>
+        </div>
+      </section>
+    );
+  }
 
   return (
     <section id="tournaments" className="mx-auto max-w-6xl px-4 py-16 sm:px-6">

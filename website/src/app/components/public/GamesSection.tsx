@@ -15,7 +15,7 @@ function GamesSection({ games }: GamesSectionProps) {
         <div className="mx-auto mb-10 max-w-xl text-center">
           <h2 className="text-3xl font-extrabold tracking-tight text-neutral-900">Supported Games</h2>
           <p className="mt-2 text-sm text-neutral-500">
-            Compete across the biggest titles with tournaments designed for every skill level.
+            Browse the games currently listed in Arena League.
           </p>
         </div>
 

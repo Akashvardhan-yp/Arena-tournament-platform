@@ -9,7 +9,7 @@ const highlights = [
 ];
 
 const steps = [
-  { number: '01', title: 'Download Arena League', description: 'Install the Android app from the official download link on this website.' },
+  { number: '01', title: 'Download Arena League', description: 'Install the Android app after the signed release is published on this website.' },
   { number: '02', title: 'Create your account', description: 'Register with your account details and complete any verification steps shown in the app.' },
   { number: '03', title: 'Choose a tournament', description: 'Browse the available games, tournament rules, entry requirements and schedule.' },
   { number: '04', title: 'Register and get ready', description: 'Join only when you understand the event details. Check the app for updates and match instructions.' },
@@ -76,7 +76,7 @@ function PlatformGuideSection() {
         <div className="grid gap-3">
           <div className="flex gap-3 rounded-xl border border-border/60 p-4">
             <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-fuchsia-700" />
-            <div><h3 className="text-sm font-bold text-neutral-900">Check event rules first</h3><p className="mt-1 text-sm leading-6 text-neutral-600">Confirm eligibility, fees, prizes, schedules and refund or cancellation terms before joining.</p></div>
+            <div><h3 className="text-sm font-bold text-neutral-900">Check event rules first</h3><p className="mt-1 text-sm leading-6 text-neutral-600">Confirm eligibility, participation requirements, schedules and cancellation terms before joining.</p></div>
           </div>
           <div className="flex gap-3 rounded-xl border border-border/60 p-4">
             <Smartphone className="mt-0.5 h-5 w-5 shrink-0 text-fuchsia-700" />

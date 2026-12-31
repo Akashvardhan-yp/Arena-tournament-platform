@@ -202,7 +202,7 @@ jobs:
           npm install
           npm run typecheck
           npx cap add android
-          # Support Android 6.0 (API 23) and newer; Capacitor 6 requires API 22+.
+          # Cordova Android 15 requires API 24; support Android 7.0 and newer.
           python3 - <<'PY'
           from pathlib import Path
           import re
@@ -213,9 +213,9 @@ jobs:
           match = re.search(r"minSdkVersion\s*=\s*\d+", source)
           if not match:
               raise SystemExit("Could not locate generated minSdkVersion")
-          source = source[:match.start()] + "minSdkVersion = 23" + source[match.end():]
+          source = source[:match.start()] + "minSdkVersion = 24" + source[match.end():]
           variables.write_text(source)
-          print("Configured minimum Android version: 6.0 (API 23).")
+          print("Configured minimum Android version: 7.0 (API 24).")
           PY
           # Install the Arena League trophy icon in adaptive and density-specific Android resources.
           cp -R android-res/. android/app/src/main/res/
@@ -586,12 +586,12 @@ jobs:
           disable-animations: true
           script: |
             bash .github/scripts/smoke-test-arena-android.sh
-      - name: Smoke-test APK launch on Android 6 emulator (minimum supported)
+      - name: Smoke-test APK launch on Android 7 emulator (minimum supported)
         timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 23
-          # Android 6 Google APIs images intermittently boot into CryptKeeper on CI.
+          api-level: 24
+          # Android 7 Google APIs images intermittently boot into CryptKeeper on CI.
           # App startup and email-auth WebView paths do not require Play Services.
           target: default
           arch: x86_64
@@ -600,7 +600,7 @@ jobs:
           emulator-boot-timeout: 360
           disable-animations: true
           script: |
-            ANDROID_API_LEVEL=23 bash .github/scripts/smoke-test-arena-android.sh
+            ANDROID_API_LEVEL=24 bash .github/scripts/smoke-test-arena-android.sh
       - name: Smoke-test APK launch on Android 15 emulator
         timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2
@@ -613,15 +613,6 @@ jobs:
           disable-animations: true
           script: |
             ANDROID_API_LEVEL=35 bash .github/scripts/smoke-test-arena-android.sh
-      - name: Publish Android APK on GitHub Releases
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: android-${{ github.run_number }}
-          name: Arena League Android build ${{ github.run_number }}
-          files: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
-          fail_on_unmatched_files: true
-
       - name: Configure optional signed release build
         id: signing
         working-directory: arena-firebase

@@ -64,9 +64,9 @@ function HomePage() {
 
   return (
     <div className="min-h-screen bg-white">
-      <SiteHeader siteName={settings?.site_name} downloadUrl={download.url} />
+      <SiteHeader siteName={settings?.site_name} downloadUrl={download.url} downloadAvailable={download.available} />
 
-      <HeroSection settings={settings} downloadUrl={download.url} downloadVersion={download.version} />
+      <HeroSection settings={settings} downloadUrl={download.url} downloadVersion={download.version} downloadAvailable={download.available} />
 
       <PlatformGuideSection />
 
@@ -80,7 +80,7 @@ function HomePage() {
         <TournamentScheduleSection categories={(categories as TournamentCategory[]) ?? []} />
       ) : null}
 
-      {settings?.featured_enabled !== false ? <FeaturedTournamentSpotlight featured={featured} /> : null}
+      {settings?.featured_enabled !== false ? <FeaturedTournamentSpotlight featured={featured} downloadAvailable={download.available} /> : null}
 
       {settings?.partner_enabled !== false ? (
         <PartnerProgramSection program={program} benefits={(benefits as PartnerBenefit[]) ?? []} />

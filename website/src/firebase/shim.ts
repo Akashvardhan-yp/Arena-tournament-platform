@@ -50,7 +50,7 @@ function safePublicLandingResult(name: string, value: any): any {
     case 'loadRecommendedFeatures':
       return [];
     case 'loadFaqItems':
-      return rows.filter(row => !/cash|withdraw|deposit|payout|commission|wallet|paid tournament|entry fee|payment|upi|prize money|real prizes/i
+      return rows.filter(row => !/cash|withdraw|deposit|payout|commission|wallet|paid tournament|entry fee|payment|upi|prize money|real prizes|anti.?cheat|cheat.?free|fairplay|guarantee|partner program|instant withdrawal/i
         .test(String(row.question ?? '') + ' ' + String(row.answer ?? '')));
     case 'loadContactInfo':
       return rows.map(row => ({

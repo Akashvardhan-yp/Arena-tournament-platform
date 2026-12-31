@@ -460,8 +460,14 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
-            APK="$GITHUB_WORKSPACE/arena-apk/app-debug.apk"
-            test -s "$APK"
+            APK="${{ github.workspace }}/arena-apk/app-debug.apk"
+            echo "Emulator runner working directory: $(pwd)"
+            echo "Expected Arena League APK: $APK"
+            if [ ! -s "$APK" ]; then
+              echo "APK not found at expected path. Candidate APK files in the workspace:"
+              find "${{ github.workspace }}" -maxdepth 8 -type f -name '*.apk' -print -exec ls -lh {} \\;
+              exit 1
+            fi
             adb install -r "$APK"
             adb shell am force-stop com.arenaleague.app || true
             adb shell monkey -p com.arenaleague.app 1

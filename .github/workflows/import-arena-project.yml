@@ -613,15 +613,6 @@ jobs:
           disable-animations: true
           script: |
             ANDROID_API_LEVEL=35 bash .github/scripts/smoke-test-arena-android.sh
-      - name: Publish Android APK on GitHub Releases
-        if: github.event_name != 'pull_request'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: android-${{ github.run_number }}
-          name: Arena League Android build ${{ github.run_number }}
-          files: arena-firebase/android/app/build/outputs/apk/debug/ArenaLeague.apk
-          fail_on_unmatched_files: true
-
       - name: Configure optional signed release build
         id: signing
         working-directory: arena-firebase

@@ -26,11 +26,8 @@ function SiteHeader({ siteName, downloadUrl = '#download', downloadAvailable = f
           <a href="#tournaments" className="hover:text-fuchsia-600">
             Tournaments
           </a>
-          <a href="#trust" className="hover:text-fuchsia-600">
-            Why Us
-          </a>
-          <a href="#partner" className="hover:text-fuchsia-600">
-            Partner Program
+          <a href="#fair-play" className="hover:text-fuchsia-600">
+            Fair Play
           </a>
           <a href="#faq" className="hover:text-fuchsia-600">
             FAQ

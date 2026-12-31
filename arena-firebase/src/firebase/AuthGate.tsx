@@ -1,13 +1,10 @@
-// The original app relied on UI Bakery's hosted login. This is the one new screen the APK needs;
-// it reuses the app's own logo, Card/Input/Button components and brand gradient.
 import { useState, type ReactNode } from 'react';
 import { useLoadAction } from '@arena/firebase-data';
 import loadMyProfile from '@/actions/loadMyProfile';
-import { GoogleAuthProvider, signInWithEmailAndPassword, createUserWithEmailAndPassword, signInWithPopup, signInWithCredential, sendEmailVerification, sendPasswordResetEmail } from 'firebase/auth';
 import { GoogleAuth } from '@codetrix-studio/capacitor-google-auth';
 import { Capacitor } from '@capacitor/core';
-import { auth } from './config';
-import { useAuthReady, useUser } from './shim';
+import { arenaForgotPassword, arenaGoogleLogin, arenaLogin, arenaRegister } from './phpApi';
+import { refreshAuthUser, useAuthReady, useUser } from './shim';
 import AppLogo from '@/app/components/AppLogo';
 import EntryScreenArt from '@/app/components/EntryScreenArt';
 import LoadingScreen from '@/app/components/LoadingScreen';
@@ -23,33 +20,23 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   const playerProfile = profiles?.[0] ?? null;
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [username, setUsername] = useState('');
   const [mode, setMode] = useState<'in' | 'up'>('in');
   const [busy, setBusy] = useState(false);
 
-  const run = async (fn: () => Promise<unknown>, purpose: 'signin' | 'other' = 'other'): Promise<boolean> => {
+  const run = async (operation: () => Promise<unknown>, successMessage?: string) => {
     setBusy(true);
     try {
-      await fn();
+      await operation();
+      await refreshAuthUser();
+      if (successMessage) toast.success(successMessage);
       return true;
-    } catch (e: any) {
-      const code = String(e?.code || '');
-      const invalidCredentials = [
-        'auth/invalid-credential',
-        'auth/invalid-login-credentials',
-        'auth/wrong-password',
-        'auth/user-not-found',
-        'auth/invalid-email',
-      ].includes(code);
-      if (purpose === 'signin' && invalidCredentials) {
-        toast.error('Username or password is wrong.');
-      } else {
-        toast.error(String(e?.message || 'Sign-in failed').replace('Firebase: ', ''));
-      }
+    } catch (error: any) {
+      toast.error(String(error?.message || 'Sign-in failed').replace('Firebase: ', ''));
       return false;
-    } finally {
-      setBusy(false);
-    }
+    } finally { setBusy(false); }
   };
+
   if (!ready) return <LoadingScreen />;
   if (user && !profileLoading && playerProfile?.status === 'suspended') {
     return (
@@ -57,12 +44,8 @@ export default function AuthGate({ children }: { children: ReactNode }) {
         <Card className="relative z-10 w-full max-w-sm rounded-3xl">
           <CardContent className="space-y-4 p-6 text-center">
             <div className="text-lg font-semibold">Account suspended</div>
-            <p className="text-sm text-muted-foreground">
-              Access to this Arena League account is currently suspended. Contact support for assistance.
-            </p>
-            <Button className="w-full" onClick={() => user.logout().catch(() => toast.error('Could not sign out. Please try again.'))}>
-              Sign out
-            </Button>
+            <p className="text-sm text-muted-foreground">Access to this Arena League account is currently suspended. Contact support for assistance.</p>
+            <Button className="w-full" onClick={() => user.logout().catch(() => toast.error('Could not sign out. Please try again.'))}>Sign out</Button>
           </CardContent>
         </Card>
       </div>
@@ -70,43 +53,48 @@ export default function AuthGate({ children }: { children: ReactNode }) {
   }
   if (user) return <>{children}</>;
 
-
   const resetPassword = async () => {
     const normalizedEmail = email.trim().toLowerCase();
     if (!normalizedEmail) { toast.error('Enter your email address first.'); return; }
-    const sent = await run(() => sendPasswordResetEmail(auth, normalizedEmail), 'other');
-    if (sent) toast.success('If an account exists for this email, a password reset link has been sent.');
+    await run(() => arenaForgotPassword(normalizedEmail), 'If an account exists for this email, a password reset link has been sent.');
   };
+
   const signUp = async () => {
     const normalizedEmail = email.trim().toLowerCase();
-    const result = await createUserWithEmailAndPassword(auth, normalizedEmail, password);
-    toast.success('Account created. Setting up your player profile...');
-    try {
-      await sendEmailVerification(result.user);
-      toast.success('Verification email sent. You can verify your address from your inbox.');
-    } catch (verificationError) {
-      // The Firebase account already exists. Do not report sign-up as failed just because
-      // the verification email could not be sent (for example, due to a network issue).
-      console.error('Account created but verification email could not be sent:', verificationError);
-      toast.error('Account created, but the verification email could not be sent. You can resend it later.');
-    }
+    const safeUsername = (username || normalizedEmail.split('@')[0]).trim().replace(/[^A-Za-z0-9_]/g, '_').slice(0, 40);
+    if (password.length < 10) { toast.error('Use a password with at least 10 characters.'); return; }
+    if (safeUsername.length < 3) { toast.error('Choose a username with at least 3 characters.'); return; }
+    await run(async () => {
+      const result: any = await arenaRegister(normalizedEmail, password, safeUsername);
+      await arenaLogin(normalizedEmail, password);
+      if (result?.verification_email_sent) toast.success('Account created. A verification email has been sent.');
+      else toast.success('Account created. Verify your email when the message arrives.');
+    });
   };
-  const google = () => run(async () => {
-    if (Capacitor.isNativePlatform()) {
-      const clientId = (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || '').trim();
-      if (!clientId) {
-        throw new Error('Google sign-in is not configured for this APK. Add the Google Web OAuth client ID as the GOOGLE_WEB_CLIENT_ID GitHub Actions secret, then rebuild.');
-      }
-      // This plugin requires initialize() before signIn() on Android.
+
+  const signIn = async () => {
+    const normalizedEmail = email.trim().toLowerCase();
+    await run(async () => {
+      const session = await arenaLogin(normalizedEmail, password);
+      if (!session.user.email_verified) toast.info('Verify your email to use wallet and paid tournament features.');
+    });
+  };
+
+  const google = async () => {
+    if (!Capacitor.isNativePlatform()) {
+      toast.error('Google sign-in is available in the Android app. Use email and password in this browser.');
+      return;
+    }
+    const clientId = (import.meta.env.VITE_GOOGLE_WEB_CLIENT_ID || '').trim();
+    if (!clientId) { toast.error('Google sign-in is not configured for this APK. Add the Google Web OAuth client ID to GitHub Actions secrets and rebuild.'); return; }
+    await run(async () => {
       await GoogleAuth.initialize({ clientId, scopes: ['profile', 'email'] });
       const result = await GoogleAuth.signIn();
       const idToken = result?.authentication?.idToken;
-      if (!idToken) throw new Error('Google did not return an ID token. Check the Android OAuth client and SHA-1 fingerprint in Firebase.');
-      await signInWithCredential(auth, GoogleAuthProvider.credential(idToken));
-    } else {
-      await signInWithPopup(auth, new GoogleAuthProvider());
-    }
-  });
+      if (!idToken) throw new Error('Google did not return an ID token. Check the Android OAuth client and SHA-1 fingerprint.');
+      await arenaGoogleLogin(idToken);
+    });
+  };
 
   return (
     <div className="relative flex min-h-screen items-center justify-center bg-background p-4">
@@ -116,17 +104,14 @@ export default function AuthGate({ children }: { children: ReactNode }) {
           <div className="flex justify-center"><AppLogo size="lg" showWordmark /></div>
           <Button className="w-full" variant="outline" disabled={busy} onClick={google}>Continue with Google</Button>
           <div className="space-y-2">
-            <Input type="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
-            <Input type="password" placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
-            <Button className="w-full" disabled={busy || !email || password.length < 6}
-              onClick={() => run(() => mode === 'in'
-                ? signInWithEmailAndPassword(auth, email.trim().toLowerCase(), password)
-                : signUp(), mode === 'in' ? 'signin' : 'other')}>
-              {mode === 'in' ? 'Sign in' : 'Create account'}
+            {mode === 'up' && <Input placeholder="Username" value={username} onChange={e => setUsername(e.target.value)} />}
+            <Input type="email" autoComplete="email" placeholder="Email" value={email} onChange={e => setEmail(e.target.value)} />
+            <Input type="password" autoComplete={mode === 'in' ? 'current-password' : 'new-password'} placeholder="Password" value={password} onChange={e => setPassword(e.target.value)} />
+            <Button className="w-full" disabled={busy || !email || !password || (mode === 'up' && password.length < 10)}
+              onClick={() => mode === 'in' ? signIn() : signUp()}>
+              {busy ? 'Please wait…' : mode === 'in' ? 'Sign in' : 'Create account'}
             </Button>
-            <button type="button" className="w-full text-center text-xs text-muted-foreground underline" onClick={resetPassword}>
-              Forgot password?
-            </button>
+            <button type="button" className="w-full text-center text-xs text-muted-foreground underline" onClick={resetPassword}>Forgot password?</button>
             <button type="button" className="w-full text-center text-xs text-muted-foreground underline" onClick={() => setMode(mode === 'in' ? 'up' : 'in')}>
               {mode === 'in' ? 'New here? Create an account' : 'Have an account? Sign in'}
             </button>

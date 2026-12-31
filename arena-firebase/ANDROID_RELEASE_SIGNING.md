@@ -1,26 +1,38 @@
 # Arena League Android release signing
 
-Create and retain one permanent release keystore. Losing it can prevent updates to the same Play Store app. Never commit the keystore or passwords.
+The Android workflow always builds and uploads a debug APK for testing. It builds a signed release APK and Android App Bundle only when a permanent signing keystore and credentials are present in GitHub Actions secrets.
 
-On a trusted computer with a JDK installed:
+## Protect the app's existing identity
 
-```bash
-keytool -genkeypair -v -keystore arena-league-release.jks -alias arena-league -keyalg RSA -keysize 2048 -validity 10000
-keytool -list -v -keystore arena-league-release.jks -alias arena-league
-base64 -w 0 arena-league-release.jks
+If Arena League has already been installed by users or released publicly, use the exact keystore and key alias that signed that version. A new keystore creates a different Android signing identity; devices will not accept it as an update over the old APK.
+
+Do not generate a replacement key until you know the certificate used by the existing published APK. Keep two encrypted offline backups of the permanent key and record who controls them.
+
+## Configure GitHub Actions secrets
+
+In GitHub repository Settings → Secrets and variables → Actions, configure:
+
+- `ANDROID_KEYSTORE_BASE64`: base64 encoding of the permanent JKS/PKCS12 keystore file.
+- `ANDROID_KEY_ALIAS`: existing alias inside that keystore.
+- `ANDROID_KEYSTORE_PASSWORD`: keystore password.
+- `ANDROID_KEY_PASSWORD`: selected key's password.
+
+On a trusted local computer, base64-encode the keystore file:
+
+```sh
+base64 -w 0 arena-release-key.jks
 ```
 
-On macOS, if `base64 -w 0` is unsupported, use `base64 < arena-league-release.jks | tr -d '\n'`. On Windows PowerShell use `[Convert]::ToBase64String([IO.File]::ReadAllBytes('arena-league-release.jks'))`.
+On macOS use `base64 < arena-release-key.jks | tr -d '\\n'`. In Windows PowerShell use `[Convert]::ToBase64String([IO.File]::ReadAllBytes('arena-release-key.jks'))`.
 
-Add these GitHub repository Actions secrets:
+Copy the encoded result directly into the GitHub secret. Never paste the keystore, passwords or base64 private key into chat, a repository file, an issue or a workflow log.
 
-- `ANDROID_KEYSTORE_BASE64`: complete base64 output.
-- `ANDROID_KEY_ALIAS`: `arena-league` (or the alias you chose).
-- `ANDROID_KEYSTORE_PASSWORD`: the keystore password.
-- `ANDROID_KEY_PASSWORD`: the key password.
+When all four secrets exist, CI imports the key into the temporary runner, checks the alias, configures the Gradle release signing block, and builds both the signed APK and Play Store AAB. The key file is not committed or uploaded as an artifact. When secrets are absent, signing is skipped and only the debug test APK is produced.
 
-The workflow validates all four secrets as a group. When present, it builds a minified, signed release APK and AAB and attaches them to the same GitHub Release as the debug APK. When absent, it skips release signing and builds only the debug APK.
+## Google sign-in
 
-Add the SHA-1 and SHA-256 fingerprints printed by `keytool -list -v` to the Firebase Android app and create the matching Android OAuth client in Google Cloud Console. Keep the debug and release fingerprints registered separately.
+Google sign-in also needs the `GOOGLE_WEB_CLIENT_ID` GitHub secret and the matching server-side `GOOGLE_WEB_CLIENT_ID` environment variable. The Android OAuth client must use package ID `com.arenaleague.app` and the SHA-1/SHA-256 fingerprints of the permanent release key. Debug and release fingerprints are different.
 
-Store a second encrypted backup of the keystore offline. Do not share the passwords in chat or email.
+## Before distribution
+
+Confirm the existing signing certificate, increment the Android version code, test update-over-existing-app on a real Android device, and verify sign-in, relaunch, network recovery, push notifications and deep links. A signed build alone does not mean the API has been deployed or live payments have been approved.

@@ -34,7 +34,7 @@ export default function AdminUsers() {
     [],
     { search: debouncedSearch, limit: PAGE_SIZE, offset: (page - 1) * PAGE_SIZE },
   );
-  const totalCount = Number(players?.[0]?.total_count ?? 0);
+  const totalCount = Number((players as any)?.total_count ?? players?.[0]?.total_count ?? 0);
   const [updateStatus, updating] = useMutateAction(updatePlayerStatus);
 
   const handleToggleStatus = async (p: PlayerProfile) => {

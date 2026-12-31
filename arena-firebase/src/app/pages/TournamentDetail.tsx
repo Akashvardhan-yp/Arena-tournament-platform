@@ -4,6 +4,7 @@ import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
 import loadTournamentById from '@/actions/loadTournamentById';
 import loadRegistrationsByTournament from '@/actions/loadRegistrationsByTournament';
 import loadMyRegistration from '@/actions/loadMyRegistration';
+import checkInTournament from '@/actions/checkInTournament';
 import loadTournamentSlots from '@/actions/loadTournamentSlots';
 import releaseSlotLocks from '@/actions/releaseSlotLocks';
 import loadDailyQuest from '@/actions/loadDailyQuest';
@@ -58,6 +59,7 @@ export default function TournamentDetail() {
     { tournamentId: id },
   );
   const [releaseLocks] = useMutateAction(releaseSlotLocks);
+  const [checkIn, checkingIn] = useMutateAction(checkInTournament);
   const [matches]: [Match[], boolean, Error | null, () => Promise<void>] = useLoadAction(
     loadMatchesByTournament,
     [],
@@ -77,6 +79,19 @@ export default function TournamentDetail() {
   );
 
   const isRegistered = (myRegRows ?? []).length > 0;
+  const myRegistration = myRegRows?.[0];
+  const isCheckedIn = myRegistration?.status === 'checked_in';
+  const handleTournamentCheckIn = async () => {
+    try {
+      const result: any = await checkIn({ tournamentId: id });
+      if (result?.already_checked_in) toast.info('You are already checked in for this tournament.');
+      else toast.success('Tournament check-in completed.');
+      await refreshMyReg();
+      await refreshRegs();
+    } catch (error: unknown) {
+      toast.error(error instanceof Error ? error.message : 'Tournament check-in could not be completed. Please try again.');
+    }
+  };
   const coinBalance = questRows?.[0]?.coin_balance ?? 0;
   const walletBalance = balanceRows?.[0]?.balance ?? 0;
   const slotMeta = buildSlotMetaMap(slotRows, profile?.id ?? null);
@@ -245,7 +260,14 @@ export default function TournamentDetail() {
               <p className="text-sm text-muted-foreground">{tournament.game_name}</p>
             </div>
             {isRegistered ? (
-              <Button disabled>Registered</Button>
+              <div className="flex flex-wrap gap-2">
+                <Button disabled>{isCheckedIn ? 'Checked In' : 'Registered'}</Button>
+                {tournament.check_in_available && !isCheckedIn && (
+                  <Button onClick={handleTournamentCheckIn} disabled={checkingIn}>
+                    {checkingIn ? 'Checking in...' : 'Check in now'}
+                  </Button>
+                )}
+              </div>
             ) : blockedByFreeLimit ? (
               <Button disabled variant="secondary">
                 Join unavailable

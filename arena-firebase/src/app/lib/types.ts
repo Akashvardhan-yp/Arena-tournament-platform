@@ -95,6 +95,7 @@ export interface Tournament {
   mode_name?: string | null;
   mode_type?: string | null;
   team_size?: number | null;
+  check_in_available?: boolean;
 }
 
 export type ArenaPassTierKey = 'normal' | 'pass' | 'pro' | 'elite';
@@ -328,6 +329,7 @@ export type DepositMethod = 'manual_upi' | 'gateway';
 
 export interface WalletTransaction {
   id: number;
+  withdrawal_request_id?: number | null;
   player_id: number;
   type: WalletTxType;
   amount: number;

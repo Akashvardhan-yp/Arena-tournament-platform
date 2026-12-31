@@ -18,6 +18,7 @@ type QuestRow = {
   win_count: number;
   kill_count: number;
   coin_balance: number;
+  reward_coins?: number;
 };
 
 const CHECKIN_REWARD = 10;
@@ -61,6 +62,7 @@ export default function DailyQuest({
   const claimed = quest?.claimed ?? false;
   const claimPending = quest?.claim_pending ?? false;
   const coinBalance = quest?.coin_balance ?? 0;
+  const checkInReward = Number(quest?.reward_coins ?? CHECKIN_REWARD);
 
   const joinTaskDone = joinCount >= JOIN_GOAL;
   const winTaskDone = winCount >= WIN_GOAL;
@@ -94,7 +96,7 @@ export default function DailyQuest({
   const handleClaim = async () => {
     try {
       await claimReward({ playerId });
-      toast.success('Your 100-coin reward request was sent for admin verification.');
+      toast.success('100 coins have been added to your rewards balance!');
       onRefresh();
     } catch (err: unknown) {
       toast.error(err instanceof Error ? err.message : 'Reward could not be claimed. Please try again.');
@@ -123,7 +125,7 @@ export default function DailyQuest({
             <div className="rounded-xl border border-border bg-muted/60 p-3 text-center">
               <CalendarCheck className="mx-auto mb-1 h-5 w-5 text-primary" />
               <p className="text-xs font-medium">Check-in</p>
-              <p className="mt-1 text-[11px] text-muted-foreground">+{CHECKIN_REWARD} coins</p>
+              <p className="mt-1 text-[11px] text-muted-foreground">+{checkInReward} coins</p>
               <Button
                 size="sm"
                 className="mt-2 w-full"
@@ -193,11 +195,11 @@ export default function DailyQuest({
               : claiming
               ? 'Submitting request...'
               : canClaim
-              ? `Request ${TOTAL_CLAIM_REWARD} coins`
+              ? `Claim ${TOTAL_CLAIM_REWARD} coins`
               : 'Complete quest to claim'}
           </Button>
           <p className="mt-2 text-center text-[11px] text-muted-foreground">
-            Eligible claims are checked by an administrator before the 100 coins are added. Coins can only be used to join Sunday Special matches.
+            Your 100-coin reward is added after the daily objectives are verified. Reward coins expire after 28 days and can only be used to join Sunday Special matches.
           </p>
         </CardContent>
       </Card>

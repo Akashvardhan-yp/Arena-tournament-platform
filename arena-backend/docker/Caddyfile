@@ -1,0 +1,4 @@
+{$ARENA_API_DOMAIN:api.arenaleague.in} {
+    encode zstd gzip
+    reverse_proxy nginx:80
+}

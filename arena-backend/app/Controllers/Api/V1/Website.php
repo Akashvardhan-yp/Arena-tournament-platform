@@ -49,6 +49,6 @@ class Website extends ResourceController
             'partner_benefits'=>$db->table('partner_benefits')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
             'latest_android'=>$app?['version_name'=>$app['version_name'],'version_label'=>$app['version_name'],'version_code'=>(int)$app['version_code'],'download_url'=>$app['download_url'],'release_notes'=>$app['release_notes'],'mandatory'=>(bool)$app['is_mandatory']]:null,
         ];
-        return $this->respond(\\App\\Libraries\\PublicWebsiteContentPolicy::apply($payload));
+        return $this->respond(\App\Libraries\PublicWebsiteContentPolicy::apply($payload));
     }
 }

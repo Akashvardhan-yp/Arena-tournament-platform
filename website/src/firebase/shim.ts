@@ -48,8 +48,7 @@ function safePublicLandingResult(name: string, value: any): any {
       // explicitly verified and the CMS record is rewritten for that model.
       return [];
     case 'loadRecommendedFeatures':
-      return rows.filter(row => !/cash|withdraw|deposit|payout|commission|wallet|paid|prize money|earn money/i
-        .test(String(row.label ?? row.title ?? '')));
+      return [];
     case 'loadFaqItems':
       return rows.filter(row => !/cash|withdraw|deposit|payout|commission|wallet|paid tournament|entry fee|payment|upi|prize money|real prizes/i
         .test(String(row.question ?? '') + ' ' + String(row.answer ?? '')));

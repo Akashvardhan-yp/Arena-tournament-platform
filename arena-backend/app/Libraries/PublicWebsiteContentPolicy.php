@@ -78,7 +78,7 @@ final class PublicWebsiteContentPolicy
         $payload['faqs'] = array_values(array_filter(
             (array) ($payload['faqs'] ?? []),
             static fn (array $row): bool => !preg_match(
-                '/cash|withdraw|deposit|payout|commission|wallet|paid tournament|entry fee|payment|upi|prize money/i',
+                '/cash|withdraw|deposit|payout|commission|wallet|paid tournament|entry fee|payment|upi|prize money|anti.?cheat|cheat.?free|fairplay|guarantee|partner program|instant withdrawal/i',
                 (string) (($row['question'] ?? '') . ' ' . ($row['answer'] ?? ''))
             )
         ));

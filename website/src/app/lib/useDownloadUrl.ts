@@ -2,25 +2,38 @@ import { useLoadAction } from '@arena/firebase-data';
 import loadLatestAppVersion from '@/actions/loadLatestAppVersion';
 import type { SiteSettings } from '@/app/lib/types';
 
-const DEFAULT_APK_URL =
-  'https://github.com/Akashvardhan-yp/Arena-tournament-platform/releases/latest/download/ArenaLeague.apk';
+function verifiedApkUrl(value?: string | null): string | undefined {
+  const candidate = String(value || '').trim();
+  if (!candidate || candidate.startsWith('#')) return undefined;
+  try {
+    const url = new URL(candidate);
+    if (url.protocol !== 'https:' || !/\.apk$/i.test(url.pathname)) return undefined;
+    // The previous public release alias delivered a debug-signed APK.
+    // Accept only a specific, explicitly versioned signed-release asset on GitHub.
+    if (url.hostname.toLowerCase() === 'github.com' && /\/releases\//i.test(url.pathname)) {
+      if (/\/latest\//i.test(url.pathname) || !/\/ArenaLeague-release\.apk$/i.test(url.pathname)) return undefined;
+    }
+    return url.toString();
+  } catch {
+    return undefined;
+  }
+}
 
 /**
- * Download URL priority:
- *  1. a real URL entered in Admin → Content
- *  2. the newest published app_versions.download_url
- *  3. the latest APK attached to the project's GitHub Release
- *
- * APKs are intentionally stored in GitHub Releases, not Firebase Hosting:
- * Firebase Spark Hosting rejects executable APK files.
+ * A download is exposed only when HTTPS APK URL is deliberately configured in
+ * site CMS or in the published app-version catalogue. There is no automatic
+ * fallback to a GitHub "latest" link because old releases may be debug builds.
  */
 export function useDownloadUrl(settings: SiteSettings | null) {
   const [rows] = useLoadAction<any[]>(loadLatestAppVersion, [], {});
-  const configured = settings?.hero_primary_cta_url?.trim();
-  const latest = rows?.[0]?.download_url?.trim() as string | undefined;
-  const adminUrl = configured && !configured.startsWith('#') ? configured : undefined;
-  const latestUrl = latest && !latest.startsWith('#') ? latest : undefined;
-  const url = adminUrl || latestUrl || DEFAULT_APK_URL;
-  const isFile = !url.startsWith('#');
-  return { url, isFile, version: rows?.[0]?.version_label as string | undefined };
+  const configured = verifiedApkUrl(settings?.hero_primary_cta_url);
+  const latestRow = Array.isArray(rows) ? rows[0] : undefined;
+  const latestUrl = verifiedApkUrl(latestRow?.download_url);
+  const url = configured || latestUrl;
+  return {
+    url: url || '#download',
+    isFile: Boolean(url),
+    available: Boolean(url),
+    version: latestRow?.version_label as string | undefined,
+  };
 }

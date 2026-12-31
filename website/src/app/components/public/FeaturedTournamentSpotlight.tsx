@@ -39,9 +39,11 @@ function FeaturedTournamentSpotlight({ featured }: FeaturedTournamentSpotlightPr
               </div>
             </div>
 
-            <Button size="lg" className="mt-6 bg-white text-fuchsia-700 hover:bg-white/90">
-              <Trophy className="mr-2 h-4 w-4" />
-              Join Tournament
+            <Button asChild size="lg" className="mt-6 bg-white text-fuchsia-700 hover:bg-white/90">
+              <a href="#download">
+                <Trophy className="mr-2 h-4 w-4" />
+                Download app to participate
+              </a>
             </Button>
           </div>
 

@@ -100,6 +100,8 @@ jobs:
           php spark db:seed SmokeTestSeeder
       - name: Verify market money policy
         run: php tests/verify_money_feature_policy.php
+      - name: Verify public India website content policy
+        run: php tests/verify_public_website_content_policy.php
       - name: Run API smoke tests
         env:
           CI_ENVIRONMENT: testing

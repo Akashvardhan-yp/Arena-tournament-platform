@@ -12,7 +12,7 @@ function HeroSection({ settings, downloadUrl, downloadVersion }: HeroSectionProp
   const headline = settings?.hero_headline ?? 'The Most Trusted Tournament Platform';
   const subtext =
     settings?.hero_subtext ??
-    'Compete in fair, skill-based tournaments across Free Fire, BGMI, Call of Duty and more. Win real prizes and withdraw instantly.';
+    'Discover community tournaments, published schedules and match updates. Create your Arena League account to participate in free-entry events.';
   const primaryLabel = settings?.hero_primary_cta_label ?? 'Download Now';
   const primaryUrl = downloadUrl ?? settings?.hero_primary_cta_url ?? '#download';
   const isFile = !primaryUrl.startsWith('#');
@@ -25,7 +25,7 @@ function HeroSection({ settings, downloadUrl, downloadVersion }: HeroSectionProp
       <div className="relative mx-auto flex max-w-6xl flex-col items-center px-4 py-20 text-center sm:px-6 sm:py-28">
         <span className="mb-5 inline-flex items-center gap-1.5 rounded-full bg-fuchsia-100 px-3 py-1 text-xs font-semibold text-fuchsia-700">
           <ShieldCheck className="h-3.5 w-3.5" />
-          100% FairPlay Guaranteed
+          Free-entry community events
         </span>
 
         <h1 className="max-w-3xl text-4xl font-extrabold leading-tight tracking-tight text-neutral-900 sm:text-5xl md:text-6xl">

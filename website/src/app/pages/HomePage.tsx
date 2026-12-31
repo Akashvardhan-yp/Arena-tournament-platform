@@ -80,7 +80,7 @@ function HomePage() {
         <TournamentScheduleSection categories={(categories as TournamentCategory[]) ?? []} />
       ) : null}
 
-      {settings?.featured_enabled !== false ? <FeaturedTournamentSpotlight featured={featured} /> : null}
+      {settings?.featured_enabled !== false ? <FeaturedTournamentSpotlight featured={featured} downloadAvailable={download.available} /> : null}
 
       {settings?.partner_enabled !== false ? (
         <PartnerProgramSection program={program} benefits={(benefits as PartnerBenefit[]) ?? []} />

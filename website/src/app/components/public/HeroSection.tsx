@@ -48,7 +48,7 @@ function HeroSection({ settings, downloadUrl, downloadVersion, downloadAvailable
               <Download className="h-4 w-4" />
               APK release in preparation
             </Button>
-          )
+          )}
           <Button asChild size="lg" variant="outline" className="gap-2 border-fuchsia-200 px-6 text-fuchsia-700 hover:bg-fuchsia-50">
             <a href={secondaryUrl}>{secondaryLabel}</a>
           </Button>

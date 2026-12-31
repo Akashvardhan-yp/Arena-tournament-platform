@@ -30,7 +30,12 @@ $payload = [
     'partner_benefits' => [['title' => 'Fast Payouts']],
     'recommended_features' => [['label' => 'Instant Wallet Withdrawals'], ['label' => 'Published schedules']],
     'other_platforms_drawbacks' => [['label' => 'Delayed withdrawals']],
-    'faqs' => [['question' => 'How fast are withdrawals?', 'answer' => 'Instantly.'], ['question' => 'How do I reset my password?', 'answer' => 'Use the reset link.']],
+    'faqs' => [
+        ['question' => 'How fast are withdrawals?', 'answer' => 'Instantly.'],
+        ['question' => 'How do I reset my password?', 'answer' => 'Use the reset link.'],
+        ['question' => 'Are matches cheat-free?', 'answer' => 'Our anti-cheat system guarantees every match.'],
+        ['question' => 'How do I join the Partner Program?', 'answer' => 'Earn commissions and get fast payouts.'],
+    ],
 ];
 
 putenv('ARENA_MARKET_COUNTRY=IN');

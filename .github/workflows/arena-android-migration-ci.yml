@@ -322,7 +322,7 @@ jobs:
           if marker not in source:
               build.write_text(source.rstrip() + "\n\n" + block.lstrip())
           check = build.read_text()
-          if marker not in check or "androidx.core:core:1.16.0" not in check:
+          if marker not in check or "androidx.core:core:1.18.0" not in check:
               raise SystemExit("AndroidX Core compatibility pin was not applied.")
           print("Pinned AndroidX Core to 1.18.0 to provide PictureInPictureProvider.")
           PY

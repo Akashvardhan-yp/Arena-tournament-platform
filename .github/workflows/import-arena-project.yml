@@ -213,7 +213,7 @@ jobs:
           match = re.search(r"minSdkVersion\s*=\s*\d+", source)
           if not match:
               raise SystemExit("Could not locate generated minSdkVersion")
-          source = source[:match.start()] + "minSdkVersion = 23" + source[match.end():]
+          source = source[:match.start()] + "minSdkVersion = 24" + source[match.end():]
           variables.write_text(source)
           print("Configured minimum Android version: 6.0 (API 23).")
           PY
@@ -590,7 +590,7 @@ jobs:
         timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 23
+          api-level: 24
           # Android 6 Google APIs images intermittently boot into CryptKeeper on CI.
           # App startup and email-auth WebView paths do not require Play Services.
           target: default
@@ -600,7 +600,7 @@ jobs:
           emulator-boot-timeout: 360
           disable-animations: true
           script: |
-            ANDROID_API_LEVEL=23 bash .github/scripts/smoke-test-arena-android.sh
+            ANDROID_API_LEVEL=24 bash .github/scripts/smoke-test-arena-android.sh
       - name: Smoke-test APK launch on Android 15 emulator
         timeout-minutes: 8
         uses: reactivecircus/android-emulator-runner@v2

@@ -147,7 +147,7 @@ jobs:
               updated = source
               updated, compile_count = pin_sdk(updated, r"(?:compileSdkVersion|compileSdk)", 36)
               updated, target_count = pin_sdk(updated, r"(?:targetSdkVersion|targetSdk)", 36)
-              updated, min_count = pin_sdk(updated, r"(?:minSdkVersion|minSdk)", 23)
+              updated, min_count = pin_sdk(updated, r"(?:minSdkVersion|minSdk)", 24)
               if updated != source:
                   path.write_text(updated)
                   changed.append((str(path), compile_count, target_count, min_count))
@@ -421,7 +421,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [23, 29, 35]
+        api-level: [24, 29, 35]
     runs-on: ubuntu-latest
     steps:
       - name: Download QA APK

@@ -424,6 +424,9 @@ jobs:
         api-level: [24, 29, 35]
     runs-on: ubuntu-latest
     steps:
+      - name: Check out Arena League test script
+        uses: actions/checkout@v4
+
       - name: Enable KVM permissions for Android emulator
         run: |
           if [ ! -e /dev/kvm ]; then

@@ -10,7 +10,7 @@ type HeroSectionProps = {
 };
 
 function HeroSection({ settings, downloadUrl, downloadVersion, downloadAvailable = false }: HeroSectionProps) {
-  const headline = settings?.hero_headline ?? 'The Most Trusted Tournament Platform';
+  const headline = settings?.hero_headline ?? 'Play. Compete. Grow.';
   const subtext =
     settings?.hero_subtext ??
     'Discover community tournaments, published schedules and match updates. Create your Arena League account to participate in free-entry events.';

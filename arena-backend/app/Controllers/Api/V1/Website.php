@@ -30,7 +30,7 @@ class Website extends ResourceController
         $drawbacks=$db->table('other_platforms_drawbacks')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray();
         foreach($drawbacks as &$item) $item['label']=$item['title'];
         if($app && !empty($app['download_url'])) { $settings['hero_primary_cta_label']='Download APK'; $settings['hero_primary_cta_url']=$app['download_url']; }
-        return $this->respond([
+        $payload = [
             'site'=>$settings,
             'games'=>$games,
             'tournaments'=>$tournaments,
@@ -48,6 +48,7 @@ class Website extends ResourceController
             'partners'=>$db->table('partners')->where('status','active')->orderBy('name')->get()->getResultArray(),
             'partner_benefits'=>$db->table('partner_benefits')->where('is_active',1)->orderBy('sort_order')->get()->getResultArray(),
             'latest_android'=>$app?['version_name'=>$app['version_name'],'version_label'=>$app['version_name'],'version_code'=>(int)$app['version_code'],'download_url'=>$app['download_url'],'release_notes'=>$app['release_notes'],'mandatory'=>(bool)$app['is_mandatory']]:null,
-        ]);
+        ];
+        return $this->respond(\\App\\Libraries\\PublicWebsiteContentPolicy::apply($payload));
     }
 }

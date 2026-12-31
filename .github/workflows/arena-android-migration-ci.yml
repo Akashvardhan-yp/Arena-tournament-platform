@@ -147,8 +147,8 @@ jobs:
           for path in candidates:
               source = path.read_text()
               updated = source
-              updated, compile_count = pin_sdk(updated, r"(?:compileSdkVersion|compileSdk)", 35)
-              updated, target_count = pin_sdk(updated, r"(?:targetSdkVersion|targetSdk)", 35)
+              updated, compile_count = pin_sdk(updated, r"(?:compileSdkVersion|compileSdk)", 36)
+              updated, target_count = pin_sdk(updated, r"(?:targetSdkVersion|targetSdk)", 36)
               updated, min_count = pin_sdk(updated, r"(?:minSdkVersion|minSdk)", 23)
               if updated != source:
                   path.write_text(updated)
@@ -159,7 +159,7 @@ jobs:
           for row in changed:
               print(row)
           PY
-      - name: Pin Android toolchain to Capacitor 6 compatibility
+      - name: Pin Android toolchain for AndroidX API 36
         run: |
           python3 - <<'PY'
           from pathlib import Path
@@ -171,7 +171,7 @@ jobs:
           agp_replacements = 0
           for path in agp_files:
               source = path.read_text()
-              source, count = agp_pattern.subn(lambda m: m.group(1) + "8.2.1", source)
+              source, count = agp_pattern.subn(lambda m: m.group(1) + "8.9.1", source)
               agp_replacements += count
               path.write_text(source)
           if agp_replacements == 0:
@@ -189,14 +189,14 @@ jobs:
           if not wrapper.exists():
               raise SystemExit("Gradle wrapper properties file is missing.")
           source = wrapper.read_text()
-          source, count = re.subn(r"gradle-[0-9.]+-(?:all|bin)\.zip", "gradle-8.2.1-all.zip", source)
+          source, count = re.subn(r"gradle-[0-9.]+-(?:all|bin)\.zip", "gradle-8.11.1-all.zip", source)
           if count != 1:
-              raise SystemExit("Could not safely pin the Gradle wrapper to 8.2.1.")
+              raise SystemExit("Could not safely pin the Gradle wrapper to 8.11.1.")
           wrapper.write_text(source)
 
-          print(f"Pinned Android Gradle Plugin 8.2.1 in {agp_replacements} location(s).")
+          print(f"Pinned Android Gradle Plugin 8.9.1 in {agp_replacements} location(s).")
           print(f"Pinned Google Services 4.4.0 in {google_replacements} location(s).")
-          print("Pinned Gradle wrapper 8.2.1 for the Capacitor 6 Android runtime.")
+          print("Pinned Gradle wrapper 8.11.1 for Android Gradle Plugin 8.9.1.")
           PY
       - name: Sync Capacitor plugins and assets
         run: npx cap sync android

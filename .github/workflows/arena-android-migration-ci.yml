@@ -46,7 +46,7 @@ jobs:
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Refresh reproducible dependency lock
         run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund

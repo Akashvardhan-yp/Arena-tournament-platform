@@ -9,7 +9,12 @@ function verifiedApkUrl(value?: string | null): string | undefined {
   try {
     const url = new URL(candidate);
     if (url.protocol !== 'https:' || !/\.apk$/i.test(url.pathname)) return undefined;
-    if (url.hostname.toLowerCase() === 'github.com' && /\/releases\/latest\/download\//i.test(url.pathname)) return undefined;
+    if (url.hostname.toLowerCase() === 'github.com') {
+      // The old ArenaLeague.apk asset was published from a debug build.
+      // Accept only an explicitly tagged signed-release asset.
+      if (/\/releases\/latest\/download\//i.test(url.pathname)
+        || !/\/ArenaLeague-release\.apk$/i.test(url.pathname)) return undefined;
+    }
     return url.toString();
   } catch {
     return undefined;

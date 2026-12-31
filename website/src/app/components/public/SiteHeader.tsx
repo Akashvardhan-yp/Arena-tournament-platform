@@ -6,9 +6,10 @@ import { MoreVertical } from 'lucide-react';
 type SiteHeaderProps = {
   siteName?: string;
   downloadUrl?: string;
+  downloadAvailable?: boolean;
 };
 
-function SiteHeader({ siteName, downloadUrl = '#download' }: SiteHeaderProps) {
+function SiteHeader({ siteName, downloadUrl = '#download', downloadAvailable = false }: SiteHeaderProps) {
   return (
     <header className="sticky top-0 z-40 w-full border-b border-border/60 bg-white/90 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center justify-between px-4 sm:px-6">
@@ -37,9 +38,13 @@ function SiteHeader({ siteName, downloadUrl = '#download' }: SiteHeaderProps) {
         </nav>
 
         <div className="flex items-center gap-2">
-          <Button asChild size="sm" className="bg-brand-gradient text-white shadow-brand hover:opacity-90">
-            <a href={downloadUrl} {...(downloadUrl.startsWith('#') ? {} : { download: '' })}>Download App</a>
-          </Button>
+          {downloadAvailable && !downloadUrl.startsWith('#') ? (
+            <Button asChild size="sm" className="bg-brand-gradient text-white shadow-brand hover:opacity-90">
+              <a href={downloadUrl} download="">Download APK</a>
+            </Button>
+          ) : (
+            <Button size="sm" disabled variant="outline">APK pending</Button>
+          )}
           <details className="relative">
             <summary aria-label="More options" className="flex h-9 w-9 list-none cursor-pointer items-center justify-center rounded-md border border-border text-neutral-700 hover:bg-neutral-100">
               <MoreVertical className="h-5 w-5" />

@@ -444,7 +444,7 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: arena-league-migration-debug-apk
-          path: ${{ runner.temp }}/arena-apk
+          path: ${{ github.workspace }}/arena-apk
 
       - name: Install and launch Arena League
         timeout-minutes: 8
@@ -460,7 +460,7 @@ jobs:
           disable-animations: true
           script: |
             set -euo pipefail
-            APK="$RUNNER_TEMP/arena-apk/app-debug.apk"
+            APK="$GITHUB_WORKSPACE/arena-apk/app-debug.apk"
             test -s "$APK"
             adb install -r "$APK"
             adb shell am force-stop com.arenaleague.app || true

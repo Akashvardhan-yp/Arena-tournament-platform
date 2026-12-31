@@ -169,7 +169,7 @@ jobs:
           agp_replacements = 0
           for path in agp_files:
               source = path.read_text()
-              source, count = agp_pattern.subn(lambda m: m.group(1) + "8.9.1", source)
+              source, count = agp_pattern.subn(lambda m: m.group(1) + "8.10.1", source)
               agp_replacements += count
               path.write_text(source)
           if agp_replacements == 0:
@@ -187,14 +187,14 @@ jobs:
           if not wrapper.exists():
               raise SystemExit("Gradle wrapper properties file is missing.")
           source = wrapper.read_text()
-          source, count = re.subn(r"gradle-[0-9.]+-(?:all|bin)\.zip", "gradle-8.11.1-all.zip", source)
+          source, count = re.subn(r"gradle-[0-9.]+-(?:all|bin)\.zip", "gradle-8.14.2-all.zip", source)
           if count != 1:
-              raise SystemExit("Could not safely pin the Gradle wrapper to 8.11.1.")
+              raise SystemExit("Could not safely pin the Gradle wrapper to 8.14.2.")
           wrapper.write_text(source)
 
-          print(f"Pinned Android Gradle Plugin 8.9.1 in {agp_replacements} location(s).")
+          print(f"Pinned Android Gradle Plugin 8.10.1 in {agp_replacements} location(s).")
           print(f"Pinned Google Services 4.4.0 in {google_replacements} location(s).")
-          print("Pinned Gradle wrapper 8.11.1 for Android Gradle Plugin 8.9.1.")
+          print("Pinned Gradle wrapper 8.14.2 for Android Gradle Plugin 8.10.1.")
           PY
       - name: Sync Capacitor plugins and assets
         run: npx cap sync android
@@ -324,7 +324,7 @@ jobs:
           check = build.read_text()
           if marker not in check or "androidx.core:core:1.16.0" not in check:
               raise SystemExit("AndroidX Core compatibility pin was not applied.")
-          print("Pinned AndroidX Core to 1.16.0; AGP 8.9.1/API 36 remains compatible.")
+          print("Pinned AndroidX Core to 1.16.0; AGP 8.10.1/API 36 remains compatible.")
           PY
       - name: Assemble debug APK
         working-directory: arena-firebase/android

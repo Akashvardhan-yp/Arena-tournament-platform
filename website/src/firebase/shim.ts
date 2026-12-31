@@ -26,6 +26,8 @@ function safePublicLandingResult(name: string, value: any): any {
         hero_subtext: INDIA_PUBLIC_COPY,
         hero_primary_cta_label: 'Download APK',
         hero_primary_cta_url: '#download',
+        hero_secondary_cta_label: 'Browse games',
+        hero_secondary_cta_url: '#games',
         trust_enabled: false,
         featured_enabled: false,
         partner_enabled: false,

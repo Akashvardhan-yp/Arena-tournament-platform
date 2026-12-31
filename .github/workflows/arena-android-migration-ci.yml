@@ -299,6 +299,35 @@ jobs:
           print(f"Verified FLAG_SECURE in {p}.")
           PY
 
+      - name: Pin AndroidX Core to the Capacitor-compatible API 36 release
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          root = Path("android")
+          build = root / "build.gradle"
+          if not build.is_file():
+              raise SystemExit("Android root build.gradle is missing.")
+          source = build.read_text()
+          marker = "// ARENA_ANDROIDX_CORE_COMPATIBILITY"
+          block = """
+          // ARENA_ANDROIDX_CORE_COMPATIBILITY
+          allprojects {
+              configurations.configureEach {
+                  resolutionStrategy.force(
+                      "androidx.core:core:1.16.0",
+                      "androidx.core:core-ktx:1.16.0"
+                  )
+              }
+          }
+          """
+          if marker not in source:
+              build.write_text(source.rstrip() + "\\n\\n" + block.lstrip())
+          check = build.read_text()
+          if marker not in check or "androidx.core:core:1.16.0" not in check:
+              raise SystemExit("AndroidX Core compatibility pin was not applied.")
+          print("Pinned AndroidX Core to 1.16.0; AGP 8.9.1/API 36 remains compatible.")
+          PY
       - name: Assemble debug APK
         working-directory: arena-firebase/android
         run: |

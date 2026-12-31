@@ -31,6 +31,9 @@ final class PublicWebsiteContentPolicy
             static fn (array $row): bool =>
                 (int) ($row['entry_fee_paise'] ?? 0) === 0
                 && (int) ($row['prize_pool_paise'] ?? 0) === 0
+                && (int) ($row['entry_coins'] ?? 0) === 0
+                && (int) ($row['per_kill_amount_paise'] ?? 0) === 0
+                && (int) ($row['is_sunday_special'] ?? 0) === 0
         ));
 
         $payload['tournament_categories'] = array_map(
@@ -53,6 +56,9 @@ final class PublicWebsiteContentPolicy
             && (int) ($featured['id'] ?? 0) > 0
             && (int) ($featured['entry_fee_paise'] ?? 0) === 0
             && (int) ($featured['prize_pool_paise'] ?? 0) === 0
+            && (int) ($featured['entry_coins'] ?? 0) === 0
+            && (int) ($featured['per_kill_amount_paise'] ?? 0) === 0
+            && (int) ($featured['is_sunday_special'] ?? 0) === 0
                 ? array_merge($featured, [
                     'entry_fee' => 'Free',
                     'prize_pool' => 'Non-cash participation points',

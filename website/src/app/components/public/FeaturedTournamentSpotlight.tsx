@@ -7,9 +7,10 @@ import type { FeaturedTournament } from '@/app/lib/types';
 
 type FeaturedTournamentSpotlightProps = {
   featured: FeaturedTournament | null;
+  downloadAvailable?: boolean;
 };
 
-function FeaturedTournamentSpotlight({ featured }: FeaturedTournamentSpotlightProps) {
+function FeaturedTournamentSpotlight({ featured, downloadAvailable = false }: FeaturedTournamentSpotlightProps) {
   if (!featured) return null;
 
   const percent = featured.players_capacity > 0 ? Math.min(100, Math.round((featured.players_joined / featured.players_capacity) * 100)) : 0;
@@ -39,12 +40,18 @@ function FeaturedTournamentSpotlight({ featured }: FeaturedTournamentSpotlightPr
               </div>
             </div>
 
-            <Button asChild size="lg" className="mt-6 bg-white text-fuchsia-700 hover:bg-white/90">
-              <a href="#download">
-                <Trophy className="mr-2 h-4 w-4" />
-                Download app to participate
-              </a>
-            </Button>
+            {downloadAvailable ? (
+              <Button asChild size="lg" className="mt-6 bg-white text-fuchsia-700 hover:bg-white/90">
+                <a href="#download">
+                  <Trophy className="mr-2 h-4 w-4" />
+                  Download app to participate
+                </a>
+              </Button>
+            ) : (
+              <Button size="lg" disabled className="mt-6 bg-white text-fuchsia-700 opacity-70">
+                App release in preparation
+              </Button>
+            )}
           </div>
 
           <div className="rounded-2xl bg-white/10 p-6 backdrop-blur">

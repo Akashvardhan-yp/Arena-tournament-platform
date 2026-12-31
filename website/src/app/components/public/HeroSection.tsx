@@ -6,16 +6,17 @@ type HeroSectionProps = {
   settings: SiteSettings | null;
   downloadUrl?: string;
   downloadVersion?: string;
+  downloadAvailable?: boolean;
 };
 
-function HeroSection({ settings, downloadUrl, downloadVersion }: HeroSectionProps) {
+function HeroSection({ settings, downloadUrl, downloadVersion, downloadAvailable = false }: HeroSectionProps) {
   const headline = settings?.hero_headline ?? 'The Most Trusted Tournament Platform';
   const subtext =
     settings?.hero_subtext ??
     'Discover community tournaments, published schedules and match updates. Create your Arena League account to participate in free-entry events.';
   const primaryLabel = settings?.hero_primary_cta_label ?? 'Download Now';
   const primaryUrl = downloadUrl ?? settings?.hero_primary_cta_url ?? '#download';
-  const isFile = !primaryUrl.startsWith('#');
+  const isFile = downloadAvailable && !primaryUrl.startsWith('#');
   const secondaryLabel = settings?.hero_secondary_cta_label ?? 'View Tournaments';
   const secondaryUrl = settings?.hero_secondary_cta_url ?? '#tournaments';
 
@@ -35,12 +36,19 @@ function HeroSection({ settings, downloadUrl, downloadVersion }: HeroSectionProp
         <p className="mt-5 max-w-xl text-base text-neutral-500 sm:text-lg">{subtext}</p>
 
         <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-          <Button asChild size="lg" className="gap-2 bg-brand-gradient px-6 text-white shadow-brand hover:opacity-90">
-            <a href={primaryUrl} {...(isFile ? { download: '' } : {})}>
+          {isFile ? (
+            <Button asChild size="lg" className="gap-2 bg-brand-gradient px-6 text-white shadow-brand hover:opacity-90">
+              <a href={primaryUrl} download="">
+                <Download className="h-4 w-4" />
+                {primaryLabel}
+              </a>
+            </Button>
+          ) : (
+            <Button size="lg" disabled className="gap-2 bg-brand-gradient px-6 text-white opacity-70 shadow-brand">
               <Download className="h-4 w-4" />
-              {primaryLabel}
-            </a>
-          </Button>
+              APK release in preparation
+            </Button>
+          )}
           <Button asChild size="lg" variant="outline" className="gap-2 border-fuchsia-200 px-6 text-fuchsia-700 hover:bg-fuchsia-50">
             <a href={secondaryUrl}>{secondaryLabel}</a>
           </Button>

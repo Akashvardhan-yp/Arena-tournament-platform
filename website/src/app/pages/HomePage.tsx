@@ -64,9 +64,9 @@ function HomePage() {
 
   return (
     <div className="min-h-screen bg-white">
-      <SiteHeader siteName={settings?.site_name} downloadUrl={download.url} />
+      <SiteHeader siteName={settings?.site_name} downloadUrl={download.url} downloadAvailable={download.available} />
 
-      <HeroSection settings={settings} downloadUrl={download.url} downloadVersion={download.version} />
+      <HeroSection settings={settings} downloadUrl={download.url} downloadVersion={download.version} downloadAvailable={download.available} />
 
       <PlatformGuideSection />
 

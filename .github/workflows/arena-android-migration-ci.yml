@@ -114,7 +114,7 @@ jobs:
       - name: Generate Capacitor Android project
         run: npx cap add android
 
-      - name: Install Android SDK 35 for Capacitor 6
+      - name: Install Android SDK 36 for AndroidX dependencies
         run: |
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
@@ -130,7 +130,7 @@ jobs:
             echo "Android SDK license acceptance failed with status $LICENSE_STATUS"
             exit "$LICENSE_STATUS"
           fi
-          "$SDKMANAGER" --install "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
       - name: Pin generated Android compile/target SDK
         run: |
           python3 - <<'PY'

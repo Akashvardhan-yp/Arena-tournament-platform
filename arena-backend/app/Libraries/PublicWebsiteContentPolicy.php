@@ -17,7 +17,7 @@ final class PublicWebsiteContentPolicy
         }
 
         $site = is_array($payload['site'] ?? null) ? $payload['site'] : [];
-        $site['site_name'] = $site['site_name'] ?: 'Arena League';
+        $site['site_name'] = ($site['site_name'] ?? '') ?: 'Arena League';
         $site['hero_headline'] = 'Play. Compete. Grow.';
         $site['hero_subtext'] = 'Discover community tournaments, published schedules and match updates. Create your Arena League account to participate in free-entry events.';
         $site['trust_enabled'] = false;

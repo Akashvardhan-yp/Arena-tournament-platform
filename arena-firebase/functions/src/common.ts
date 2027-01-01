@@ -18,6 +18,20 @@ export const stablePlayerId = (uid: string) => {
 };
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
+/**
+ * Server-side kill switch for all new real-money operations.
+ * Missing configuration is treated as disabled (fail closed).
+ */
+export async function requireMoneyFeaturesEnabled() {
+  const gate = await db.doc('settings/money_feature_gate').get();
+  if (gate.data()?.enabled !== true) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Real-money features are currently disabled. Complete the required compliance review before activation.',
+    );
+  }
+}
+
 // ---------- Admin-managed economy (every charge / reward lives here) ----------
 export type Economy = {
   deposit_fee_percent: number; withdrawal_fee_percent: number; transfer_fee_percent: number;

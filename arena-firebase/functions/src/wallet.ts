@@ -313,6 +313,8 @@ export const gatewayWebhook = onRequest(async (req, res) => {
 
 // ---------------------------------------------------------------- withdrawals (WINNINGS ONLY)
 export const requestWithdrawal = onCall(async req => {
+  throw new HttpsError('failed-precondition',
+    'Cash withdrawals are not available. Winners must use the Arena League prize-claim process.');
   const { email, uid } = requireAuth(req);
   const eco = await getEconomy();
   const p = await myPlayer(email);
@@ -377,8 +379,12 @@ export const cancelWithdrawal = onCall(async req => {
 
 export const reviewWithdrawal = onCall(async req => {
   const { email } = await requirePermission(req, 'wallet_approvals');
-  const ref = db.doc(`wallet_transactions/${Number(req.data?.id)}`);
   const approve = req.data?.status === 'approved';
+  if (approve) {
+    throw new HttpsError('failed-precondition',
+      'Cash withdrawals are disabled. Fulfil physical and in-game rewards through prize claims.');
+  }
+  const ref = db.doc(`wallet_transactions/${Number(req.data?.id)}`);
   await db.runTransaction(async tx => {
     const s = await tx.get(ref); const d: any = s.data();
     if (!d || d.type !== 'withdrawal' || d.status !== 'pending') throw new HttpsError('failed-precondition', 'Not pending');

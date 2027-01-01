@@ -140,11 +140,43 @@ export const deletePaymentGatewaySetting = onCall(async req => {
   return { ok: true };
 });
 
+/**
+ * Explicit activation gate. Enabling requires an administrator to attest that
+ * qualified review for the exact product model has been completed and record
+ * the supporting reference. This is an audit control, not legal verification.
+ */
+export const setMoneyFeatureGate = onCall(async req => {
+  const { email } = requireAdmin(req);
+  const enabled = req.data?.enabled === true;
+  const approvalReference = String(req.data?.approvalReference || '').trim().slice(0, 160);
+  const confirmLegalReview = req.data?.confirmLegalReview === true;
+  if (enabled && (!confirmLegalReview || approvalReference.length < 8)) {
+    throw new HttpsError('failed-precondition',
+      'Before activation, confirm the legal review and enter its document/reference number.');
+  }
+  await db.doc('settings/money_feature_gate').set({
+    id: 'money_feature_gate',
+    enabled,
+    approval_reference: enabled ? approvalReference : null,
+    updated_by: email,
+    updated_at: now(),
+  }, { merge: true });
+  if (!enabled) {
+    await db.doc('settings/deposit_mode').set({
+      id: 'deposit_mode', deposit_mode: 'disabled', updated_by: email, updated_at: now(),
+    }, { merge: true });
+  }
+  return { ok: true, enabled };
+});
+
 export const updateDepositMode = onCall(async req => {
   const { email } = requireAdmin(req);
   const mode = String(req.data?.depositMode || '');
   if (!['manual_upi', 'gateway', 'both', 'disabled'].includes(mode)) {
     throw new HttpsError('invalid-argument', 'Choose Manual UPI, Gateway, Both, or Disabled.');
+  }
+  if (mode !== 'disabled' && (await db.doc('settings/money_feature_gate').get()).data()?.enabled !== true) {
+    throw new HttpsError('failed-precondition', 'Complete the compliance review and activate the real-money feature gate first.');
   }
   if (mode === 'manual_upi' || mode === 'both') {
     const upi = await db.collection('upi_payment_settings').where('is_active', '==', true).limit(1).get();

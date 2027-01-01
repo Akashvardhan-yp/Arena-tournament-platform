@@ -331,8 +331,10 @@ export const cancelWithdrawal = onCall(async req => {
     const s = await tx.get(ref); const d: any = s.data();
     if (!d || d.player_id !== p.id || d.type !== 'withdrawal' || d.status !== 'pending') throw new HttpsError('failed-precondition', 'Cannot cancel');
     if (d.cancellable_until && d.cancellable_until < now()) throw new HttpsError('failed-precondition', 'Cancel window has passed');
+    const amount = Number(d.amount);
+    if (!Number.isFinite(amount) || amount <= 0) throw new HttpsError('failed-precondition', 'Withdrawal amount is invalid; contact support.');
     const w = await tx.get(walletRef(p.id));
-    tx.set(walletRef(p.id), { winnings: round2(readBuckets(w.data()).winnings + d.amount), updated_at: now() }, { merge: true });
+    tx.set(walletRef(p.id), { winnings: round2(readBuckets(w.data()).winnings + amount), updated_at: now() }, { merge: true });
     tx.update(ref, { status: 'cancelled', updated_at: now() });
   });
   return { ok: true };
@@ -345,21 +347,30 @@ export const reviewWithdrawal = onCall(async req => {
   }
   const id = Number(req.data?.id);
   if (!Number.isSafeInteger(id) || id <= 0) throw new HttpsError('invalid-argument', 'Invalid withdrawal request.');
-  const approve = false;
-  if (approve) {
-    throw new HttpsError('failed-precondition',
-      'Cash withdrawals are disabled. Fulfil physical and in-game rewards through prize claims.');
-  }
   const ref = db.doc(`wallet_transactions/${id}`);
   await db.runTransaction(async tx => {
-    const s = await tx.get(ref); const d: any = s.data();
-    if (!d || d.type !== 'withdrawal' || d.status !== 'pending') throw new HttpsError('failed-precondition', 'Not pending');
-    if (!approve) {
-      const w = await tx.get(walletRef(d.player_id));
-      tx.set(walletRef(d.player_id), { winnings: round2(readBuckets(w.data()).winnings + d.amount), updated_at: now() }, { merge: true });
+    const s = await tx.get(ref);
+    const d: any = s.data();
+    if (!d || d.type !== 'withdrawal' || d.status !== 'pending') {
+      throw new HttpsError('failed-precondition', 'Not pending');
     }
-    tx.update(ref, { status: approve ? 'approved' : 'rejected', reviewed_by: email, redeem_code: req.data?.redeemCode || d.redeem_code || null, updated_at: now() });
-    notifyInTx(tx, d.player_id, approve ? 'Withdrawal approved' : 'Withdrawal rejected', `Your withdrawal of ₹${d.amount} was ${approve ? 'approved' : 'rejected and returned to winnings'}.`, approve ? 'success' : 'warning');
+    const amount = Number(d.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new HttpsError('failed-precondition', 'Legacy withdrawal amount is invalid; contact support for manual reconciliation.');
+    }
+    const wallet = await tx.get(walletRef(d.player_id));
+    tx.set(walletRef(d.player_id), {
+      winnings: round2(readBuckets(wallet.data()).winnings + amount),
+      updated_at: now(),
+    }, { merge: true });
+    tx.update(ref, { status: 'rejected', reviewed_by: email, updated_at: now() });
+    notifyInTx(
+      tx,
+      d.player_id,
+      'Withdrawal rejected',
+      `Your cash withdrawal request of ₹${amount} was rejected and returned to winnings.`,
+      'warning',
+    );
   });
   return { ok: true };
 });

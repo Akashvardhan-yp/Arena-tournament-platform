@@ -10,6 +10,7 @@ import loadMessagesByConversation from '@/actions/loadMessagesByConversation';
 import sendPlayerMessage from '@/actions/sendPlayerMessage';
 import escalateConversation from '@/actions/escalateConversation';
 import markConversationReadByPlayer from '@/actions/markConversationReadByPlayer';
+import reopenConversationToBot from '@/actions/reopenConversationToBot';
 import ChatBubble from '@/app/components/ChatBubble';
 import ChatComposer from '@/app/components/ChatComposer';
 import QuickReplyMenu from '@/app/components/QuickReplyMenu';
@@ -61,6 +62,7 @@ export default function Support() {
   const [sendMessage] = useMutateAction(sendPlayerMessage);
   const [escalate, escalating] = useMutateAction(escalateConversation);
   const [markRead] = useMutateAction(markConversationReadByPlayer);
+  const [reopenConversation, reopening] = useMutateAction(reopenConversationToBot);
 
   const [menuStage, setMenuStage] = useState<'main' | 'hidden'>('main');
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -134,6 +136,19 @@ export default function Support() {
     } finally { setSending(false); }
   };
 
+  const handleReopen = async () => {
+    if (!conversation || reopening) return;
+    setActionError('');
+    try {
+      await reopenConversation({ conversationId: conversation.id });
+      greetedConversation.current = null;
+      await Promise.all([refreshConversation(), refreshMessages()]);
+    } catch (err) {
+      console.error('Support conversation reopen failed:', err);
+      setActionError('We could not reopen this conversation. Please try again.');
+    }
+  };
+
   const handleSendLive = async (text: string) => {
     if (!conversation || sending) return;
     setSending(true); setActionError('');
@@ -196,9 +211,13 @@ export default function Support() {
           <QuickReplyMenu faqItems={faqItems ?? []} onSelectFaq={handleSelectFaq} onEscalate={handleEscalate} disabled={escalating || sending || faqLoading} />
         )}
         {isResolved && (
-          <p className="px-1 py-2 text-center text-xs text-muted-foreground">
-            This conversation has been marked as resolved.
-          </p>
+          <div className="flex flex-col items-center gap-2 px-1 py-3 text-center">
+            <p className="text-xs text-muted-foreground">This conversation has been marked as resolved.</p>
+            <Button size="sm" variant="outline" onClick={handleReopen} disabled={reopening}>
+              {reopening ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+              Start a new support conversation
+            </Button>
+          </div>
         )}
       </div>
 

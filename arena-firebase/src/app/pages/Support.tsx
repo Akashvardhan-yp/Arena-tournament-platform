@@ -149,6 +149,14 @@ export default function Support() {
 
   const showMenu = !isLive && !isResolved;
 
+  const retryStartConversation = async () => {
+    if (!profile || initializing) return;
+    setInitializing(true); setActionError(''); attemptedCreate.current = true;
+    try { await createConversation({ playerId: profile.id }); await refreshConversation(); }
+    catch (err) { console.error('Support conversation retry failed:', err); attemptedCreate.current = false; setActionError('We could not open support. Please check your connection and try again.'); }
+    finally { setInitializing(false); }
+  };
+
   return (
     <div className="flex h-screen flex-col bg-muted/30 md:h-full">
       <header className="flex items-center gap-3 border-b border-border bg-white px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))]">
@@ -174,9 +182,9 @@ export default function Support() {
       </header>
 
       <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
-        {actionError && <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span className="flex-1">{actionError}</span><button type="button" className="underline" onClick={() => { setActionError(''); refreshConversation(); refreshMessages(); refreshFaq(); }}>Retry</button></div>}
+        {actionError && <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span className="flex-1">{actionError}</span><button type="button" className="underline" onClick={() => { setActionError(''); if (!conversation && profile) void retryStartConversation(); else { void refreshConversation(); void refreshMessages(); void refreshFaq(); } }}>Retry</button></div>}
         {faqError && <div role="alert" className="rounded-lg border border-border bg-white p-3 text-xs text-muted-foreground">Support topics could not be loaded. <button type="button" className="ml-1 inline-flex items-center gap-1 underline" onClick={() => refreshFaq()}><RefreshCw className="h-3 w-3" />Retry</button></div>}
-        {(!conversation || initializing) && (
+        {(!conversation && initializing) && (
           <div className="flex h-full items-center justify-center text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />
           </div>
@@ -195,7 +203,7 @@ export default function Support() {
       </div>
 
       {isLive ? (
-        <ChatComposer onSend={handleSendLive} placeholder="Message Arena League Support..." />
+        <ChatComposer onSend={handleSendLive} disabled={sending} placeholder="Message Arena League Support..." />
       ) : (
         !isResolved && (
           <div className="border-t border-border bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-xs text-muted-foreground">

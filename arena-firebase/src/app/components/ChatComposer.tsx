@@ -25,7 +25,7 @@ export default function ChatComposer({
     } catch (error) {
       // Preserve the draft so a transient network or permission failure does not erase it.
       setValue(current => current ? current : trimmed);
-      throw error;
+      console.error('Support composer send failed:', error);
     } finally {
       setSending(false);
     }

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useUser, useLoadAction, useMutateAction } from '@arena/firebase-data';
-import { ChevronLeft, LayoutList, Loader2 } from 'lucide-react';
+import { AlertCircle, ChevronLeft, LayoutList, Loader2, RefreshCw } from 'lucide-react';
 import { useCurrentPlayer } from '@/app/lib/useCurrentPlayer';
 import loadActiveFaqItems from '@/actions/loadActiveFaqItems';
 import loadMyConversation from '@/actions/loadMyConversation';
@@ -23,7 +23,7 @@ export default function Support() {
   const user = useUser();
   const [profile] = useCurrentPlayer(user?.email ?? '', user?.name ?? '');
 
-  const [faqItems]: [SupportFaqItem[], boolean, Error | null, () => Promise<void>] = useLoadAction(
+  const [faqItems, faqLoading, faqError, refreshFaq]: [SupportFaqItem[], boolean, Error | null, () => Promise<void>] = useLoadAction(
     loadActiveFaqItems,
     [],
     {},
@@ -34,6 +34,9 @@ export default function Support() {
   const [createConversation] = useMutateAction(createMyConversation);
   const [initializing, setInitializing] = useState(false);
   const attemptedCreate = useRef(false);
+  const greetedConversation = useRef<number | null>(null);
+  const [actionError, setActionError] = useState('');
+  const [sending, setSending] = useState(false);
 
   const conversation = conversationRows?.[0] ?? null;
 
@@ -43,7 +46,11 @@ export default function Support() {
       setInitializing(true);
       createConversation({ playerId: profile.id })
         .then(() => refreshConversation())
-        .catch(err => console.error('Failed to start conversation:', err))
+        .catch(err => {
+          console.error('Failed to start conversation:', err);
+          attemptedCreate.current = false;
+          setActionError('We could not open support right now. Check your connection and try again.');
+        })
         .finally(() => setInitializing(false));
     }
   }, [profile, conversation, createConversation, refreshConversation]);
@@ -81,14 +88,19 @@ export default function Support() {
   const hasGreeted = useMemo(() => (messages ?? []).some(m => m.sender_type === 'bot' || m.sender_type === 'player'), [messages]);
 
   useEffect(() => {
-    if (conversation && (messages ?? []).length === 0) {
+    if (conversation && (messages ?? []).length === 0 && greetedConversation.current !== conversation.id) {
+      greetedConversation.current = conversation.id;
       const name = profile?.username || user?.name || 'there';
       sendMessage({
         conversationId: conversation.id,
         senderType: 'bot',
-        senderLabel: 'Support Bot',
-        body: `Hi ${name}! 👋 I'm your support assistant. Choose a topic below, or talk to a human if you need more help.`,
-      }).then(() => refreshMessages());
+        senderLabel: 'Arena League Support Team',
+        body: `Hi ${name}! 👋 Welcome to Arena League Support. Choose a topic below, or request a support team member if you need more help.`,
+      }).then(() => refreshMessages()).catch(err => {
+        greetedConversation.current = null;
+        console.error('Failed to send support greeting:', err);
+        setActionError('Support could not send its welcome message. Please retry.');
+      });
     }
   }, [conversation?.id, messages?.length]);
 
@@ -96,37 +108,43 @@ export default function Support() {
   const isResolved = conversation?.status === 'resolved';
 
   const handleSelectFaq = async (item: SupportFaqItem) => {
-    if (!conversation) return;
-    await sendMessage({ conversationId: conversation.id, senderType: 'player', senderLabel: profile?.username, body: item.question });
-    await sendMessage({ conversationId: conversation.id, senderType: 'bot', senderLabel: 'Support Bot', body: item.answer });
-    refreshMessages();
-    refreshConversation();
+    if (!conversation || sending) return;
+    setSending(true); setActionError('');
+    try {
+      await sendMessage({ conversationId: conversation.id, senderType: 'player', senderLabel: profile?.username, body: item.question });
+      await sendMessage({ conversationId: conversation.id, senderType: 'bot', senderLabel: 'Arena League Support Team', body: item.answer });
+      await Promise.all([refreshMessages(), refreshConversation()]);
+    } catch (err) {
+      console.error('Support FAQ interaction failed:', err);
+      setActionError('Your message could not be sent. Please check your connection and try again.');
+    } finally { setSending(false); }
   };
 
   const handleEscalate = async () => {
-    if (!conversation) return;
-    await sendMessage({
-      conversationId: conversation.id,
-      senderType: 'player',
-      senderLabel: profile?.username,
-      body: 'I would like to talk to a human agent.',
-    });
-    await escalate({ conversationId: conversation.id });
-    await sendMessage({
-      conversationId: conversation.id,
-      senderType: 'bot',
-      senderLabel: 'Support Bot',
-      body: 'Your request was sent to our support team. An agent will reply here shortly.',
-    });
-    refreshMessages();
-    refreshConversation();
+    if (!conversation || sending || escalating) return;
+    setSending(true); setActionError('');
+    try {
+      await sendMessage({ conversationId: conversation.id, senderType: 'player', senderLabel: profile?.username, body: 'I would like to talk to a human agent.' });
+      await escalate({ conversationId: conversation.id });
+      await sendMessage({ conversationId: conversation.id, senderType: 'bot', senderLabel: 'Arena League Support Team', body: 'Your request has been sent to the Arena League Support Team. A team member will reply in this chat.' });
+      await Promise.all([refreshMessages(), refreshConversation()]);
+    } catch (err) {
+      console.error('Support escalation failed:', err);
+      setActionError('We could not send your request to a support team member. Please try again.');
+    } finally { setSending(false); }
   };
 
   const handleSendLive = async (text: string) => {
-    if (!conversation) return;
-    await sendMessage({ conversationId: conversation.id, senderType: 'player', senderLabel: profile?.username, body: text });
-    refreshMessages();
-    refreshConversation();
+    if (!conversation || sending) return;
+    setSending(true); setActionError('');
+    try {
+      await sendMessage({ conversationId: conversation.id, senderType: 'player', senderLabel: profile?.username, body: text });
+      await Promise.all([refreshMessages(), refreshConversation()]);
+    } catch (err) {
+      console.error('Support message failed:', err);
+      setActionError('Your message was not sent. Please try again.');
+      throw err;
+    } finally { setSending(false); }
   };
 
   const showMenu = !isLive && !isResolved;
@@ -156,6 +174,8 @@ export default function Support() {
       </header>
 
       <div ref={scrollRef} className="flex-1 space-y-3 overflow-y-auto px-4 py-4">
+        {actionError && <div role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3 text-xs text-destructive"><AlertCircle className="mt-0.5 h-4 w-4 shrink-0" /><span className="flex-1">{actionError}</span><button type="button" className="underline" onClick={() => { setActionError(''); refreshConversation(); refreshMessages(); refreshFaq(); }}>Retry</button></div>}
+        {faqError && <div role="alert" className="rounded-lg border border-border bg-white p-3 text-xs text-muted-foreground">Support topics could not be loaded. <button type="button" className="ml-1 inline-flex items-center gap-1 underline" onClick={() => refreshFaq()}><RefreshCw className="h-3 w-3" />Retry</button></div>}
         {(!conversation || initializing) && (
           <div className="flex h-full items-center justify-center text-muted-foreground">
             <Loader2 className="h-5 w-5 animate-spin" />
@@ -165,7 +185,7 @@ export default function Support() {
           <ChatBubble key={m.id} body={m.body} senderType={m.sender_type} senderLabel={m.sender_label} createdAt={m.created_at} />
         ))}
         {conversation && hasGreeted && showMenu && menuStage === 'main' && (
-          <QuickReplyMenu faqItems={faqItems ?? []} onSelectFaq={handleSelectFaq} onEscalate={handleEscalate} disabled={escalating} />
+          <QuickReplyMenu faqItems={faqItems ?? []} onSelectFaq={handleSelectFaq} onEscalate={handleEscalate} disabled={escalating || sending || faqLoading} />
         )}
         {isResolved && (
           <p className="px-1 py-2 text-center text-xs text-muted-foreground">
@@ -175,7 +195,7 @@ export default function Support() {
       </div>
 
       {isLive ? (
-        <ChatComposer onSend={handleSendLive} placeholder="Message support..." />
+        <ChatComposer onSend={handleSendLive} placeholder="Message Arena League Support..." />
       ) : (
         !isResolved && (
           <div className="border-t border-border bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-center text-xs text-muted-foreground">

@@ -141,32 +141,36 @@ export const deletePaymentGatewaySetting = onCall(async req => {
 });
 
 /**
- * Explicit activation gate. Enabling requires an administrator to attest that
- * qualified review for the exact product model has been completed and record
- * the supporting reference. This is an audit control, not legal verification.
+ * Fail-closed control: administrators may disable money features, but this
+ * callable cannot enable them. A document/reference entered by an app user is
+ * not authoritative legal approval. Enabling requires a separately reviewed
+ * release and a controlled server-side configuration change.
  */
 export const setMoneyFeatureGate = onCall(async req => {
   const { email } = requireAdmin(req);
-  const enabled = req.data?.enabled === true;
-  const approvalReference = String(req.data?.approvalReference || '').trim().slice(0, 160);
-  const confirmLegalReview = req.data?.confirmLegalReview === true;
-  if (enabled && (!confirmLegalReview || approvalReference.length < 8)) {
-    throw new HttpsError('failed-precondition',
-      'Before activation, confirm the legal review and enter its document/reference number.');
+  if (req.data?.enabled === true) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Money features cannot be enabled from the app. Activation requires a separately reviewed release and controlled server-side approval.',
+    );
   }
-  await db.doc('settings/money_feature_gate').set({
-    id: 'money_feature_gate',
-    enabled,
-    approval_reference: enabled ? approvalReference : null,
-    updated_by: email,
-    updated_at: now(),
-  }, { merge: true });
-  if (!enabled) {
-    await db.doc('settings/deposit_mode').set({
-      id: 'deposit_mode', deposit_mode: 'disabled', updated_by: email, updated_at: now(),
+  const stamp = now();
+  await db.runTransaction(async tx => {
+    tx.set(db.doc('settings/money_feature_gate'), {
+      id: 'money_feature_gate',
+      enabled: false,
+      approval_reference: null,
+      updated_by: email,
+      updated_at: stamp,
     }, { merge: true });
-  }
-  return { ok: true, enabled };
+    tx.set(db.doc('settings/deposit_mode'), {
+      id: 'deposit_mode',
+      deposit_mode: 'disabled',
+      updated_by: email,
+      updated_at: stamp,
+    }, { merge: true });
+  });
+  return { ok: true, enabled: false };
 });
 
 export const updateDepositMode = onCall(async req => {
@@ -176,7 +180,7 @@ export const updateDepositMode = onCall(async req => {
     throw new HttpsError('invalid-argument', 'Choose Manual UPI, Gateway, Both, or Disabled.');
   }
   if (mode !== 'disabled' && (await db.doc('settings/money_feature_gate').get()).data()?.enabled !== true) {
-    throw new HttpsError('failed-precondition', 'Complete the compliance review and activate the real-money feature gate first.');
+    throw new HttpsError('failed-precondition', 'Deposits remain disabled. A separately reviewed release and controlled server-side approval are required before activation.');
   }
   if (mode === 'manual_upi' || mode === 'both') {
     const upi = await db.collection('upi_payment_settings').where('is_active', '==', true).limit(1).get();

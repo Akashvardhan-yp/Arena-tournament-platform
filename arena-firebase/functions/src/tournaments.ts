@@ -10,8 +10,8 @@ import {
 
 /** Server-side five-minute holds for paid tournament slots (client rules only permit free holds). */
 export const holdPaidTournamentSlots = onCall(async req => {
-  await requireMoneyFeaturesEnabled();
   const { email, uid } = requireAuth(req);
+  await requireMoneyFeaturesEnabled();
   const player = await myPlayer(email);
   if (player.status !== 'active' || (player.uid && player.uid !== uid)) {
     throw new HttpsError('permission-denied', 'An active player profile is required.');
@@ -76,8 +76,8 @@ export const holdPaidTournamentSlots = onCall(async req => {
 });
 
 export const bookPaidTournamentSlot = onCall(async req => {
-  await requireMoneyFeaturesEnabled();
   const { email, uid } = requireAuth(req);
+  await requireMoneyFeaturesEnabled();
   const player = await myPlayer(email);
   if (player.status !== 'active' || (player.uid && player.uid !== uid)) {
     throw new HttpsError('permission-denied', 'An active player profile is required.');

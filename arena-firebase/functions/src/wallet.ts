@@ -10,8 +10,8 @@ import { createGatewayOrder } from './gateways';
 // bucket and transaction ledger are updated atomically; the receipt reference
 // prevents the same cash collection from being credited twice.
 export const recordCashDeposit = onCall(async req => {
-  await requireMoneyFeaturesEnabled();
   const { email } = await requirePermission(req, 'wallet_approvals');
+  await requireMoneyFeaturesEnabled();
   const playerEmail = String(req.data?.playerEmail || '').trim().toLowerCase();
   const reference = String(req.data?.reference || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 64);
   const amount = round2(Number(req.data?.amount));
@@ -143,8 +143,8 @@ export const createProfile = onCall(async req => {
 // Two methods are kept: 'manual_upi' (player pays admin UPI, enters UTR, admin approves)
 // and 'gateway' (any gateway the admin configured; credited only by verified webhook).
 export const submitDeposit = onCall(async req => {
-  await requireMoneyFeaturesEnabled();
   const { email, uid } = requireAuth(req);
+  await requireMoneyFeaturesEnabled();
   const eco = await getEconomy();
   const p = await myPlayer(email);
   if (p.uid && p.uid !== uid) throw new HttpsError('permission-denied', 'Player profile does not belong to this account.');
@@ -313,6 +313,7 @@ export const gatewayWebhook = onRequest(async (req, res) => {
 
 // ---------------------------------------------------------------- withdrawals (WINNINGS ONLY)
 export const requestWithdrawal = onCall(async req => {
+  requireAuth(req);
   throw new HttpsError('failed-precondition',
     'Cash withdrawals are not available. Winners must use the Arena League prize-claim process.');
   const { email, uid } = requireAuth(req);

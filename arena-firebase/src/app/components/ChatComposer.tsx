@@ -22,6 +22,10 @@ export default function ChatComposer({
     setValue('');
     try {
       await onSend(trimmed);
+    } catch (error) {
+      // Preserve the draft so a transient network or permission failure does not erase it.
+      setValue(current => current ? current : trimmed);
+      throw error;
     } finally {
       setSending(false);
     }

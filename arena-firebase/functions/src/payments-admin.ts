@@ -140,11 +140,47 @@ export const deletePaymentGatewaySetting = onCall(async req => {
   return { ok: true };
 });
 
+/**
+ * Fail-closed control: administrators may disable money features, but this
+ * callable cannot enable them. A document/reference entered by an app user is
+ * not authoritative legal approval. Enabling requires a separately reviewed
+ * release and a controlled server-side configuration change.
+ */
+export const setMoneyFeatureGate = onCall(async req => {
+  const { email } = requireAdmin(req);
+  if (req.data?.enabled === true) {
+    throw new HttpsError(
+      'failed-precondition',
+      'Money features cannot be enabled from the app. Activation requires a separately reviewed release and controlled server-side approval.',
+    );
+  }
+  const stamp = now();
+  await db.runTransaction(async tx => {
+    tx.set(db.doc('settings/money_feature_gate'), {
+      id: 'money_feature_gate',
+      enabled: false,
+      approval_reference: null,
+      updated_by: email,
+      updated_at: stamp,
+    }, { merge: true });
+    tx.set(db.doc('settings/deposit_mode'), {
+      id: 'deposit_mode',
+      deposit_mode: 'disabled',
+      updated_by: email,
+      updated_at: stamp,
+    }, { merge: true });
+  });
+  return { ok: true, enabled: false };
+});
+
 export const updateDepositMode = onCall(async req => {
   const { email } = requireAdmin(req);
   const mode = String(req.data?.depositMode || '');
   if (!['manual_upi', 'gateway', 'both', 'disabled'].includes(mode)) {
     throw new HttpsError('invalid-argument', 'Choose Manual UPI, Gateway, Both, or Disabled.');
+  }
+  if (mode !== 'disabled' && (await db.doc('settings/money_feature_gate').get()).data()?.enabled !== true) {
+    throw new HttpsError('failed-precondition', 'Deposits remain disabled. A separately reviewed release and controlled server-side approval are required before activation.');
   }
   if (mode === 'manual_upi' || mode === 'both') {
     const upi = await db.collection('upi_payment_settings').where('is_active', '==', true).limit(1).get();

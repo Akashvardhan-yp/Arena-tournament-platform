@@ -2,7 +2,7 @@ import { onCall } from 'firebase-functions/v2/https';
 import { Timestamp } from 'firebase-admin/firestore';
 import {
   db, HttpsError, now, newId, round2, requireAuth, requireAdmin, requireAnyPermission, myPlayer,
-  walletRef, readBuckets, debitForEntryInTx, notifyInTx, getEconomy,
+  walletRef, readBuckets, debitForEntryInTx, notifyInTx, getEconomy, requireMoneyFeaturesEnabled,
 } from './common';
 
 // Paid tournament entries are settled only on the server. The deterministic
@@ -11,6 +11,7 @@ import {
 /** Server-side five-minute holds for paid tournament slots (client rules only permit free holds). */
 export const holdPaidTournamentSlots = onCall(async req => {
   const { email, uid } = requireAuth(req);
+  await requireMoneyFeaturesEnabled();
   const player = await myPlayer(email);
   if (player.status !== 'active' || (player.uid && player.uid !== uid)) {
     throw new HttpsError('permission-denied', 'An active player profile is required.');
@@ -76,6 +77,7 @@ export const holdPaidTournamentSlots = onCall(async req => {
 
 export const bookPaidTournamentSlot = onCall(async req => {
   const { email, uid } = requireAuth(req);
+  await requireMoneyFeaturesEnabled();
   const player = await myPlayer(email);
   if (player.status !== 'active' || (player.uid && player.uid !== uid)) {
     throw new HttpsError('permission-denied', 'An active player profile is required.');

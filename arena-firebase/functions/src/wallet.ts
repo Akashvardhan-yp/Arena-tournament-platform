@@ -2,7 +2,7 @@ import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { createHmac, timingSafeEqual } from 'crypto';
 import {
   db, HttpsError, now, newId, stablePlayerId, round2, getEconomy, requireAuth, requireAdmin, requirePermission, myPlayer,
-  walletRef, readBuckets, creditInTx, bumpInTx, notifyInTx,
+  walletRef, readBuckets, creditInTx, bumpInTx, notifyInTx, requireMoneyFeaturesEnabled,
 } from './common';
 import { createGatewayOrder } from './gateways';
 
@@ -11,6 +11,7 @@ import { createGatewayOrder } from './gateways';
 // prevents the same cash collection from being credited twice.
 export const recordCashDeposit = onCall(async req => {
   const { email } = await requirePermission(req, 'wallet_approvals');
+  await requireMoneyFeaturesEnabled();
   const playerEmail = String(req.data?.playerEmail || '').trim().toLowerCase();
   const reference = String(req.data?.reference || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 64);
   const amount = round2(Number(req.data?.amount));
@@ -143,6 +144,7 @@ export const createProfile = onCall(async req => {
 // and 'gateway' (any gateway the admin configured; credited only by verified webhook).
 export const submitDeposit = onCall(async req => {
   const { email, uid } = requireAuth(req);
+  await requireMoneyFeaturesEnabled();
   const eco = await getEconomy();
   const p = await myPlayer(email);
   if (p.uid && p.uid !== uid) throw new HttpsError('permission-denied', 'Player profile does not belong to this account.');
@@ -311,63 +313,28 @@ export const gatewayWebhook = onRequest(async (req, res) => {
 
 // ---------------------------------------------------------------- withdrawals (WINNINGS ONLY)
 export const requestWithdrawal = onCall(async req => {
-  const { email, uid } = requireAuth(req);
-  const eco = await getEconomy();
-  const p = await myPlayer(email);
-  if (p.uid && p.uid !== uid) throw new HttpsError('permission-denied', 'Player profile does not belong to this account.');
-  const payoutMethod = String(req.data?.payoutMethod || 'upi');
-  if (!['upi', 'redeem_code'].includes(payoutMethod)) {
-    throw new HttpsError('failed-precondition', 'Automatic gateway payouts are not connected. Choose a manual payout method.');
-  }
-  const amount = round2(+req.data?.amount);
-  if (!(amount >= eco.min_withdrawal)) throw new HttpsError('invalid-argument', `Minimum withdrawal is ₹${eco.min_withdrawal}`);
-  if (payoutMethod === 'upi') {
-    const upiId = String(req.data?.upiId || '').trim();
-    if (!/^[\\w.\\-]{2,256}@[\\w]{2,64}$/.test(upiId)) throw new HttpsError('invalid-argument', 'Enter a valid UPI ID.');
-  } else {
-    const gmail = String(req.data?.gmail || '').trim();
-    if (gmail.length < 5 || gmail.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(gmail)) {
-      throw new HttpsError('invalid-argument', 'Enter a valid email address for your redeem code.');
-    }
-  }
-  const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
-  const id = newId();
-  await db.runTransaction(async tx => {
-    const used = await tx.get(db.collection('wallet_transactions').where('player_id', '==', p.id)
-      .where('type', '==', 'withdrawal').where('created_at', '>=', dayStart.toISOString()));
-    const live = used.docs.map(d => d.data()).filter((d: any) => ['pending', 'approved'].includes(d.status));
-    if (live.length >= eco.daily_withdrawal_request_cap) throw new HttpsError('resource-exhausted', 'Daily withdrawal request limit reached');
-    if (live.reduce((s, d: any) => s + Number(d.amount || 0), 0) + amount > eco.daily_withdrawal_amount_cap) {
-      throw new HttpsError('resource-exhausted', 'Daily withdrawal amount limit reached');
-    }
-    const w = await tx.get(walletRef(p.id));
-    const b = readBuckets(w.data());
-    // Only winnings can leave the platform. Deposits and bonus are never withdrawable.
-    if (amount > round2(b.winnings - eco.min_balance_after_withdrawal)) throw new HttpsError('failed-precondition', 'You can only withdraw from your winnings balance');
-    const fee = round2(amount * eco.withdrawal_fee_percent / 100);
-    tx.set(walletRef(p.id), { winnings: round2(b.winnings - amount), updated_at: now() }, { merge: true }); // held while pending
-    tx.set(db.doc(`wallet_transactions/${id}`), {
-      id, player_id: p.id, type: 'withdrawal', amount, status: 'pending', bucket: 'winnings', fee_amount: fee, net_amount: round2(amount - fee),
-      reference_note: req.data?.referenceNote || null, upi_id: req.data?.upiId || null, payout_method: payoutMethod,
-      payout_execution: 'manual', // Approval records a manually completed transfer; it never sends funds.
-      gmail: req.data?.gmail || null, name: String(req.data?.name || p.username || '').trim().slice(0, 100), email, cancellable_until: new Date(Date.now() + eco.withdrawal_cancel_minutes * 60000).toISOString(),
-      created_at: now(), updated_at: now(),
-    });
-  });
-  return { id };
+  requireAuth(req);
+  throw new HttpsError(
+    'failed-precondition',
+    'Cash withdrawals are unavailable. Winners must use the Arena League prize-claim process.',
+  );
 });
 
 export const cancelWithdrawal = onCall(async req => {
   const { email, uid } = requireAuth(req);
   const p = await myPlayer(email);
   if (p.uid && p.uid !== uid) throw new HttpsError('permission-denied', 'Player profile does not belong to this account.');
-  const ref = db.doc(`wallet_transactions/${Number(req.data?.id)}`);
+  const id = Number(req.data?.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpsError('invalid-argument', 'Invalid withdrawal request.');
+  const ref = db.doc(`wallet_transactions/${id}`);
   await db.runTransaction(async tx => {
     const s = await tx.get(ref); const d: any = s.data();
     if (!d || d.player_id !== p.id || d.type !== 'withdrawal' || d.status !== 'pending') throw new HttpsError('failed-precondition', 'Cannot cancel');
     if (d.cancellable_until && d.cancellable_until < now()) throw new HttpsError('failed-precondition', 'Cancel window has passed');
+    const amount = Number(d.amount);
+    if (!Number.isFinite(amount) || amount <= 0) throw new HttpsError('failed-precondition', 'Withdrawal amount is invalid; contact support.');
     const w = await tx.get(walletRef(p.id));
-    tx.set(walletRef(p.id), { winnings: round2(readBuckets(w.data()).winnings + d.amount), updated_at: now() }, { merge: true });
+    tx.set(walletRef(p.id), { winnings: round2(readBuckets(w.data()).winnings + amount), updated_at: now() }, { merge: true });
     tx.update(ref, { status: 'cancelled', updated_at: now() });
   });
   return { ok: true };
@@ -375,17 +342,35 @@ export const cancelWithdrawal = onCall(async req => {
 
 export const reviewWithdrawal = onCall(async req => {
   const { email } = await requirePermission(req, 'wallet_approvals');
-  const ref = db.doc(`wallet_transactions/${Number(req.data?.id)}`);
-  const approve = req.data?.status === 'approved';
+  if (req.data?.status !== 'rejected') {
+    throw new HttpsError('invalid-argument', 'Only rejection of a legacy pending cash request is supported.');
+  }
+  const id = Number(req.data?.id);
+  if (!Number.isSafeInteger(id) || id <= 0) throw new HttpsError('invalid-argument', 'Invalid withdrawal request.');
+  const ref = db.doc(`wallet_transactions/${id}`);
   await db.runTransaction(async tx => {
-    const s = await tx.get(ref); const d: any = s.data();
-    if (!d || d.type !== 'withdrawal' || d.status !== 'pending') throw new HttpsError('failed-precondition', 'Not pending');
-    if (!approve) {
-      const w = await tx.get(walletRef(d.player_id));
-      tx.set(walletRef(d.player_id), { winnings: round2(readBuckets(w.data()).winnings + d.amount), updated_at: now() }, { merge: true });
+    const s = await tx.get(ref);
+    const d: any = s.data();
+    if (!d || d.type !== 'withdrawal' || d.status !== 'pending') {
+      throw new HttpsError('failed-precondition', 'Not pending');
     }
-    tx.update(ref, { status: approve ? 'approved' : 'rejected', reviewed_by: email, redeem_code: req.data?.redeemCode || d.redeem_code || null, updated_at: now() });
-    notifyInTx(tx, d.player_id, approve ? 'Withdrawal approved' : 'Withdrawal rejected', `Your withdrawal of ₹${d.amount} was ${approve ? 'approved' : 'rejected and returned to winnings'}.`, approve ? 'success' : 'warning');
+    const amount = Number(d.amount);
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new HttpsError('failed-precondition', 'Legacy withdrawal amount is invalid; contact support for manual reconciliation.');
+    }
+    const wallet = await tx.get(walletRef(d.player_id));
+    tx.set(walletRef(d.player_id), {
+      winnings: round2(readBuckets(wallet.data()).winnings + amount),
+      updated_at: now(),
+    }, { merge: true });
+    tx.update(ref, { status: 'rejected', reviewed_by: email, updated_at: now() });
+    notifyInTx(
+      tx,
+      d.player_id,
+      'Withdrawal rejected',
+      `Your cash withdrawal request of ₹${amount} was rejected and returned to winnings.`,
+      'warning',
+    );
   });
   return { ok: true };
 });

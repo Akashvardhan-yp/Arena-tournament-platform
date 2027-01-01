@@ -1633,8 +1633,8 @@ export const core: Record<string, Handler> = {
         ? (requestedType === 'system' ? 'system' : 'admin')
         : (requestedType === 'bot' ? 'bot' : 'player');
       const senderLabel = c.isAdmin
-        ? String(p.senderLabel || (senderType === 'system' ? 'Arena System' : 'Arena Support')).slice(0, 60)
-        : (senderType === 'bot' ? 'Support Bot' : String(profile!.username || 'Player').slice(0, 60));
+        ? (senderType === 'system' ? 'Arena League Support' : 'Arena League Support Team')
+        : (senderType === 'bot' ? 'Arena League Support Team' : String(profile!.username || 'Player').slice(0, 60));
       const now = new Date().toISOString();
       tx.set(messageRef, {
         id: messageId, conversation_id: conversationId, sender_type: senderType,

@@ -2,7 +2,7 @@ import { onCall, onRequest } from 'firebase-functions/v2/https';
 import { createHmac, timingSafeEqual } from 'crypto';
 import {
   db, HttpsError, now, newId, stablePlayerId, round2, getEconomy, requireAuth, requireAdmin, requirePermission, myPlayer,
-  walletRef, readBuckets, creditInTx, bumpInTx, notifyInTx,
+  walletRef, readBuckets, creditInTx, bumpInTx, notifyInTx, requireMoneyFeaturesEnabled,
 } from './common';
 import { createGatewayOrder } from './gateways';
 
@@ -10,6 +10,7 @@ import { createGatewayOrder } from './gateways';
 // bucket and transaction ledger are updated atomically; the receipt reference
 // prevents the same cash collection from being credited twice.
 export const recordCashDeposit = onCall(async req => {
+  await requireMoneyFeaturesEnabled();
   const { email } = await requirePermission(req, 'wallet_approvals');
   const playerEmail = String(req.data?.playerEmail || '').trim().toLowerCase();
   const reference = String(req.data?.reference || '').trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 64);
@@ -142,6 +143,7 @@ export const createProfile = onCall(async req => {
 // Two methods are kept: 'manual_upi' (player pays admin UPI, enters UTR, admin approves)
 // and 'gateway' (any gateway the admin configured; credited only by verified webhook).
 export const submitDeposit = onCall(async req => {
+  await requireMoneyFeaturesEnabled();
   const { email, uid } = requireAuth(req);
   const eco = await getEconomy();
   const p = await myPlayer(email);
